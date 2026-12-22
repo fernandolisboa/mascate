@@ -212,6 +212,13 @@ fn written_in(answer: MessageAnswer, shape: CopyShape) -> Result<Written, Platfo
                 "the answer reached its maximum size before it ended".into(),
             ));
         }
+        // A 200 whose JSON may be cut or missing; asking again is another
+        // billed call, so it is left to the owner's click.
+        Some("schema_enforcement_failed") => {
+            return Err(PlatformError::Failed(
+                "o texto veio fora do formato pedido; gere de novo".into(),
+            ));
+        }
         _ => {}
     }
     let text = answer

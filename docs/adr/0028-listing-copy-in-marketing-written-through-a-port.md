@@ -26,3 +26,12 @@ A pergunta foi ao Fernando num card; ele escolheu a porta no Marketing.
 - Cada geração custa uma chamada à API da Anthropic, duas quando a primeira volta fora das regras, além de duas leituras no Mercado Livre.
 - `MASCATE_ANTHROPIC_API_URL` aponta um build de desenvolvimento para um servidor falso.
 - Fica para o regression pass (#37): uma geração real com a chave (tempo de resposta, se `claude-sonnet-5-5` aceita o corpo sem `effort`, qualidade do texto), se `/trends` pede token e como responde uma categoria sem tendências, e se os limites de título reais do MLB batem com `settings`.
+
+## Atualização de 2026-12-22: Sonnet 5.6
+
+O padrão passa a `claude-sonnet-5-6`, pelo mesmo preço do Sonnet 5.5 (US$ 2 e US$ 10 por milhão de tokens). O corpo do pedido não muda. Duas diferenças do modelo:
+
+- Sem `effort` no pedido, o Sonnet 5.6 pensa no nível `medium`; o Sonnet 5.5 usava `high`. `medium` é o ponto de partida que a Anthropic recomenda, e continuar sem o campo mantém o mesmo corpo para qualquer modelo que o Fernando escolher.
+- Uma saída que nunca bate com o esquema termina em HTTP 200 com `stop_reason` `schema_enforcement_failed`. O adapter descarta o texto e falha sem tentar de novo, porque cada tentativa é cobrada.
+
+Um modelo já salvo nas Configurações continua valendo; "Voltar ao padrão" passa para o novo.
