@@ -500,8 +500,8 @@ mod tests {
         TagRefusal, prospect_key_of,
     };
     use mascate_catalog::{
-        DemandCategory, DiscoverySettings, MascateCategoryDraft, NewSupplierOffer,
-        OpportunityFilter,
+        DemandCategory, DiscoverySettings, FoundOffer, FoundShop, MascateCategoryDraft,
+        NewSupplierOffer, OpportunityFilter, ProductSource,
     };
     use mascate_commerce::{
         Buyer, ChannelCategory, ChannelListing, ChannelOffer, ChannelOrder, ChannelOrderLine,
@@ -1217,6 +1217,48 @@ mod tests {
         }
     }
 
+    /// What 0.9.0 saves: a Mascate Category that joins categories of
+    /// different branches and narrows them with keywords.
+    fn sample_keyword_category() -> MascateCategoryDraft {
+        MascateCategoryDraft {
+            name: "Café em casa".into(),
+            channel_categories: vec![
+                DemandCategory {
+                    id: "MLB278160".into(),
+                    name: "Café em grãos".into(),
+                },
+                DemandCategory {
+                    id: "MLB264903".into(),
+                    name: "Moedores de café".into(),
+                },
+            ],
+            keywords: vec!["café".into(), "moedor manual".into()],
+        }
+    }
+
+    /// What 0.9.0 saves: an offer found by Mercado Livre's own search.
+    fn sample_mercado_livre_offer() -> FoundOffer {
+        let price = Money::new(rust_decimal::Decimal::new(8990, 2), Currency::Brl);
+        FoundOffer {
+            id: "MLB33445566".into(),
+            title: "Moedor de café manual".into(),
+            link: "https://www.mercadolivre.com.br/p/MLB33445566".into(),
+            image: None,
+            shop: FoundShop {
+                id: "98765432".into(),
+                name: "Loja do Mercado Livre".into(),
+                link: "https://perfil.mercadolivre.com.br/LOJA".into(),
+                commission: None,
+                rating: None,
+            },
+            price: Some(price),
+            highest_price: Some(price),
+            sales: 0,
+            commission: None,
+            rating: None,
+        }
+    }
+
     /// One database per published version, written by the version itself
     /// with [`write_this_versions_sample_database`].
     fn released_databases() -> PathBuf {
@@ -1344,6 +1386,15 @@ mod tests {
                 .create_mascate_category(sample_mascate_category())
                 .await
                 .unwrap();
+            catalog
+                .create_mascate_category(sample_keyword_category())
+                .await
+                .unwrap();
+            let kept = catalog
+                .keep_found_offers(ProductSource::MercadoLivre, &[sample_mercado_livre_offer()])
+                .await
+                .unwrap();
+            assert_eq!(kept.added, 1);
             Taxes::new(database.clone(), clock.clone(), ids.clone())
                 .save_rate(Percentage::new(SAMPLE_TAX_PERCENT.into()).unwrap())
                 .await
@@ -1944,7 +1995,25 @@ mod tests {
                             keywords: category.keywords,
                         })
                         .collect();
-                    assert_eq!(categories, [sample_mascate_category()], "{name}");
+                    // Keywords, and categories that join more than one of
+                    // the Sales Channel, arrived in 0.9.0, like the offers
+                    // Mercado Livre's own search finds.
+                    let since_0_9_0 = Version::parse(released) >= Version::parse("0.9.0");
+                    let mut expected = vec![sample_mascate_category()];
+                    if since_0_9_0 {
+                        expected.insert(0, sample_keyword_category());
+                    }
+                    assert_eq!(categories, expected, "{name}");
+                    let found = catalog
+                        .with_kept(
+                            ProductSource::MercadoLivre,
+                            vec![sample_mercado_livre_offer()],
+                        )
+                        .await
+                        .unwrap()
+                        .remove(0);
+                    assert_eq!(found.up_to_date(), since_0_9_0, "{name}");
+                    assert_eq!(found.kept.is_some(), since_0_9_0, "{name}");
                     assert_eq!(
                         taxes.rate().await.unwrap(),
                         Percentage::new(SAMPLE_TAX_PERCENT.into()).unwrap(),

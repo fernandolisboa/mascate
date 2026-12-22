@@ -372,7 +372,7 @@ pub fn promises_in(text: &str) -> Vec<ResultPromise> {
 }
 
 /// The sentences of `text`: split at a line break, `!`, `?`, `;`, and at a
-/// `.` before blank space, never inside a number as in `5.000`.
+/// `.` before blank space or a letter, never inside a number as in `5.000`.
 fn sentences(text: &str) -> Vec<Range<usize>> {
     let mut sentences = Vec::new();
     let mut start = 0;
@@ -380,7 +380,9 @@ fn sentences(text: &str) -> Vec<Range<usize>> {
     while let Some((at, c)) = chars.next() {
         let ends = match c {
             '\n' | '\r' | '!' | '?' | ';' => true,
-            '.' => chars.peek().is_none_or(|(_, next)| next.is_whitespace()),
+            '.' => chars
+                .peek()
+                .is_none_or(|(_, next)| next.is_whitespace() || next.is_alphabetic()),
             _ => false,
         };
         if ends {
