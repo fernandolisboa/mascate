@@ -31,7 +31,7 @@ const SETTINGS_COLUMNS: &[&str] = &["model"];
 
 /// The newest Claude model that writes a listing well for its price, until
 /// the owner picks another.
-pub const DEFAULT_COPY_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_COPY_MODEL: &str = "claude-sonnet-5-6";
 
 /// The longest model name the settings take.
 pub const MODEL_MAX_CHARS: usize = 100;

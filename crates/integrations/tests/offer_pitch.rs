@@ -76,7 +76,7 @@ fn setup() -> Setup {
 
 fn request() -> CopyRequest {
     CopyRequest {
-        model: "claude-sonnet-5-5".into(),
+        model: "claude-sonnet-5-6".into(),
         instructions: PITCH_INSTRUCTIONS.into(),
         prompt: "<dados>\nProduto: Curso de Fotografia\n</dados>".into(),
         shape: CopyShape::Pitch,
@@ -109,7 +109,7 @@ fn the_pitch_is_asked_with_its_own_json_schema() {
     assert_eq!(
         body,
         json!({
-            "model": "claude-sonnet-5-5",
+            "model": "claude-sonnet-5-6",
             "max_tokens": 16000,
             "system": PITCH_INSTRUCTIONS,
             "messages": [{

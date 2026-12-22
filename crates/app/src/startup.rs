@@ -2233,13 +2233,13 @@ mod tests {
                     "{name}"
                 );
                 copy.save_settings(CopySettings {
-                    model: "claude-opus-5-5".into(),
+                    model: "claude-opus-5-6".into(),
                 })
                 .await
                 .unwrap();
                 assert_eq!(
                     copy.settings().await.unwrap().model,
-                    "claude-opus-5-5",
+                    "claude-opus-5-6",
                     "{name}"
                 );
                 // Commissions arrived after 0.2.0: a sample written after

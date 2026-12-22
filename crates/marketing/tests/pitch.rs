@@ -234,7 +234,7 @@ fn the_pitch_is_written_by_the_model_the_owner_chose_for_listing_copy() {
         let f = Fixture::new().await;
         f.copy
             .save_settings(CopySettings {
-                model: "claude-opus-5-5".into(),
+                model: "claude-opus-5-6".into(),
             })
             .await
             .unwrap();
@@ -244,7 +244,7 @@ fn the_pitch_is_written_by_the_model_the_owner_chose_for_listing_copy() {
 
         f.posts.write_pitch(&writer, &draft, None).await.unwrap();
 
-        assert_eq!(writer.requests()[0].model, "claude-opus-5-5");
+        assert_eq!(writer.requests()[0].model, "claude-opus-5-6");
     });
 }
 

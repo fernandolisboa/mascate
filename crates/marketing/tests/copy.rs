@@ -449,13 +449,13 @@ fn the_model_is_the_default_until_the_owner_picks_another() {
         let fixture = Fixture::new().await;
         assert_eq!(
             fixture.copy.settings().await.unwrap().model,
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-6"
         );
 
         fixture
             .copy
             .save_settings(CopySettings {
-                model: "  claude-opus-5-5 ".into(),
+                model: "  claude-opus-5-6 ".into(),
             })
             .await
             .unwrap();
@@ -468,9 +468,9 @@ fn the_model_is_the_default_until_the_owner_picks_another() {
 
         assert_eq!(
             fixture.copy.settings().await.unwrap().model,
-            "claude-opus-5-5"
+            "claude-opus-5-6"
         );
-        assert_eq!(writer.requests()[0].model, "claude-opus-5-5");
+        assert_eq!(writer.requests()[0].model, "claude-opus-5-6");
     });
 }
 

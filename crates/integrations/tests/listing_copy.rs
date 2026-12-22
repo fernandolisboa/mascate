@@ -97,7 +97,7 @@ fn setup() -> Setup {
 
 fn request() -> CopyRequest {
     CopyRequest {
-        model: "claude-sonnet-5-5".into(),
+        model: "claude-sonnet-5-6".into(),
         instructions: COPY_INSTRUCTIONS.into(),
         prompt: "<dados>\nProduto: Fone Lenovo LP40\n</dados>".into(),
         shape: CopyShape::Listing,
@@ -152,7 +152,7 @@ fn the_copy_is_asked_with_the_key_the_model_and_a_json_schema() {
     assert_eq!(
         body,
         json!({
-            "model": "claude-sonnet-5-5",
+            "model": "claude-sonnet-5-6",
             "max_tokens": 16000,
             "system": COPY_INSTRUCTIONS,
             "messages": [{
@@ -273,6 +273,24 @@ fn a_declined_or_cut_answer_never_becomes_a_copy() {
         s.anthropic.write(&request()),
         Err(PlatformError::Failed(_))
     ));
+}
+
+#[test]
+fn an_answer_that_never_matched_the_schema_is_discarded_and_not_billed_again() {
+    let s = setup();
+    s.server.serve(
+        MESSAGES,
+        200,
+        anthropic_fixture("message-schema-enforcement-failed.json"),
+    );
+
+    assert_eq!(
+        s.anthropic.write(&request()),
+        Err(PlatformError::Failed(
+            "o texto veio fora do formato pedido; gere de novo".into()
+        ))
+    );
+    assert_eq!(messages_sent(&s.server), 1);
 }
 
 #[test]
