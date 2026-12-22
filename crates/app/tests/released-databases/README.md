@@ -25,3 +25,5 @@ atual, com Backup antes, e confere que o que o dono salvou continua lá.
 - `0.8.0.db`: o Garimpo, com um produto da Hotmart lido na vitrine e no mercado de afiliação e
   com o suporte do produtor digitado à mão, um produto da Monetizze escolhido em "Quero divulgar"
   (com o seu Program adicionado antes da primeira venda) e um da Kiwify colado e descartado.
+- `0.9.0.db`: as categorias do dono, com uma que junta duas categorias do Mercado Livre e filtra
+  por palavras-chave, e uma oferta guardada pela busca do próprio Mercado Livre.
