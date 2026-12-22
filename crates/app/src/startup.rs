@@ -1265,7 +1265,7 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/released-databases")
     }
 
-    /// Run when tagging a release: `cargo test -p mascate -- --ignored
+    /// Run in the release PR: `cargo test -p mascate -- --ignored
     /// write_this_versions_sample_database`, then commit the file.
     #[test]
     #[ignore = "writes the sample database of a release"]
