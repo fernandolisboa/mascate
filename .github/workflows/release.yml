@@ -94,6 +94,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-packager
         run: cargo install cargo-packager --version =0.11.8 --locked
+      # cargo-packager keeps a tool it finds in its cache, but downloads this one
+      # without execute permission for others, which appimagetool refuses.
+      - name: Fetch AppRun with the permissions appimagetool requires
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/AppRun" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          install -Dm755 "$RUNNER_TEMP/AppRun" "$HOME/.cache/.cargo-packager/AppImage/AppRun-x86_64"
       - name: Package
         working-directory: crates/app
         run: cargo packager --release --formats ${{ matrix.formats }} --out-dir ${{ github.workspace }}/dist
