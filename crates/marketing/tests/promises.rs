@@ -232,6 +232,15 @@ fn every_promise_in_a_text_is_told_in_order_and_each_phrase_once() {
 }
 
 #[test]
+fn a_full_stop_without_a_space_after_it_still_ends_the_sentence() {
+    let promises = promises_in("Sem risco.De graça hoje");
+
+    assert_eq!(promises.len(), 1);
+    assert_eq!(promises[0].phrase, "Sem risco");
+    assert_eq!(promises_in("Fature 5.000 por mês").len(), 1);
+}
+
+#[test]
 fn an_offer_post_without_a_promise_has_none() {
     let text = "Curso de Fotografia Completo\n\
                 Fotos de revista com o celular que você já tem no bolso\n\
