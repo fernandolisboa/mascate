@@ -1,25 +1,73 @@
 name: Release
 
-# A version tag (`v1.2.3`, the version in the workspace Cargo.toml) builds the
-# Windows installer and the Linux packages and publishes them as a GitHub
-# Release, with its changelog and the update manifest the app reads (#8,
-# ADR 0010). Before tagging, commit that version's sample database:
+# When CI passes on `main` and the version in the workspace Cargo.toml has no
+# tag yet, this builds the Windows installer and the Linux packages, creates
+# the tag and publishes the GitHub Release, with its changelog and the update
+# manifest the app reads (#8, ADR 0010). Merging the release PR is what
+# publishes it. That PR brings the version's sample database:
 # `cargo test -p mascate -- --ignored write_this_versions_sample_database`.
 # A change to this workflow, or a manual run, packages without publishing,
-# so the installers build before a tag that cannot be taken back.
+# so the installers build before a release that cannot be taken back.
 on:
-  push:
-    tags: ["v*"]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   pull_request:
     paths: [".github/workflows/release.yml"]
   workflow_dispatch:
 
+# A merge during a release waits for it, then finds its tag and stops.
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
+  # On `workflow_run`, `github.sha` is the tip of `main`, not what CI checked.
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
+  version:
+    # `branches` also matches a pull request from a fork's `main`.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+      - name: Look for a version without a tag, and its sample database
+        id: version
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::no workspace version in Cargo.toml"
+            exit 1
+          fi
+          tag=$(git ls-remote origin "refs/tags/v$version")
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] && [ -z "$tag" ]; then
+            if [ ! -f "crates/app/tests/released-databases/$version.db" ]; then
+              echo "::error::commit crates/app/tests/released-databases/$version.db to release $version"
+              exit 1
+            fi
+            publish=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "version $version, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
+
   package:
     name: ${{ matrix.os }}
+    needs: version
+    if: github.event_name != 'workflow_run' || needs.version.outputs.publish == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +84,8 @@ jobs:
       APPIMAGE_EXTRACT_AND_RUN: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
       - name: Install GPUI system libraries
         if: runner.os == 'Linux'
         run: .github/scripts/install-gpui-system-libraries.sh
@@ -44,6 +94,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-packager
         run: cargo install cargo-packager --version =0.11.8 --locked
+      # cargo-packager keeps a tool it finds in its cache, but downloads this one
+      # without execute permission for others, which appimagetool refuses.
+      - name: Fetch AppRun with the permissions appimagetool requires
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/AppRun" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          install -Dm755 "$RUNNER_TEMP/AppRun" "$HOME/.cache/.cargo-packager/AppImage/AppRun-x86_64"
       - name: Package
         working-directory: crates/app
         run: cargo packager --release --formats ${{ matrix.formats }} --out-dir ${{ github.workspace }}/dist
@@ -62,26 +120,14 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, package]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Check the tag against the app version and its sample database
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          crate=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-          if [ "$version" != "$crate" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $crate"
-            exit 1
-          fi
-          if [ ! -f "crates/app/tests/released-databases/$version.db" ]; then
-            echo "::error::commit crates/app/tests/released-databases/$version.db before tagging"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -115,14 +161,14 @@ jobs:
               }
             }' > mascate-update.json
           cat mascate-update.json
-      - name: Publish the release
+      - name: Create the tag and publish the release
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "v$VERSION" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
+            --title "v$VERSION" \
             --generate-notes \
-            --verify-tag \
+            --target "$COMMIT" \
             *.exe *.AppImage *.tar.gz PKGBUILD mascate-update.json

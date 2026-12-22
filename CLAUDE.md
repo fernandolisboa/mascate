@@ -77,7 +77,7 @@ cargo test --workspace
 
 All three are green before a PR is ready for review.
 
-Releases (ADR 0010): a migration that rewrites or drops existing data is `risky: true`. Before tagging `vX.Y.Z`, commit that version's sample database with `cargo test -p mascate -- --ignored write_this_versions_sample_database`; the release workflow refuses a tag without it.
+Releases (ADR 0010): a migration that rewrites or drops existing data is `risky: true`. Merging a PR that raises the workspace version publishes it: once CI passes on `main`, the release workflow builds the installers, creates the tag `vX.Y.Z` and publishes. That PR brings the version's sample database, written with `cargo test -p mascate -- --ignored write_this_versions_sample_database`; the workflow refuses to publish without it.
 
 ## Done means reviewed
 

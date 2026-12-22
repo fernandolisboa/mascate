@@ -16,4 +16,5 @@ O download só é aceito de dentro do repositório do app e por HTTPS, com taman
 
 - A autenticidade de uma versão depende do HTTPS do github.com e da conta do GitHub do dono, a mesma confiança de baixar o instalador à mão. Assinar os instaladores (minisign ou Authenticode) fica para quando houver uma chave para guardar.
 - A API pública do GitHub aceita 60 consultas por hora por IP; o app consulta ao abrir e a cada 6 horas, e um 403 ou 429 só adia a próxima tentativa.
-- Cada release publicada deixa um banco de exemplo em `crates/app/tests/released-databases/`, e um teste migra todos até a versão atual. O workflow de release recusa uma tag sem esse arquivo.
+- Cada release publicada deixa um banco de exemplo em `crates/app/tests/released-databases/`, e um teste migra todos até a versão atual. O workflow de release não publica uma versão sem esse arquivo.
+- O merge do PR de release é o que publica (mudança de 2026-12-22, a pedido do dono; antes, uma tag `v*` enviada à mão). Quando o CI passa na `main` e a versão do workspace ainda não tem tag, o workflow gera os instaladores, cria a tag no commit que o CI conferiu e publica. Um push sem versão nova não publica nada. Se a publicação falhar, rodar de novo os jobs que falharam basta; sem isso, o próximo push na `main` com CI verde tenta outra vez.
