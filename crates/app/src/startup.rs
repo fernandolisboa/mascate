@@ -11,8 +11,8 @@ use mascate_finance::{SalesVolume, Taxes};
 use mascate_inventory::Inventory;
 use mascate_kernel::{SalesChannelKind, SystemClock, UuidV7Generator};
 use mascate_marketing::{
-    AdCampaigns, ListingCopy, ListingQuality, OfferPosts, ProductAds, PromotionChannels,
-    PromotionSpends, Questions, ReplyTemplates, Reputation, SalesEvents,
+    AdCampaigns, ListingCopy, ListingQuality, OfferPosts, ProductAds, PromoterProfiles,
+    PromotionChannels, PromotionSpends, Questions, ReplyTemplates, Reputation, SalesEvents,
 };
 use mascate_platform::{
     Appearance, AppliedMerge, BackupSettings, Backups, Database, Flag, Flags, Installation,
@@ -96,6 +96,7 @@ pub struct Started {
     pub reply_templates: Arc<ReplyTemplates>,
     pub promotion_channels: Arc<PromotionChannels>,
     pub promotion_spends: Arc<PromotionSpends>,
+    pub promoter_profiles: Arc<PromoterProfiles>,
     pub offer_posts: Arc<OfferPosts>,
     pub sales_events: Arc<SalesEvents>,
     pub taxes: Arc<Taxes>,
@@ -359,6 +360,11 @@ pub fn prepare() -> Outcome {
                 Arc::new(SystemClock),
                 Arc::new(UuidV7Generator),
             );
+            let promoter_profiles = PromoterProfiles::new(
+                database.clone(),
+                Arc::new(SystemClock),
+                Arc::new(UuidV7Generator),
+            );
             let offer_posts = OfferPosts::new(
                 database.clone(),
                 Arc::new(SystemClock),
@@ -420,6 +426,7 @@ pub fn prepare() -> Outcome {
                 reply_templates: Arc::new(reply_templates),
                 promotion_channels: Arc::new(promotion_channels),
                 promotion_spends: Arc::new(promotion_spends),
+                promoter_profiles: Arc::new(promoter_profiles),
                 offer_posts: Arc::new(offer_posts),
                 sales_events: Arc::new(sales_events),
                 taxes: Arc::new(taxes),
@@ -518,14 +525,14 @@ mod tests {
         Roas, SalesChannelKind, Timestamp,
     };
     use mascate_marketing::{
-        AdGroupKind, AdMetrics, AdStatus, CampaignLink, CampaignStatus, CampaignStrategy,
-        ChannelAd, ChannelAdGroup, ChannelAds, ChannelCampaign, ChannelKind, ChannelQuality,
-        ChannelQuestion, ChannelQuestions, ChannelReputation, ChannelReview, CopySettings,
-        DEFAULT_MAXIMUM_DAILY_BUDGET, DateRule, ListedItem, ListingReviews, MetricReading,
-        NewPromotionChannel, NewPromotionSpend, NewReplyTemplate, NewSalesEvent, OfferFacts,
-        OfferPrice, PinterestBoard, PostStatus, PostTime, QualityLevel, QualitySource,
-        QuestionStatus, Rating, ReportedSpend, ReputationColor, ReputationSource, Score,
-        SpendReport, default_posting_times,
+        AdGroupKind, AdMetrics, AdStatus, Audience, CampaignLink, CampaignStatus, CampaignStrategy,
+        ChannelAd, ChannelAdGroup, ChannelAds, ChannelCampaign, ChannelFacts, ChannelKind,
+        ChannelQuality, ChannelQuestion, ChannelQuestions, ChannelReputation, ChannelReview,
+        CopySettings, DEFAULT_MAXIMUM_DAILY_BUDGET, DateRule, ListedItem, ListingReviews,
+        MetricReading, NewPromotionChannel, NewPromotionSpend, NewReplyTemplate, NewSalesEvent,
+        OfferFacts, OfferPrice, PinterestBoard, PostStatus, PostTime, ProfileAbout, QualityLevel,
+        QualitySource, QuestionStatus, Rating, ReportedSpend, ReputationColor, ReputationSource,
+        Score, SpendReport, default_posting_times,
     };
     use mascate_platform::testing::MemorySecretStore;
     use mascate_platform::{
@@ -950,6 +957,28 @@ mod tests {
             platform: AffiliatePlatform::Kiwify,
             name: "Curso guardado".into(),
             product: "Curso guardado".into(),
+        }
+    }
+
+    /// What 0.10.0 saves: the owner's Promoter Profile.
+    fn sample_profile() -> ProfileAbout {
+        ProfileAbout {
+            introduction: "Divulgo o que uso em casa.".into(),
+            niches: vec!["culinária".into(), "casa".into()],
+            experience: "Dois anos como afiliado.".into(),
+            results: "120 vendas na Hotmart.".into(),
+        }
+    }
+
+    /// What 0.10.0 saves: what the profile says of the sample's channel.
+    fn sample_channel_facts() -> ChannelFacts {
+        ChannelFacts {
+            address: "https://t.me/exemplo".into(),
+            audience: Some(Audience {
+                size: 5_200,
+                checked_on: september(30),
+            }),
+            posts: "Achados de cozinha".into(),
         }
     }
 
@@ -1497,6 +1526,10 @@ mod tests {
                         channel: channel.id,
                     }],
                 )
+                .await
+                .unwrap();
+            PromoterProfiles::new(database.clone(), clock.clone(), ids.clone())
+                .save(&sample_profile(), &[(channel.id, sample_channel_facts())])
                 .await
                 .unwrap();
             let pinterest = channels.create(&sample_pinterest_channel()).await.unwrap();
@@ -2558,6 +2591,33 @@ mod tests {
                 assert_eq!(kept[0].kind, ChannelKind::TelegramChannel, "{name}");
                 // The board arrived with Pinterest; older channels have none.
                 assert_eq!(kept[0].pinterest_board, None, "{name}");
+                // The Promoter Profile arrived in 0.10.0: an older sample has
+                // it empty and takes it.
+                let profiles = PromoterProfiles::new(
+                    database.clone(),
+                    Arc::new(SystemClock),
+                    Arc::new(UuidV7Generator),
+                );
+                if Version::parse(released) < Version::parse("0.10.0") {
+                    assert_eq!(
+                        profiles.profile().await.unwrap().about,
+                        ProfileAbout::default(),
+                        "{name}"
+                    );
+                    profiles
+                        .save(&sample_profile(), &[(kept[0].id, sample_channel_facts())])
+                        .await
+                        .unwrap();
+                }
+                let profile = profiles.profile().await.unwrap();
+                assert_eq!(profile.about, sample_profile(), "{name}");
+                let facts: Vec<_> = profile
+                    .channels
+                    .iter()
+                    .filter(|channel| channel.channel == kept[0].id)
+                    .map(|channel| channel.facts.clone())
+                    .collect();
+                assert_eq!(facts, [sample_channel_facts()], "{name}");
                 // Promotion Spends arrived in 0.6.0: the sample's channel
                 // has a typed one and a report's day, whose campaign stays
                 // linked; it then keeps another of each, the report's day

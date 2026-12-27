@@ -176,6 +176,18 @@ pub const MERGE: ModuleMerge = ModuleMerge {
         )
         .references(&[TO_CHANNEL])
         .label(&["campaign"]),
+        TableMerge::new(
+            "marketing_promoter_profile",
+            "Perfil de divulgador",
+            SingleRow,
+        ),
+        TableMerge::new(
+            "marketing_profile_channels",
+            "Canal no perfil de divulgador",
+            Keys(&[UniqueKey::live(&[Column("channel_id")])]),
+        )
+        .references(&[TO_CHANNEL])
+        .label(&["channel_id"]),
         TableMerge::new("marketing_queue_settings", "Fila de publicação", SingleRow),
         // The common dates each machine recorded on its first calendar:
         // the same name and rule are the same date.

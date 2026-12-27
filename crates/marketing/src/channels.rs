@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveTime;
-use libsql::params;
+use libsql::{Connection, params};
 use mascate_kernel::{Clock, IdGenerator, Record, RecordId, folded_words};
 use mascate_platform::{Database, Migration, StoredRow, StoredValueError, stored};
 
@@ -235,7 +235,7 @@ fn is_telegram_chat(chat: &str) -> bool {
 
 /// Keywords trimmed, inner spaces collapsed, blank and repeated ones (case
 /// and accents aside) dropped.
-fn tidy_keywords(keywords: &[String]) -> Vec<String> {
+pub(crate) fn tidy_keywords(keywords: &[String]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
     for keyword in keywords {
         let keyword = keyword.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -304,19 +304,7 @@ impl PromotionChannels {
 
     /// Every channel, by name.
     pub async fn channels(&self) -> Result<Vec<PromotionChannel>, ChannelError> {
-        let mut rows = self
-            .database
-            .connection()
-            .query(
-                &format!("{CHANNEL_QUERY} ORDER BY name COLLATE NOCASE, created_at"),
-                (),
-            )
-            .await?;
-        let mut channels = Vec::new();
-        while let Some(row) = rows.next().await? {
-            channels.push(channel_from(&row)?);
-        }
-        Ok(channels)
+        live_channels(self.database.connection()).await
     }
 
     pub async fn channel(&self, id: RecordId) -> Result<PromotionChannel, ChannelError> {
@@ -510,6 +498,21 @@ impl PromotionChannels {
         }
         Ok(())
     }
+}
+
+/// Every live channel, by name.
+pub(crate) async fn live_channels(on: &Connection) -> Result<Vec<PromotionChannel>, ChannelError> {
+    let mut rows = on
+        .query(
+            &format!("{CHANNEL_QUERY} ORDER BY name COLLATE NOCASE, created_at"),
+            (),
+        )
+        .await?;
+    let mut channels = Vec::new();
+    while let Some(row) = rows.next().await? {
+        channels.push(channel_from(&row)?);
+    }
+    Ok(channels)
 }
 
 fn channel_from(row: &libsql::Row) -> Result<PromotionChannel, ChannelError> {

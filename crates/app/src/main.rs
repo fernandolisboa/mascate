@@ -60,6 +60,7 @@ mod pricing;
 mod product_links;
 mod products;
 mod program_joins;
+mod promoter_profile;
 mod promotion_channels;
 mod promotion_rules;
 mod promotion_spends;
@@ -133,6 +134,7 @@ use crate::orders::AppOrders;
 use crate::pinterest::AppPinterest;
 use crate::preferences::Preferences;
 use crate::pricing::{AppPricing, AppTaxes};
+use crate::promoter_profile::AppPromoterProfiles;
 use crate::promotion_channels::AppPromotionChannels;
 use crate::promotion_spends::AppPromotionSpends;
 use crate::promotions::AppPromotions;
@@ -467,6 +469,7 @@ fn main() {
                     .collect(),
                 ));
                 cx.set_global(AppPromotionChannels(started.promotion_channels.clone()));
+                cx.set_global(AppPromoterProfiles(started.promoter_profiles.clone()));
                 cx.set_global(AppPromotionSpends(started.promotion_spends.clone()));
                 cx.set_global(AppOfferPosts(started.offer_posts.clone()));
                 cx.set_global(AppSalesEvents(started.sales_events.clone()));

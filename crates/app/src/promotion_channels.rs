@@ -8,7 +8,8 @@
 //! channel the app posts to has the posting times its scheduled posts go
 //! out at (#104, #157).
 //! The Sales Events calendar sits between the posts and the channels (#105).
-//! What each channel spent comes last (#195).
+//! What each channel spent comes after them (#195), and what the owner tells
+//! producers about themselves, the Promoter Profile, last (#244).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -35,6 +36,7 @@ use crate::offer_posts::{
 };
 use crate::parts::ScreenParts;
 use crate::post_queue::{times_text, typed_times};
+use crate::promoter_profile::PromoterProfileSection;
 use crate::promotion_spends::SpendsSection;
 use crate::result_promises::TextCheckSection;
 use crate::sales::table_row;
@@ -146,6 +148,7 @@ pub struct PromotionScreen {
     calendar: Entity<CalendarSection>,
     spends: Entity<SpendsSection>,
     text_check: Entity<TextCheckSection>,
+    profile: Entity<PromoterProfileSection>,
     channels: Vec<PromotionChannel>,
     template: Option<TemplateEditor>,
     times: Option<TimesEditor>,
@@ -180,6 +183,7 @@ impl PromotionScreen {
             calendar: cx.new(|cx| CalendarSection::new(window, cx)),
             spends: cx.new(SpendsSection::new),
             text_check: cx.new(|cx| TextCheckSection::new(window, cx)),
+            profile: cx.new(|cx| PromoterProfileSection::new(window, cx)),
             channels: Vec::new(),
             template: None,
             times: None,
@@ -209,6 +213,8 @@ impl PromotionScreen {
         self.posts.update(cx, |posts, cx| posts.refresh(window, cx));
         self.calendar
             .update(cx, |calendar, cx| calendar.refresh(window, cx));
+        self.profile
+            .update(cx, |profile, cx| profile.refresh(window, cx));
         self.run(window, cx, |_| async { Ok(()) }, |_, _, _, _| {});
     }
 
@@ -1152,6 +1158,7 @@ impl Render for PromotionScreen {
         parts
             .content
             .push(self.text_check.clone().into_any_element());
+        parts.content.push(self.profile.clone().into_any_element());
         layout::screen(parts, cx)
     }
 }
