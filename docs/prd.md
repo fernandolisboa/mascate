@@ -163,6 +163,10 @@ Tudo que a lei ou os termos proíbem é construído e desligado por flag (ADR 00
 117. Como Fernando, quero cadastrar à mão um produto de qualquer Platform de afiliado e ter um link direto para o mercado e para a página de afiliação dela, para usar o garimpo onde o app não lê sozinho.
 118. Como Fernando, quero escolher um produto do garimpo e cair no Passo a passo com o Program já criado, ou descartá-lo com um motivo para ele não voltar, para ir da escolha à divulgação sem retrabalho.
 119. Como Fernando, quero criar as minhas próprias categorias para qualquer assunto, como Café, juntando categorias do Mercado Livre de qualquer nível (achadas navegando ou por uma palavra) e palavras-chave opcionais, para ver numa lista só os mais vendidos do que eu quero garimpar (ADR 0040).
+120. Como Fernando, quero um passo Afiliação entre escolher o produto e criar o link, que guarda o que o produtor pede e em que pé está o meu pedido, para não tentar divulgar antes de ser aprovado (ADR 0041).
+121. Como Fernando, quero preencher uma vez o meu perfil de divulgador e ver, para cada produtor, o que eu já atendo e o que falta, para saber o que resolver antes de pedir.
+122. Como Fernando, quero que o Mascate leia o que o produtor pede e escreva a mensagem, o plano de divulgação e posts de exemplo, só com fatos meus, para pedir a afiliação sem escrever do zero.
+123. Como Fernando, quero ser lembrado de cobrar um pedido sem resposta e poder refazer um pedido recusado ou trocar de produto, para nenhuma afiliação ficar esquecida.
 
 ## Implementation Decisions
 
@@ -170,7 +174,7 @@ Tudo que a lei ou os termos proíbem é construído e desligado por flag (ADR 00
 
 - App desktop nativo em Rust com interface em GPUI e `gpui-component` (ADR 0001). Versões fixadas.
 - Monólito modular num workspace Cargo, um crate por módulo, cada um com interface pública explícita; nenhum módulo lê tabelas de outro; comunicação por chamada à interface pública ou evento interno (ADR 0002).
-- Módulos: **Catalog & Discovery** (Product, Supplier, Supplier Offer, Product Source, Opportunity), **Commerce** (Listing, Order, Purchase Order, Fee, Price Suggestion, Promotion), **Inventory** (Stock Location, Stock Movement, Average Cost), **Affiliate** (Program, Affiliate Link, Conversion, Commission, Payout, Prospect), **Marketing** (Offer Post, Listing Copy, Promotion Channel, Sales Event, qualidade de anúncio), **Integrations** (Connections, adapters por Platform, Syncs, importadores de arquivo), **Finance & Reporting** (margens, painel, Reminders). Mais um crate de plataforma do app (backup, atualização, migrações, flags, cofre de segredos) e o crate de interface.
+- Módulos: **Catalog & Discovery** (Product, Supplier, Supplier Offer, Product Source, Opportunity), **Commerce** (Listing, Order, Purchase Order, Fee, Price Suggestion, Promotion), **Inventory** (Stock Location, Stock Movement, Average Cost), **Affiliate** (Program, Affiliate Link, Conversion, Commission, Payout, Prospect, Affiliation Request), **Marketing** (Offer Post, Listing Copy, Promotion Channel, Promoter Profile, Sales Event, qualidade de anúncio), **Integrations** (Connections, adapters por Platform, Syncs, importadores de arquivo), **Finance & Reporting** (margens, painel, Reminders). Mais um crate de plataforma do app (backup, atualização, migrações, flags, cofre de segredos) e o crate de interface.
 - A interface é uma camada fina sobre o núcleo: telas chamam a interface pública dos módulos e não têm regra de negócio, para que outra interface (macOS, celular, web) reaproveite o núcleo.
 
 ### Dados

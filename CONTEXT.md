@@ -192,11 +192,23 @@ _Avoid_: saque, pagamento (sozinho)
 Produto de uma Platform de afiliado que o Fernando ainda não divulga, achado no garimpo ou cadastrado à mão, com os sinais lidos (comissão, temperatura ou BARs, Blueprint, nota, alunos, criador, formato e categoria) e a pontuação. Pode ser uma aposta: novo, bom e com poucos afiliados. Escolhido, vira um Program provisório; descartado, leva um motivo e nunca volta.
 _Avoid_: candidato, oportunidade (é da revenda), achado
 
+**Affiliation Request**:
+Pedido do Fernando para um produtor aceitá-lo como afiliado de um Program, uma tentativa por vez, com o que o produtor pede, os textos preparados e o status: preparando, pedido, aprovado ou recusado. O app prepara e acompanha; quem envia e marca a resposta é o Fernando.
+_Avoid_: solicitação, candidatura, afiliação (sozinho)
+
+**Requirement**:
+Uma coisa que o produtor pede para aprovar um Affiliation Request, como um perfil ativo ou um plano de divulgação, com o trecho de onde saiu. Fica coberto pelo Promoter Profile, faltando ou sem como saber.
+_Avoid_: exigência, critério, regra (é a de divulgação do Program)
+
 ## Marketing
 
 **Promotion Channel**:
 Lugar onde o Fernando divulga produtos ou links (grupo de WhatsApp, canal do Telegram, Instagram). Não confundir com Sales Channel.
 _Avoid_: canal (sozinho), rede
+
+**Promoter Profile**:
+O que o Fernando conta de si aos produtores: apresentação, nichos, experiência, resultados que pode provar e a audiência de cada Promotion Channel, com a data em que foi conferida. Preenchido uma vez e usado em todo Affiliation Request; o que falta nele nunca é inventado.
+_Avoid_: perfil (sozinho), mídia kit, currículo
 
 **Offer Post**:
 Texto e imagem gerados pelo app para divulgar um produto num Promotion Channel, com identificação de publicidade. Só é publicado (no Telegram, no Pinterest ou no Instagram) quando o Fernando confirma, na hora ou agendado, e sai no máximo uma vez.
@@ -327,7 +339,7 @@ A Platform em que o Fernando está trabalhando agora (Mercado Livre, Shopee, Ama
 _Avoid_: modo, perfil, workspace, conta
 
 **Guided Flow**:
-A tela Passo a passo, que leva um produto de afiliado do Program ao resultado (link, divulgação, Promotion Spend, lucro), usando o que os módulos já guardam para saber em que passo cada produto está.
+A tela Passo a passo, que leva um produto de afiliado do Program ao resultado (aprovação do produtor, link, divulgação, Promotion Spend, lucro), usando o que os módulos já guardam para saber em que passo cada produto está.
 _Avoid_: wizard, assistente, campanha
 
 **Layout**:
