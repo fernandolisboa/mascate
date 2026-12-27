@@ -1748,6 +1748,7 @@ mod tests {
             .await
             .unwrap();
         affiliate.mark_asked(request.id).await.unwrap();
+        affiliate.mark_followed_up(request.id).await.unwrap();
     }
 
     /// The sample's Listing on `channel`, when it has one.
@@ -2523,6 +2524,7 @@ mod tests {
                     let requests = affiliate.affiliation_requests(program.id).await.unwrap();
                     assert_eq!(requests.len(), 1, "{name}");
                     assert_eq!(requests[0].status, RequestStatus::Asked, "{name}");
+                    assert!(requests[0].followed_up_at.is_some(), "{name}");
                     assert_eq!(requests[0].texts.message, SAMPLE_REQUEST_MESSAGE, "{name}");
                     assert_eq!(requests[0].texts.plan, SAMPLE_REQUEST_PLAN, "{name}");
                     assert_eq!(

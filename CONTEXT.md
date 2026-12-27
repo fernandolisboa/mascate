@@ -193,7 +193,7 @@ Produto de uma Platform de afiliado que o Fernando ainda não divulga, achado no
 _Avoid_: candidato, oportunidade (é da revenda), achado
 
 **Affiliation Request**:
-Pedido do Fernando para um produtor aceitá-lo como afiliado de um Program, uma tentativa por vez, com o que o produtor pede, os textos preparados e o status: preparando, pedido, aprovado ou recusado. O app prepara e acompanha; quem envia e marca a resposta é o Fernando.
+Pedido do Fernando para um produtor aceitá-lo como afiliado de um Program, uma tentativa por vez, com o que o produtor pede, os textos preparados e o status: preparando, pedido, aprovado ou recusado. O app prepara e acompanha; quem envia e marca a resposta é o Fernando. Sem resposta em cinco dias, o app lembra de cobrar; recusado, guarda o motivo e pode dar origem a outra tentativa.
 _Avoid_: solicitação, candidatura, afiliação (sozinho)
 
 **Requirement**:

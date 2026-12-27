@@ -3,6 +3,7 @@ use std::rc::Rc;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::{Entity, SharedString, Subscription, Window, div};
+use mascate_affiliate::Program;
 use mascate_kernel::RecordId;
 
 use crate::affiliate::AffiliateScreen;
@@ -11,7 +12,7 @@ use crate::backups::AppBackups;
 use crate::dashboard::DashboardScreen;
 use crate::drafts::StartDraft;
 use crate::event_alerts::OpenCalendar;
-use crate::guided_flow::GuidedFlowScreen;
+use crate::guided_flow::{GuidedFlowScreen, OpenProspects};
 use crate::home::Home;
 use crate::layout;
 use crate::listings::ListingsScreen;
@@ -210,14 +211,28 @@ impl Shell {
                 |shell, _, start: &StartPost, window, cx| shell.start_post(start, window, cx),
             ),
             cx.subscribe_in(
+                &home.read(cx).affiliation_alerts.clone(),
+                window,
+                |shell, _, open: &OpenGuidedFlow, window, cx| {
+                    shell.open_guided(&open.0, window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &guided,
+                window,
+                |shell, _, _: &OpenProspects, window, cx| {
+                    shell
+                        .prospects
+                        .update(cx, |prospects, cx| prospects.refresh(window, cx));
+                    shell.go(Place::Prospects, window, cx);
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
                 &prospects,
                 window,
                 |shell, _, open: &OpenGuidedFlow, window, cx| {
-                    shell
-                        .guided
-                        .update(cx, |guided, cx| guided.open_program(&open.0, window, cx));
-                    shell.go(Place::GuidedFlow, window, cx);
-                    cx.notify();
+                    shell.open_guided(&open.0, window, cx)
                 },
             ),
             // "Seguir o sistema" switches with the system's light/dark setting.
@@ -352,6 +367,14 @@ impl Shell {
 }
 
 impl Shell {
+    /// Shows the Passo a passo on `program`.
+    fn open_guided(&mut self, program: &Program, window: &mut Window, cx: &mut Context<Self>) {
+        self.guided
+            .update(cx, |guided, cx| guided.open_program(program, window, cx));
+        self.go(Place::GuidedFlow, window, cx);
+        cx.notify();
+    }
+
     /// Shows `context` from the next frame on: each screen closes what it
     /// had open on another channel or Platform without sending it, and a
     /// place the context does not list gives way to its first place.

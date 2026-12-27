@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use libsql::{Connection, TransactionBehavior, params};
-use mascate_kernel::{RecordId, Timestamp};
+use mascate_kernel::{RecordId, Timestamp, channel_day};
 use mascate_platform::{Migration, StoredRow, stored};
 
 use crate::commissions::{Affiliate, AffiliateError};
@@ -57,6 +57,22 @@ pub(crate) const KEEP_WRITTEN_REQUEST_TEXTS: Migration = Migration {
         ADD COLUMN sample_posts TEXT NOT NULL DEFAULT '';
     ALTER TABLE affiliate_requirements ADD COLUMN excerpt TEXT NOT NULL DEFAULT '';",
 };
+
+pub(crate) const FOLLOW_UP_AND_REFUSAL_REASON: Migration = Migration {
+    version: 12,
+    name: "keep when the owner followed up a request and why the producer refused it",
+    risky: false,
+    sql: "ALTER TABLE affiliate_affiliation_requests ADD COLUMN followed_up_at TEXT;
+    ALTER TABLE affiliate_affiliation_requests
+        ADD COLUMN refusal_reason TEXT NOT NULL DEFAULT '';",
+};
+
+/// How many days a request waits for its answer before the owner follows it
+/// up. No Platform publishes one, so it is the app's choice (ADR 0041).
+pub const FOLLOW_UP_AFTER_DAYS: i64 = 5;
+
+/// Why a Prospect leaves Garimpo when the producer gave no reason.
+const REFUSED_WITHOUT_REASON: &str = "O produtor recusou o pedido de afiliação";
 
 /// Where an attempt stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -221,7 +237,23 @@ pub struct AffiliationRequest {
     pub requirements: Vec<Requirement>,
     /// `None` when the owner became an affiliate without asking.
     pub asked_at: Option<Timestamp>,
+    /// The last time the owner followed it up with the producer.
+    pub followed_up_at: Option<Timestamp>,
     pub answered_at: Option<Timestamp>,
+    /// Why the producer refused; empty when they did not say.
+    pub refusal_reason: String,
+}
+
+impl AffiliationRequest {
+    /// Whether, at `now`, the producer has left it without an answer for
+    /// [`FOLLOW_UP_AFTER_DAYS`] days in Brasília, since it was sent or last
+    /// followed up.
+    fn needs_follow_up(&self, now: Timestamp) -> bool {
+        self.status == RequestStatus::Asked
+            && self.followed_up_at.or(self.asked_at).is_some_and(|since| {
+                (channel_day(now) - channel_day(since)).num_days() >= FOLLOW_UP_AFTER_DAYS
+            })
+    }
 }
 
 /// What the app holds about the owner being an affiliate of a Program.
@@ -236,14 +268,18 @@ pub struct ProgramAffiliation {
     pub product_page: Option<String>,
     /// The latest attempt.
     pub request: Option<AffiliationRequest>,
+    /// The attempts before it, the first one first.
+    pub earlier: Vec<AffiliationRequest>,
     /// The owner still has to become an affiliate: its Platform has an
     /// affiliate market, and the Program has no approved attempt, no live
     /// Affiliate Link and no sale.
     pub awaited: bool,
+    /// It is time to ask the producer for an answer.
+    pub follow_up: bool,
 }
 
 const REQUEST_QUERY: &str = "SELECT id, program_id, attempt, status, producer_text, message,
-            plan, sample_posts, asked_at, answered_at
+            plan, sample_posts, asked_at, followed_up_at, answered_at, refusal_reason
      FROM affiliate_affiliation_requests
      WHERE deleted_at IS NULL AND (?1 IS NULL OR program_id = ?1) AND (?2 IS NULL OR id = ?2)
      ORDER BY program_id, attempt";
@@ -262,11 +298,11 @@ impl Affiliate {
     pub async fn affiliations(&self) -> Result<Vec<ProgramAffiliation>, AffiliateError> {
         let connection = self.database.connection();
         let promoted = promoted_programs(connection, None).await?;
-        let mut latest: HashMap<RecordId, AffiliationRequest> = HashMap::new();
+        let mut attempts: HashMap<RecordId, Vec<AffiliationRequest>> = HashMap::new();
         for request in requests_where(connection, None, None).await? {
-            // By attempt, so the last one stays.
-            latest.insert(request.program, request);
+            attempts.entry(request.program).or_default().push(request);
         }
+        let now = self.clock.now();
         let prospects = self.prospects(None).await?;
         let programs = self.programs().await?;
         Ok(programs
@@ -279,10 +315,14 @@ impl Affiliate {
                 // The Prospect the owner chose knows better than one that
                 // only has the product's name.
                 sources.sort_by_key(|prospect| !prospect.chosen);
-                let request = latest.remove(&program.id);
+                let mut earlier = attempts.remove(&program.id).unwrap_or_default();
+                let request = earlier.pop();
                 let approved = request
                     .as_ref()
                     .is_some_and(|request| request.status == RequestStatus::Approved);
+                let awaited = program.platform.has_affiliate_market()
+                    && !approved
+                    && !promoted.contains(&program.id);
                 ProgramAffiliation {
                     program: program.id,
                     takes: sources
@@ -294,10 +334,13 @@ impl Affiliate {
                     product_page: sources
                         .iter()
                         .find_map(|prospect| prospect.signals.product_page.clone()),
-                    awaited: program.platform.has_affiliate_market()
-                        && !approved
-                        && !promoted.contains(&program.id),
+                    follow_up: awaited
+                        && request
+                            .as_ref()
+                            .is_some_and(|request| request.needs_follow_up(now)),
+                    awaited,
                     request,
+                    earlier,
                 }
             })
             .collect())
@@ -313,6 +356,8 @@ impl Affiliate {
 
     /// Starts preparing a request for `program`: a new attempt, or the one
     /// already in preparation. An asked one waits for its answer first.
+    /// After a refusal it starts from the texts and Requirements of the
+    /// refused attempt, which stays as it was.
     pub async fn start_affiliation_request(
         &self,
         program: RecordId,
@@ -336,10 +381,13 @@ impl Affiliate {
         if is_promoted(&transaction, program).await? {
             return Err(AffiliateError::AlreadyAffiliated);
         }
-        let attempt = latest.map_or(1, |latest| latest.attempt + 1);
+        let attempt = latest.as_ref().map_or(1, |latest| latest.attempt + 1);
         let id = self
             .insert_request(&transaction, program, attempt, RequestStatus::Preparing)
             .await?;
+        if let Some(refused) = &latest {
+            self.copy_attempt(&transaction, refused, id).await?;
+        }
         let started = request_of(&transaction, id).await?;
         transaction.commit().await?;
         Ok(started)
@@ -360,7 +408,7 @@ impl Affiliate {
             .pop();
         match latest {
             Some(latest) if latest.status.is_open() => {
-                self.answer(&transaction, latest.id, RequestStatus::Approved)
+                self.answer(&transaction, latest.id, RequestStatus::Approved, "")
                     .await?;
             }
             Some(latest) if latest.status == RequestStatus::Approved => {}
@@ -424,9 +472,69 @@ impl Affiliate {
         self.advance(request, RequestStatus::Approved).await
     }
 
-    /// The producer refused the request.
-    pub async fn refuse_request(&self, request: RecordId) -> Result<(), AffiliateError> {
-        self.advance(request, RequestStatus::Refused).await
+    /// The producer refused the request, for `reason` when they said one.
+    pub async fn refuse_request(
+        &self,
+        request: RecordId,
+        reason: &str,
+    ) -> Result<(), AffiliateError> {
+        self.advance_with(request, RequestStatus::Refused, reason.trim())
+            .await
+    }
+
+    /// "Já cobrei": the owner asked the producer for an answer, and the days
+    /// without one count again from now.
+    pub async fn mark_followed_up(&self, request: RecordId) -> Result<(), AffiliateError> {
+        let changed = self
+            .database
+            .connection()
+            .execute(
+                "UPDATE affiliate_affiliation_requests
+                 SET followed_up_at = ?1, updated_at = ?1
+                 WHERE id = ?2 AND deleted_at IS NULL AND status = ?3",
+                params![
+                    stored(self.clock.now()),
+                    request.to_string(),
+                    RequestStatus::Asked.code()
+                ],
+            )
+            .await?;
+        if changed == 0 {
+            let kept = request_of(self.database.connection(), request).await?;
+            return Err(match kept.status {
+                RequestStatus::Preparing => AffiliateError::NotAsked,
+                _ => AffiliateError::RequestAnswered,
+            });
+        }
+        Ok(())
+    }
+
+    /// "Procurar outro": the owner gives up on `program` after its last
+    /// attempt was refused, so every Prospect of its product is dismissed
+    /// with the producer's reason. A Program added by hand has none.
+    pub async fn dismiss_refused_product(&self, program: RecordId) -> Result<(), AffiliateError> {
+        let latest = self
+            .affiliation_requests(program)
+            .await?
+            .pop()
+            .ok_or(AffiliateError::NoSuchRequest)?;
+        match latest.status {
+            RequestStatus::Refused => {}
+            RequestStatus::Preparing | RequestStatus::Asked => {
+                return Err(AffiliateError::RequestOpen);
+            }
+            RequestStatus::Approved => return Err(AffiliateError::AlreadyAffiliated),
+        }
+        let reason = match latest.refusal_reason.as_str() {
+            "" => REFUSED_WITHOUT_REASON.to_owned(),
+            said => format!("{REFUSED_WITHOUT_REASON}: {said}"),
+        };
+        for prospect in self.prospects(None).await? {
+            if prospect.program == Some(program) {
+                self.dismiss_prospect(prospect.id, &reason).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Adds what the producer asks to an open request, all or nothing. The
@@ -544,6 +652,16 @@ impl Affiliate {
     /// Moves `request` to `to`, one step at a time: asked after preparing,
     /// answered after asked. Already there, nothing changes.
     async fn advance(&self, request: RecordId, to: RequestStatus) -> Result<(), AffiliateError> {
+        self.advance_with(request, to, "").await
+    }
+
+    /// [`Self::advance`], with why the producer refused.
+    async fn advance_with(
+        &self,
+        request: RecordId,
+        to: RequestStatus,
+        refusal_reason: &str,
+    ) -> Result<(), AffiliateError> {
         let connection = self.database.connect_for_transaction().await?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -561,7 +679,8 @@ impl Affiliate {
                     .await?;
             }
             (RequestStatus::Asked, RequestStatus::Approved | RequestStatus::Refused) => {
-                self.answer(&transaction, request, to).await?;
+                self.answer(&transaction, request, to, refusal_reason)
+                    .await?;
             }
             (RequestStatus::Preparing, _) => return Err(AffiliateError::NotAsked),
             (RequestStatus::Asked | RequestStatus::Approved | RequestStatus::Refused, _) => {
@@ -577,11 +696,18 @@ impl Affiliate {
         on: &Connection,
         request: RecordId,
         answer: RequestStatus,
+        refusal_reason: &str,
     ) -> Result<(), AffiliateError> {
         on.execute(
             "UPDATE affiliate_affiliation_requests
-             SET status = ?1, answered_at = ?2, updated_at = ?2 WHERE id = ?3",
-            params![answer.code(), stored(self.clock.now()), request.to_string()],
+             SET status = ?1, answered_at = ?2, refusal_reason = ?3, updated_at = ?2
+             WHERE id = ?4",
+            params![
+                answer.code(),
+                stored(self.clock.now()),
+                refusal_reason,
+                request.to_string()
+            ],
         )
         .await?;
         Ok(())
@@ -614,6 +740,46 @@ impl Affiliate {
         )
         .await?;
         Ok(id)
+    }
+
+    /// Copies the texts and Requirements of `from` into the new attempt `to`.
+    async fn copy_attempt(
+        &self,
+        on: &Connection,
+        from: &AffiliationRequest,
+        to: RecordId,
+    ) -> Result<(), AffiliateError> {
+        on.execute(
+            "UPDATE affiliate_affiliation_requests
+             SET producer_text = ?1, message = ?2, plan = ?3, sample_posts = ?4
+             WHERE id = ?5",
+            params![
+                from.texts.producer_text.as_str(),
+                from.texts.message.as_str(),
+                from.texts.plan.as_str(),
+                from.texts.sample_posts.as_str(),
+                to.to_string()
+            ],
+        )
+        .await?;
+        for requirement in &from.requirements {
+            on.execute(
+                "INSERT INTO affiliate_requirements
+                     (id, request_id, kind, text, excerpt, done, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                params![
+                    self.ids.next_id().to_string(),
+                    to.to_string(),
+                    requirement.kind.code(),
+                    requirement.text.as_str(),
+                    requirement.excerpt.as_str(),
+                    requirement.done,
+                    stored(self.clock.now())
+                ],
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     async fn ensure_affiliate_market(&self, program: RecordId) -> Result<(), AffiliateError> {
@@ -675,7 +841,9 @@ async fn requests_where(
             },
             requirements: Vec::new(),
             asked_at: row.optional_time_at(8)?,
-            answered_at: row.optional_time_at(9)?,
+            followed_up_at: row.optional_time_at(9)?,
+            answered_at: row.optional_time_at(10)?,
+            refusal_reason: row.get(11)?,
         });
     }
     for request in &mut requests {
