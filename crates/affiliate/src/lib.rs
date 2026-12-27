@@ -1,7 +1,8 @@
-//! Affiliate: Programs, Affiliate Links, Conversions, Commissions, Payouts
-//! and Prospects.
+//! Affiliate: Programs, Affiliate Links, Conversions, Commissions, Payouts,
+//! Prospects and Affiliation Requests.
 
 mod affiliate_links;
+mod affiliation_requests;
 mod clicks;
 mod commissions;
 mod links;
@@ -21,6 +22,9 @@ mod tagging;
 mod totals;
 
 pub use affiliate_links::{AffiliateLink, CreatedLink, NewAffiliateLink, TAG_MAX_CHARS};
+pub use affiliation_requests::{
+    AffiliationRequest, ProgramAffiliation, RequestStatus, Requirement, RequirementKind,
+};
 pub use clicks::{CLICKS_SETTLE_DAYS, ClickGroup, ClickReport, ClicksRead, DayClicks, LinkClicks};
 pub use commissions::{
     Affiliate, AffiliateError, AffiliateSync, Commission, CommissionFilter, INCOME_WINDOW_DAYS,
@@ -72,6 +76,7 @@ pub const MIGRATIONS: ModuleMigrations = ModuleMigrations {
         clicks::CREATE_LINK_CLICKS,
         provisional_programs::ADD_PROVISIONAL_PROGRAMS,
         prospects::CREATE_PROSPECTS,
+        affiliation_requests::CREATE_AFFILIATION_REQUESTS,
     ],
 };
 

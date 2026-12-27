@@ -496,8 +496,8 @@ mod tests {
         AffiliatePlatform, Affiliation, CommissionFilter, CommissionStatus, DayClicks,
         FoundProspect, LinkShortener, LinkTagger, MERCADO_LIVRE_SHORT_LINK, ManualCommission,
         ManualPayout, NewAffiliateLink, NewProgram, Practice, ProductFormat, Promotion,
-        PromotionRules, Shortened, SignalKind, SignalOrigin, Signals, Standing, Support,
-        TagRefusal, prospect_key_of,
+        PromotionRules, RequestStatus, RequirementKind, Shortened, SignalKind, SignalOrigin,
+        Signals, Standing, Support, TagRefusal, prospect_key_of,
     };
     use mascate_catalog::{
         DemandCategory, DiscoverySettings, FoundOffer, FoundShop, MascateCategoryDraft,
@@ -992,6 +992,9 @@ mod tests {
 
     /// What 0.8.0 saves: the signal the owner typed on the Hotmart product.
     const SAMPLE_TYPED_SUPPORT: Support = Support::Good;
+
+    const SAMPLE_REQUEST_MESSAGE: &str = "Olá! Divulgo receitas e quero divulgar o seu kit.";
+    const SAMPLE_REQUIREMENT: &str = "Perfil ativo no Instagram";
 
     /// What 0.8.0 saves: a Monetizze product read from its market, which
     /// the owner chose to promote.
@@ -1667,7 +1670,8 @@ mod tests {
             .save_prospect(&sample_chosen_prospect(), SignalOrigin::Market)
             .await
             .unwrap();
-        affiliate.promote_prospect(chosen).await.unwrap();
+        let program = affiliate.promote_prospect(chosen).await.unwrap();
+        ask_for_affiliation(affiliate, program.id).await;
         let dismissed = affiliate
             .save_prospect(&sample_dismissed_prospect(), SignalOrigin::Typed)
             .await
@@ -1676,6 +1680,25 @@ mod tests {
             .dismiss_prospect(dismissed, SAMPLE_DISMISSED_REASON)
             .await
             .unwrap();
+    }
+
+    /// What 0.10.0 saves: the request the owner sent to the producer of the
+    /// chosen Prospect, with what the producer asked for.
+    async fn ask_for_affiliation(affiliate: &Affiliate, program: RecordId) {
+        let request = affiliate.start_affiliation_request(program).await.unwrap();
+        affiliate
+            .write_affiliation_request(
+                request.id,
+                "Só aprovo quem tem perfil ativo.",
+                SAMPLE_REQUEST_MESSAGE,
+            )
+            .await
+            .unwrap();
+        affiliate
+            .add_requirement(request.id, RequirementKind::Channel, SAMPLE_REQUIREMENT)
+            .await
+            .unwrap();
+        affiliate.mark_asked(request.id).await.unwrap();
     }
 
     /// The sample's Listing on `channel`, when it has one.
@@ -2440,9 +2463,34 @@ mod tests {
                         Some(sample_chosen_prospect().name.as_str()),
                         "{name}"
                     );
+                    // Affiliation Requests arrived in 0.10.0: an older sample
+                    // has none and takes its first one.
+                    let requests = affiliate.affiliation_requests(program.id).await.unwrap();
+                    let since_0_10_0 = Version::parse(released) >= Version::parse("0.10.0");
+                    assert_eq!(requests.len(), usize::from(since_0_10_0), "{name}");
+                    if requests.is_empty() {
+                        ask_for_affiliation(&affiliate, program.id).await;
+                    }
+                    let requests = affiliate.affiliation_requests(program.id).await.unwrap();
+                    assert_eq!(requests.len(), 1, "{name}");
+                    assert_eq!(requests[0].status, RequestStatus::Asked, "{name}");
+                    assert_eq!(requests[0].message, SAMPLE_REQUEST_MESSAGE, "{name}");
+                    assert_eq!(
+                        requests[0].requirements[0].text, SAMPLE_REQUIREMENT,
+                        "{name}"
+                    );
                 } else {
                     assert!(prospects.is_empty(), "{name}");
                 }
+                // The sample's sale and link are past the approval.
+                let promoted = affiliate
+                    .affiliations()
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .find(|affiliation| affiliation.program == commissions[0].program)
+                    .expect(released);
+                assert!(!promoted.awaited, "{name}");
                 assert_eq!(
                     affiliate.dismissed_prospects(None).await.unwrap(),
                     u64::from(since_0_8_0),

@@ -1,10 +1,12 @@
 //! Passo a passo (#198, ADR 0037 decision 8): the Guided Flow takes one
-//! affiliate product from its Program to its result in five steps. Each
+//! affiliate product from its Program to its result, one step at a time. Each
 //! step is the section Afiliação or Divulgação already shows, focused on
 //! the product, so it leaves the same records and asks the same
 //! confirmations; the screen holds no business rule. The step a product is
 //! at comes from what the Affiliate and the Marketing hold (a link, a post,
-//! a spend, a sale), never from a state of its own.
+//! a spend, a sale), never from a state of its own. Only becoming an
+//! affiliate is marked by the owner, since no Platform tells the app (#243,
+//! ADR 0041).
 
 use std::collections::HashSet;
 
@@ -16,8 +18,8 @@ use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, ClipboardItem, Entity, Subscription, Window, div, px};
 use mascate_affiliate::{
-    AffiliateLink, ClickReport, Commission, CommissionFilter, CommissionGroup, CommissionReport,
-    CommissionStatus, GroupOrder, LinkClicks, Program,
+    AffiliateLink, AffiliatePlatform, ClickReport, Commission, CommissionFilter, CommissionGroup,
+    CommissionReport, CommissionStatus, GroupOrder, LinkClicks, Program, ProgramAffiliation,
 };
 use mascate_kernel::{ChannelSpend, RecordId, channel_day};
 use mascate_marketing::{ChannelKind, OfferPost, PostStatus, PromotionChannel, PromotionSpend};
@@ -26,6 +28,7 @@ use crate::affiliate::{CommissionChanges, affiliate};
 use crate::affiliate_links::{
     AffiliateLinkCreated, AffiliateLinksSection, LinkFocus, ProgramAdded, tagger,
 };
+use crate::affiliation_step::{AffiliationChanged, AffiliationSection, standing_text};
 use crate::appearance::{Tokens, look};
 use crate::catalog::NO_DATABASE;
 use crate::commission_dashboard::{figure, money_text, pause_text, profit_ink, roas_text};
@@ -49,6 +52,9 @@ use crate::span::{SpanChanged, SpanPicker};
 pub enum Step {
     /// Pick or add the Program, and review the producer's rules.
     Product,
+    /// Becoming an affiliate, on a Platform with an affiliate market: at
+    /// once, or once the producer approves.
+    Affiliation,
     /// The Affiliate Link on a Promotion Channel, and its Short Link.
     Link,
     /// An Offer Post, or the text and link to paste in an ad.
@@ -60,8 +66,9 @@ pub enum Step {
 }
 
 impl Step {
-    const ALL: [Step; 5] = [
+    const ALL: [Step; 6] = [
         Step::Product,
+        Step::Affiliation,
         Step::Link,
         Step::Promote,
         Step::Spend,
@@ -71,6 +78,7 @@ impl Step {
     pub fn name(self) -> &'static str {
         match self {
             Step::Product => "Produto",
+            Step::Affiliation => "Afiliação",
             Step::Link => "Link",
             Step::Promote => "Divulgar",
             Step::Spend => "Gasto",
@@ -78,12 +86,17 @@ impl Step {
         }
     }
 
-    /// The steps a product goes through: only a paid channel has a spend to
-    /// record.
-    pub fn path(paid: bool) -> Vec<Step> {
+    /// The steps a product goes through: only a `paid` channel has a spend
+    /// to record, and only on an affiliate `market` a producer takes
+    /// affiliates.
+    pub fn path(market: bool, paid: bool) -> Vec<Step> {
         Self::ALL
             .into_iter()
-            .filter(|step| paid || *step != Step::Spend)
+            .filter(|step| match step {
+                Step::Affiliation => market,
+                Step::Spend => paid,
+                Step::Product | Step::Link | Step::Promote | Step::Result => true,
+            })
             .collect()
     }
 }
@@ -91,6 +104,8 @@ impl Step {
 /// What the modules hold of a product.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Progress {
+    /// The owner is not its affiliate yet.
+    pub awaiting_affiliation: bool,
     /// It has a live Affiliate Link.
     pub linked: bool,
     /// A post of one of its links was copied, scheduled or published.
@@ -108,7 +123,11 @@ impl Progress {
     /// shows it was promoted, and a paid channel's spend that its ad runs.
     pub fn step(self) -> Step {
         if !self.linked {
-            return Step::Link;
+            return if self.awaiting_affiliation {
+                Step::Affiliation
+            } else {
+                Step::Link
+            };
         }
         let promoted = self.posted || self.sold;
         match (self.paid, self.spent) {
@@ -135,6 +154,8 @@ pub struct Underway {
 #[derive(Debug, Clone, Default)]
 pub struct Held {
     pub programs: Vec<Program>,
+    /// Where the owner stands with each Program.
+    pub affiliations: Vec<ProgramAffiliation>,
     pub links: Vec<AffiliateLink>,
     pub posts: Vec<OfferPost>,
     pub channels: Vec<PromotionChannel>,
@@ -142,6 +163,19 @@ pub struct Held {
     pub spends: Vec<PromotionSpend>,
     /// The Commissions sold since the first link was created.
     pub commissions: Vec<Commission>,
+}
+
+impl Held {
+    fn affiliation(&self, program: RecordId) -> Option<&ProgramAffiliation> {
+        self.affiliations
+            .iter()
+            .find(|affiliation| affiliation.program == program)
+    }
+
+    fn awaits_affiliation(&self, program: RecordId) -> bool {
+        self.affiliation(program)
+            .is_some_and(|affiliation| affiliation.awaited)
+    }
 }
 
 /// Whether a channel of `kind` is paid for, so its spend is recorded.
@@ -220,6 +254,7 @@ fn progress_of(program: &Program, product: &str, links: &[AffiliateLink], held: 
     let ids: HashSet<RecordId> = links.iter().map(|link| link.id).collect();
     let first_link = links.iter().map(|link| link.created_at).min();
     Progress {
+        awaiting_affiliation: held.awaits_affiliation(program.id),
         linked: !links.is_empty(),
         posted: held
             .posts
@@ -244,8 +279,8 @@ fn progress_of(program: &Program, product: &str, links: &[AffiliateLink], held: 
 }
 
 /// "Passo 3 de 4 · Divulgar".
-pub fn step_text(step: Step, paid: bool) -> String {
-    let path = Step::path(paid);
+pub fn step_text(step: Step, market: bool, paid: bool) -> String {
+    let path = Step::path(market, paid);
     let at = path.iter().position(|on| *on == step).unwrap_or_default() + 1;
     format!("Passo {at} de {} · {}", path.len(), step.name())
 }
@@ -281,6 +316,10 @@ pub struct GuidedFlowScreen {
     held: Held,
     underway: Vec<Underway>,
     open: Option<Open>,
+    /// The open Program was just picked: the next read says whether its
+    /// affiliation or its link comes next.
+    landing: bool,
+    affiliation: Entity<AffiliationSection>,
     links: Entity<AffiliateLinksSection>,
     rules: Entity<PromotionRulesSection>,
     posts: Entity<OfferPostsSection>,
@@ -301,6 +340,7 @@ pub struct GuidedFlowScreen {
 
 impl GuidedFlowScreen {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let affiliation = cx.new(|cx| AffiliationSection::new(window, cx));
         let links = cx.new(|cx| AffiliateLinksSection::focused(window, cx));
         let rules = cx.new(|cx| PromotionRulesSection::focused(window, cx));
         let posts = cx.new(|cx| OfferPostsSection::focused(window, cx));
@@ -316,6 +356,18 @@ impl GuidedFlowScreen {
             cx.observe_global_in::<PostChanges>(window, Self::read),
             cx.observe_global_in::<CommissionChanges>(window, Self::read),
             cx.observe_global_in::<SpendChanges>(window, Self::read),
+            cx.subscribe_in(
+                &affiliation,
+                window,
+                |this, _, changed: &AffiliationChanged, window, cx| {
+                    let at_the_step = this
+                        .open
+                        .as_ref()
+                        .is_some_and(|open| open.step == Step::Affiliation);
+                    this.landing |= changed.affiliated && at_the_step;
+                    this.read(window, cx);
+                },
+            ),
             // "Nova afiliação" added it, and its form became "Criar link".
             cx.subscribe_in(
                 &links,
@@ -355,6 +407,8 @@ impl GuidedFlowScreen {
             held: Held::default(),
             underway: Vec::new(),
             open: None,
+            landing: false,
+            affiliation,
             links,
             rules,
             posts,
@@ -414,6 +468,7 @@ impl GuidedFlowScreen {
         let working = cx.background_executor().spawn(async move {
             let mut held = Held {
                 programs: affiliate.programs().await.map_err(|e| e.to_string())?,
+                affiliations: affiliate.affiliations().await.map_err(|e| e.to_string())?,
                 links: affiliate.links().await.map_err(|e| e.to_string())?,
                 posts: posts.posts().await.map_err(|e| e.to_string())?,
                 channels: channels.channels().await.map_err(|e| e.to_string())?,
@@ -453,6 +508,10 @@ impl GuidedFlowScreen {
                         this.spends
                             .update(cx, |spends, cx| spends.set_channels(channels, cx));
                         this.focus_sections(cx);
+                        this.show_affiliation(window, cx);
+                        if this.landing {
+                            this.land(window, cx);
+                        }
                         if this
                             .open
                             .as_ref()
@@ -574,6 +633,48 @@ impl GuidedFlowScreen {
             .update(cx, |spends, cx| spends.focus(paid_channels, cx));
     }
 
+    /// Points the Afiliação step at the open Program.
+    fn show_affiliation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self
+            .open
+            .as_ref()
+            .and_then(|open| self.program(open.program))
+            .and_then(|program| Some((program, self.held.affiliation(program.id)?)));
+        self.affiliation
+            .update(cx, |section, cx| section.show(shown, window, cx));
+    }
+
+    /// Whether the open Program still waits for the owner to be its
+    /// affiliate.
+    fn awaits_affiliation(&self, open: &Open) -> bool {
+        open.program
+            .is_some_and(|program| self.held.awaits_affiliation(program))
+    }
+
+    /// Whether the open product goes through the Afiliação step: by its
+    /// Program's Platform, else by the Work Context's; in All, it may.
+    fn has_market(&self, open: &Open, cx: &Context<Self>) -> bool {
+        self.program(open.program)
+            .map(|program| program.platform)
+            .or_else(|| preferences::work_context(cx).affiliate_platform())
+            .is_none_or(AffiliatePlatform::has_affiliate_market)
+    }
+
+    /// Goes to what comes after the Program was picked: its affiliation,
+    /// or its link.
+    fn land(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.open else {
+            self.landing = false;
+            return;
+        };
+        let step = if self.awaits_affiliation(open) {
+            Step::Affiliation
+        } else {
+            Step::Link
+        };
+        self.go(step, window, cx);
+    }
+
     /// "Começar com outro produto": the first step, with "Nova afiliação"
     /// open and nothing picked.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -605,7 +706,7 @@ impl GuidedFlowScreen {
     }
 
     /// Opens the Passo a passo on `program`, which Garimpo's "Quero
-    /// divulgar" gave: the link is next.
+    /// divulgar" gave: its affiliation is next, or its link.
     pub fn open_program(&mut self, program: &Program, window: &mut Window, cx: &mut Context<Self>) {
         self.outcome = None;
         self.new_channel = None;
@@ -614,7 +715,8 @@ impl GuidedFlowScreen {
         self.pick(program.id, program.product.clone(), window, cx);
     }
 
-    /// The first step picked or added `program`: the link is next.
+    /// The first step picked or added `program`: its affiliation is next,
+    /// or its link.
     fn pick(
         &mut self,
         program: RecordId,
@@ -631,7 +733,8 @@ impl GuidedFlowScreen {
             product: product.clone(),
             step: Step::Product,
         });
-        self.go(Step::Link, window, cx);
+        self.landing = true;
+        self.focus_sections(cx);
         self.read(window, cx);
     }
 
@@ -641,8 +744,14 @@ impl GuidedFlowScreen {
             return;
         };
         open.step = step;
+        self.landing = false;
         let (program, product) = (open.program, open.product.clone());
         self.focus_sections(cx);
+        self.show_affiliation(window, cx);
+        if step == Step::Affiliation {
+            self.affiliation
+                .update(cx, |section, cx| section.enter(window, cx));
+        }
         let linked = self
             .current()
             .is_some_and(|current| current.progress.linked);
@@ -662,6 +771,7 @@ impl GuidedFlowScreen {
 
     fn close(&mut self, cx: &mut Context<Self>) {
         self.open = None;
+        self.landing = false;
         self.new_channel = None;
         self.focus_sections(cx);
         cx.notify();
@@ -756,12 +866,15 @@ impl GuidedFlowScreen {
                     .iter()
                     .map(|link| self.channel_name(link.channel))
                     .collect();
-                let detail = if channels.is_empty() {
-                    "sem link ainda".to_owned()
-                } else {
-                    channels.join(", ")
-                };
                 let progress = underway.progress;
+                let program = &underway.program;
+                let detail = match self.held.affiliation(program.id) {
+                    Some(affiliation) if progress.awaiting_affiliation => {
+                        standing_text(affiliation)
+                    }
+                    _ if channels.is_empty() => "sem link ainda".to_owned(),
+                    _ => channels.join(", "),
+                };
                 table_row(&t)
                     .flex_wrap()
                     .child(kit::tag(underway.program.platform.name(), t.text2, cx))
@@ -778,7 +891,11 @@ impl GuidedFlowScreen {
                             .child(div().text_xs().text_color(t.text2).truncate().child(detail)),
                     )
                     .child(kit::tag(
-                        step_text(progress.step(), progress.paid),
+                        step_text(
+                            progress.step(),
+                            program.platform.has_affiliate_market(),
+                            progress.paid,
+                        ),
                         t.accent_text,
                         cx,
                     ))
@@ -802,9 +919,9 @@ impl GuidedFlowScreen {
             .gap_3()
             .child(kit::section_heading("Em andamento"))
             .child(div().text_sm().text_color(t.text2).child(
-                "Cada produto de afiliado com o passo em que está, pelo que o app já guarda: \
-                 tem link? tem post? tem gasto? tem venda? Continue de onde parou, ou comece \
-                 com outro produto.",
+                "Cada produto de afiliado com o passo em que está, pelo que o app já guarda: já é \
+                 afiliado? tem link? tem post? tem gasto? tem venda? Continue de onde parou, ou \
+                 comece com outro produto.",
             ))
             .when(rows.is_empty(), |list| {
                 list.child(div().text_sm().text_color(t.text2).child(
@@ -820,13 +937,15 @@ impl GuidedFlowScreen {
         let progress = self.current().map(|current| current.progress);
         let paid = progress.is_some_and(|progress| progress.paid);
         let reached = progress.map_or(Step::Product, Progress::step);
-        let path = Step::path(paid);
+        let path = Step::path(self.has_market(open, cx), paid);
+        let awaited = self.awaits_affiliation(open);
         let reached_at = path.iter().position(|step| *step == reached).unwrap_or(0);
         let linked = progress.is_some_and(|progress| progress.linked);
         let buttons = path.iter().copied().enumerate().map(|(at, step)| {
             let open_ok = match step {
                 Step::Product => true,
-                Step::Link => open.program.is_some(),
+                Step::Affiliation => open.program.is_some(),
+                Step::Link => open.program.is_some() && !awaited,
                 Step::Promote | Step::Spend | Step::Result => linked,
             };
             let button = Button::new(("guided-step", at))
@@ -854,7 +973,10 @@ impl GuidedFlowScreen {
     fn render_moves(&self, open: &Open, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
         let progress = self.current().map(|current| current.progress);
-        let path = Step::path(progress.is_some_and(|progress| progress.paid));
+        let path = Step::path(
+            self.has_market(open, cx),
+            progress.is_some_and(|progress| progress.paid),
+        );
         let next = path
             .iter()
             .position(|step| *step == open.step)
@@ -862,6 +984,10 @@ impl GuidedFlowScreen {
             .copied();
         let (ready, why) = match open.step {
             Step::Product => (open.program.is_some(), "Escolha ou cadastre a afiliação."),
+            Step::Affiliation => (
+                !self.awaits_affiliation(open),
+                "Marque quando virar afiliado para seguir.",
+            ),
             Step::Link => (
                 progress.is_some_and(|progress| progress.linked),
                 "Crie o link num canal para seguir.",
@@ -1508,8 +1634,10 @@ impl Render for GuidedFlowScreen {
             })
             .unwrap_or_else(|| "Novo produto".into());
         let paid = self.current().is_some_and(|current| current.progress.paid);
+        let market = self.has_market(&open, cx);
         let body = match open.step {
             Step::Product => self.render_product(&open, cx),
+            Step::Affiliation => self.affiliation.clone().into_any_element(),
             Step::Link => self.render_link(&open, cx),
             Step::Promote => self.render_promote(cx),
             Step::Spend => self.render_spend(cx),
@@ -1524,7 +1652,11 @@ impl Render for GuidedFlowScreen {
                         .gap_3()
                         .items_center()
                         .child(kit::section_heading(heading))
-                        .child(kit::tag(step_text(open.step, paid), t.accent_text, cx)),
+                        .child(kit::tag(
+                            step_text(open.step, market, paid),
+                            t.accent_text,
+                            cx,
+                        )),
                 )
                 .child(self.render_steps(&open, cx))
                 .into_any_element(),
@@ -1538,7 +1670,7 @@ impl Render for GuidedFlowScreen {
 #[cfg(test)]
 mod tests {
     use chrono::{NaiveDate, TimeZone};
-    use mascate_affiliate::{AffiliatePlatform, ProgramRef, PromotionRules};
+    use mascate_affiliate::{ProgramRef, PromotionRules};
     use mascate_kernel::{Currency, Money, Timestamp};
     use mascate_marketing::{OfferFacts, PostDraft, SpendOrigin};
     use rust_decimal::Decimal;
@@ -1567,6 +1699,7 @@ mod tests {
         ];
         for ((linked, posted, paid, spent, sold), step) in table {
             let progress = Progress {
+                awaiting_affiliation: false,
                 linked,
                 posted,
                 paid,
@@ -1580,16 +1713,42 @@ mod tests {
     #[test]
     fn an_organic_channel_skips_the_spend_step() {
         use Step::*;
-        assert_eq!(Step::path(false), [Product, Link, Promote, Result]);
-        assert_eq!(Step::path(true), [Product, Link, Promote, Spend, Result]);
-        assert_eq!(step_text(Result, false), "Passo 4 de 4 · Resultado");
-        assert_eq!(step_text(Spend, true), "Passo 4 de 5 · Gasto");
+        assert_eq!(Step::path(false, false), [Product, Link, Promote, Result]);
+        assert_eq!(
+            Step::path(false, true),
+            [Product, Link, Promote, Spend, Result]
+        );
+        assert_eq!(step_text(Result, false, false), "Passo 4 de 4 · Resultado");
+        assert_eq!(step_text(Spend, false, true), "Passo 4 de 5 · Gasto");
         let posted = Progress {
             linked: true,
             posted: true,
             ..Progress::default()
         };
         assert_eq!(posted.step(), Result);
+    }
+
+    #[test]
+    fn an_affiliate_market_puts_the_affiliation_before_the_link() {
+        use Step::*;
+        assert_eq!(
+            Step::path(true, true),
+            [Product, Affiliation, Link, Promote, Spend, Result]
+        );
+        assert_eq!(
+            step_text(Affiliation, true, false),
+            "Passo 2 de 5 · Afiliação"
+        );
+        let waiting = Progress {
+            awaiting_affiliation: true,
+            ..Progress::default()
+        };
+        assert_eq!(waiting.step(), Affiliation);
+        let linked = Progress {
+            linked: true,
+            ..waiting
+        };
+        assert_eq!(linked.step(), Promote, "a link never goes back");
     }
 
     fn at(day: u32) -> Timestamp {
@@ -1725,6 +1884,27 @@ mod tests {
         assert_eq!(products[0].product, "Curso de Fotografia");
         assert_eq!(products[0].progress, Progress::default());
         assert_eq!(products[0].progress.step(), Step::Link);
+    }
+
+    #[test]
+    fn a_program_whose_producer_has_not_approved_waits_for_the_affiliation() {
+        let added = program(1, Some("Curso de Fotografia"));
+        let mut held = Held {
+            programs: vec![added.clone()],
+            affiliations: vec![ProgramAffiliation {
+                program: added.id,
+                takes: None,
+                affiliation_page: None,
+                product_page: None,
+                request: None,
+                awaited: true,
+            }],
+            ..Held::default()
+        };
+        assert_eq!(underway(&held)[0].progress.step(), Step::Affiliation);
+
+        held.affiliations[0].awaited = false;
+        assert_eq!(underway(&held)[0].progress.step(), Step::Link);
     }
 
     #[test]

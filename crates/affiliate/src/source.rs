@@ -79,6 +79,22 @@ impl AffiliatePlatform {
         })
     }
 
+    /// Whether producers list their products here for affiliates to ask
+    /// for (ADR 0039); elsewhere the owner promotes any product.
+    pub fn has_affiliate_market(self) -> bool {
+        match self {
+            AffiliatePlatform::Hotmart
+            | AffiliatePlatform::Kiwify
+            | AffiliatePlatform::Eduzz
+            | AffiliatePlatform::Monetizze => true,
+            AffiliatePlatform::Shopee
+            | AffiliatePlatform::Amazon
+            | AffiliatePlatform::MercadoLivre
+            | AffiliatePlatform::Magalu
+            | AffiliatePlatform::Other => false,
+        }
+    }
+
     /// As the owner reads it.
     pub fn name(self) -> &'static str {
         match self {

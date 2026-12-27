@@ -275,6 +275,24 @@ pub enum AffiliateError {
     ImpossibleSignal(SignalKind),
     #[error("a dismissal needs a reason")]
     NoReason,
+    #[error("no such Affiliation Request")]
+    NoSuchRequest,
+    #[error("no such Requirement")]
+    NoSuchRequirement,
+    #[error("the Requirement is empty")]
+    NoRequirement,
+    #[error("nobody approves affiliates on this Platform")]
+    NoAffiliateMarket,
+    #[error("the owner is already an affiliate of this Program")]
+    AlreadyAffiliated,
+    #[error("the Program has an Affiliation Request waiting for its answer")]
+    RequestOpen,
+    #[error("the Affiliation Request was not sent yet")]
+    NotAsked,
+    #[error("the Affiliation Request was sent and stays as it was")]
+    RequestSent,
+    #[error("the producer already answered this Affiliation Request")]
+    RequestAnswered,
     #[error("the Commissions hold a value this app cannot read: {0}")]
     Unreadable(String),
     #[error(transparent)]
