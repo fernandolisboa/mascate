@@ -349,6 +349,9 @@ mod tests {
 
     use chrono::{TimeDelta, TimeZone, Utc};
     use futures::executor::block_on;
+    use mascate_affiliate::{
+        Affiliate, AffiliatePlatform, NewProgram, RequestStatus, RequirementKind,
+    };
     use mascate_catalog::Catalog;
     use mascate_commerce::{
         ChannelCategory, ChannelListing, ChannelOrder, ChannelOrderLine, ChannelOrders,
@@ -955,6 +958,87 @@ mod tests {
                     (SalesChannelKind::Amazon, "MLB1".to_owned()),
                 ]
             );
+        });
+    }
+
+    /// Two computers with the same request in preparation: each adds what
+    /// the producer asks, and the second one sends it.
+    #[test]
+    fn a_request_moved_on_one_machine_merges_with_the_requirements_of_both() {
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let clock = Arc::new(ManualClock::at(at(0)));
+            let affiliate = |machine: &Machine, first_id: u64| {
+                Affiliate::new(
+                    machine.database.clone(),
+                    clock.clone(),
+                    Arc::new(IdsFrom(AtomicU64::new(first_id))),
+                )
+            };
+            let first = Machine::open(&dir.path().join("first.db"), clock.clone(), 1_000).await;
+            let here = affiliate(&first, 10_000);
+            let program = here
+                .add_program(&NewProgram {
+                    platform: AffiliatePlatform::Hotmart,
+                    name: String::new(),
+                    product: "Curso de Fotografia".into(),
+                })
+                .await
+                .unwrap()
+                .id;
+            let second_path = dir.path().join("second.db");
+            export(&first.database, &second_path).await;
+            let second = Machine::open(&second_path, clock.clone(), 2_000_000).await;
+            let there = affiliate(&second, 3_000_000);
+
+            // Each machine starts the Program's first attempt on its own.
+            let request = here.start_affiliation_request(program).await.unwrap();
+            here.add_requirement(request.id, RequirementKind::Channel, "Instagram ativo")
+                .await
+                .unwrap();
+            clock.advance(TimeDelta::minutes(5));
+            let request = there.start_affiliation_request(program).await.unwrap();
+            for text in ["Instagram ativo", "Plano de divulgação"] {
+                there
+                    .add_requirement(request.id, RequirementKind::Other, text)
+                    .await
+                    .unwrap();
+            }
+            clock.advance(TimeDelta::minutes(5));
+            there.mark_asked(request.id).await.unwrap();
+            let file = dir.path().join("second-export.db");
+            export(&second.database, &file).await;
+            let merge_import = MergeImport::new(
+                first.database.clone(),
+                MODULE_MIGRATIONS,
+                MODULE_MERGES,
+                clock.clone(),
+                Arc::new(IdsFrom(AtomicU64::new(9_000_000))),
+            );
+            let backups = Backups::new(
+                first.database.clone(),
+                MODULE_MIGRATIONS,
+                dir.path().join("backups"),
+                clock.clone(),
+                Arc::new(IdsFrom(AtomicU64::new(9_500_000))),
+            );
+            let connections = Connections::new(Arc::new(MemorySecretStore::default()));
+
+            merge(&file, &merge_import, &backups, &first.catalog, &connections)
+                .await
+                .unwrap()
+                .expect("the second machine sent the request");
+
+            let merged = here.affiliation_requests(program).await.unwrap();
+            assert_eq!(merged.len(), 1, "{merged:#?}");
+            assert_eq!(merged[0].status, RequestStatus::Asked);
+            let mut texts: Vec<_> = merged[0]
+                .requirements
+                .iter()
+                .map(|requirement| requirement.text.as_str())
+                .collect();
+            texts.sort();
+            assert_eq!(texts, ["Instagram ativo", "Plano de divulgação"]);
         });
     }
 

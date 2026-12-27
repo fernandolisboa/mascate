@@ -1,0 +1,586 @@
+//! Affiliation Requests through the Affiliate module's public interface
+//! with a real temporary database: one open attempt per Program, each
+//! status only after the one before it, repeated changes that change
+//! nothing, and a Program with a link or a sale never waiting for approval.
+
+use std::sync::Arc;
+
+use chrono::{TimeDelta, TimeZone, Utc};
+use futures::executor::block_on;
+use mascate_affiliate::{
+    Affiliate, AffiliateError, AffiliatePlatform, Affiliation, AffiliationRequest,
+    CommissionStatus, FoundProspect, LinkTagger, MIGRATIONS, ManualCommission, NewAffiliateLink,
+    NewProgram, Program, ProgramAffiliation, Promotion, RequestStatus, RequirementKind,
+    SignalOrigin, Signals, TagRefusal,
+};
+use mascate_kernel::testing::{ManualClock, SequentialIds};
+use mascate_kernel::{Currency, Money, RecordId, Timestamp};
+use mascate_platform::{Database, migrate};
+
+fn noon() -> Timestamp {
+    Utc.with_ymd_and_hms(2026, 12, 27, 15, 0, 0).unwrap()
+}
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    affiliate: Affiliate,
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::at(noon()));
+        let database = Arc::new(
+            Database::open(&dir.path().join("mascate.db"))
+                .await
+                .unwrap(),
+        );
+        migrate(&database, clock.as_ref(), &[MIGRATIONS])
+            .await
+            .unwrap();
+        let affiliate = Affiliate::new(database, clock.clone(), Arc::new(SequentialIds::default()));
+        Self {
+            _dir: dir,
+            clock,
+            affiliate,
+        }
+    }
+
+    async fn program(&self, platform: AffiliatePlatform, product: &str) -> Program {
+        self.affiliate
+            .add_program(&NewProgram {
+                platform,
+                name: String::new(),
+                product: product.into(),
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn hotmart(&self) -> RecordId {
+        self.program(AffiliatePlatform::Hotmart, "Curso de Fotografia")
+            .await
+            .id
+    }
+
+    /// A request already sent, an hour after it was started.
+    async fn asked(&self) -> AffiliationRequest {
+        let program = self.hotmart().await;
+        let request = self
+            .affiliate
+            .start_affiliation_request(program)
+            .await
+            .unwrap();
+        self.clock.advance(TimeDelta::hours(1));
+        self.affiliate.mark_asked(request.id).await.unwrap();
+        self.latest(program).await
+    }
+
+    async fn latest(&self, program: RecordId) -> AffiliationRequest {
+        self.affiliate
+            .affiliation_requests(program)
+            .await
+            .unwrap()
+            .pop()
+            .unwrap()
+    }
+
+    async fn affiliation(&self, program: RecordId) -> ProgramAffiliation {
+        self.affiliate
+            .affiliations()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|affiliation| affiliation.program == program)
+            .unwrap()
+    }
+}
+
+struct Src;
+
+impl LinkTagger for Src {
+    fn platform(&self) -> AffiliatePlatform {
+        AffiliatePlatform::Hotmart
+    }
+
+    fn tag(&self, link: &str, tag: &str) -> Result<String, TagRefusal> {
+        Ok(format!("{link}?src={tag}"))
+    }
+}
+
+#[test]
+fn a_request_goes_from_preparing_to_asked_to_approved_with_its_dates() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+        assert!(fixture.affiliation(program).await.awaited);
+
+        let request = fixture
+            .affiliate
+            .start_affiliation_request(program)
+            .await
+            .unwrap();
+        assert_eq!(request.status, RequestStatus::Preparing);
+        assert_eq!((request.attempt, request.asked_at), (1, None));
+        fixture
+            .affiliate
+            .write_affiliation_request(request.id, " Só aceito perfil ativo. ", " Olá! \n")
+            .await
+            .unwrap();
+        fixture.clock.advance(TimeDelta::hours(1));
+        fixture.affiliate.mark_asked(request.id).await.unwrap();
+
+        let asked = fixture.latest(program).await;
+        assert_eq!(asked.status, RequestStatus::Asked);
+        assert_eq!(asked.producer_text, "Só aceito perfil ativo.");
+        assert_eq!(asked.message, "Olá!");
+        assert_eq!(asked.asked_at, Some(noon() + TimeDelta::hours(1)));
+        assert_eq!(asked.answered_at, None);
+        assert!(fixture.affiliation(program).await.awaited);
+
+        fixture.clock.advance(TimeDelta::days(2));
+        fixture.affiliate.approve_request(request.id).await.unwrap();
+
+        let affiliation = fixture.affiliation(program).await;
+        assert!(!affiliation.awaited);
+        let approved = affiliation.request.unwrap();
+        assert_eq!(approved.status, RequestStatus::Approved);
+        assert_eq!(approved.asked_at, asked.asked_at);
+        assert_eq!(
+            approved.answered_at,
+            Some(noon() + TimeDelta::hours(1) + TimeDelta::days(2))
+        );
+    });
+}
+
+#[test]
+fn an_answer_needs_the_request_to_be_asked_first() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+        let request = fixture
+            .affiliate
+            .start_affiliation_request(program)
+            .await
+            .unwrap();
+
+        for early in [
+            fixture.affiliate.approve_request(request.id).await,
+            fixture.affiliate.refuse_request(request.id).await,
+        ] {
+            assert!(matches!(early, Err(AffiliateError::NotAsked)), "{early:?}");
+        }
+        assert_eq!(fixture.latest(program).await, request);
+    });
+}
+
+#[test]
+fn repeating_a_change_yields_the_same_state() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let asked = fixture.asked().await;
+        let affiliate = &fixture.affiliate;
+        fixture.clock.advance(TimeDelta::hours(1));
+
+        affiliate.mark_asked(asked.id).await.unwrap();
+        assert_eq!(fixture.latest(asked.program).await, asked);
+
+        affiliate.refuse_request(asked.id).await.unwrap();
+        let refused = fixture.latest(asked.program).await;
+        assert_eq!(refused.status, RequestStatus::Refused);
+        fixture.clock.advance(TimeDelta::hours(1));
+        affiliate.refuse_request(asked.id).await.unwrap();
+        assert_eq!(fixture.latest(asked.program).await, refused);
+
+        // An answer given stays: neither another answer nor asking again.
+        for late in [
+            affiliate.approve_request(asked.id).await,
+            affiliate.mark_asked(asked.id).await,
+        ] {
+            assert!(
+                matches!(late, Err(AffiliateError::RequestAnswered)),
+                "{late:?}"
+            );
+        }
+        assert_eq!(fixture.latest(asked.program).await, refused);
+        assert!(fixture.affiliation(asked.program).await.awaited);
+    });
+}
+
+#[test]
+fn a_program_has_one_open_attempt_at_a_time() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+        let affiliate = &fixture.affiliate;
+        let first = affiliate.start_affiliation_request(program).await.unwrap();
+
+        // Still in preparation: it is the same attempt.
+        assert_eq!(
+            affiliate.start_affiliation_request(program).await.unwrap(),
+            first
+        );
+        affiliate.mark_asked(first.id).await.unwrap();
+        let second = affiliate.start_affiliation_request(program).await;
+        assert!(
+            matches!(second, Err(AffiliateError::RequestOpen)),
+            "{second:?}"
+        );
+        assert_eq!(
+            affiliate.affiliation_requests(program).await.unwrap().len(),
+            1
+        );
+
+        affiliate.refuse_request(first.id).await.unwrap();
+        let refused = fixture.latest(program).await;
+        let second = affiliate.start_affiliation_request(program).await.unwrap();
+        assert_eq!(
+            (second.attempt, second.status),
+            (2, RequestStatus::Preparing)
+        );
+        assert_eq!(
+            affiliate.affiliation_requests(program).await.unwrap(),
+            [refused, second.clone()]
+        );
+        assert_eq!(fixture.affiliation(program).await.request, Some(second));
+    });
+}
+
+#[test]
+fn an_approved_program_takes_no_other_request() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let asked = fixture.asked().await;
+        fixture.affiliate.approve_request(asked.id).await.unwrap();
+
+        let again = fixture
+            .affiliate
+            .start_affiliation_request(asked.program)
+            .await;
+
+        assert!(
+            matches!(again, Err(AffiliateError::AlreadyAffiliated)),
+            "{again:?}"
+        );
+    });
+}
+
+#[test]
+fn already_an_affiliate_is_recorded_once_without_a_request() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+
+        fixture.affiliate.confirm_affiliated(program).await.unwrap();
+        let confirmed = fixture.latest(program).await;
+        fixture.clock.advance(TimeDelta::hours(1));
+        fixture.affiliate.confirm_affiliated(program).await.unwrap();
+
+        assert_eq!(confirmed.status, RequestStatus::Approved);
+        assert_eq!(confirmed.asked_at, None);
+        assert_eq!(confirmed.answered_at, Some(noon()));
+        assert_eq!(
+            fixture
+                .affiliate
+                .affiliation_requests(program)
+                .await
+                .unwrap(),
+            [confirmed]
+        );
+        assert!(!fixture.affiliation(program).await.awaited);
+    });
+}
+
+#[test]
+fn already_an_affiliate_approves_the_open_attempt_and_follows_a_refused_one() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let affiliate = &fixture.affiliate;
+        let preparing = fixture.hotmart().await;
+        affiliate
+            .start_affiliation_request(preparing)
+            .await
+            .unwrap();
+        affiliate.confirm_affiliated(preparing).await.unwrap();
+        let approved = affiliate.affiliation_requests(preparing).await.unwrap();
+        assert_eq!(approved.len(), 1);
+        assert_eq!(approved[0].status, RequestStatus::Approved);
+
+        let refused = fixture
+            .program(AffiliatePlatform::Eduzz, "Curso de Excel")
+            .await
+            .id;
+        let request = affiliate.start_affiliation_request(refused).await.unwrap();
+        affiliate.mark_asked(request.id).await.unwrap();
+        affiliate.refuse_request(request.id).await.unwrap();
+        affiliate.confirm_affiliated(refused).await.unwrap();
+        let statuses: Vec<_> = affiliate
+            .affiliation_requests(refused)
+            .await
+            .unwrap()
+            .iter()
+            .map(|request| (request.attempt, request.status))
+            .collect();
+        assert_eq!(
+            statuses,
+            [(1, RequestStatus::Refused), (2, RequestStatus::Approved)]
+        );
+    });
+}
+
+#[test]
+fn what_was_sent_stays_as_it_was_sent() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let asked = fixture.asked().await;
+
+        let late = fixture
+            .affiliate
+            .write_affiliation_request(asked.id, "outro texto", "outra mensagem")
+            .await;
+
+        assert!(matches!(late, Err(AffiliateError::RequestSent)), "{late:?}");
+        assert_eq!(fixture.latest(asked.program).await, asked);
+    });
+}
+
+#[test]
+fn requirements_are_added_once_marked_and_removed_while_the_request_is_open() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+        let affiliate = &fixture.affiliate;
+        let request = affiliate.start_affiliation_request(program).await.unwrap();
+        let add = |kind, text| affiliate.add_requirement(request.id, kind, text);
+
+        add(RequirementKind::Other, " Instagram ativo ")
+            .await
+            .unwrap();
+        fixture.clock.advance(TimeDelta::minutes(1));
+        add(RequirementKind::PromotionPlan, "Plano de divulgação")
+            .await
+            .unwrap();
+        // The same text again: the same Requirement, under the new kind.
+        add(RequirementKind::Channel, "Instagram ativo")
+            .await
+            .unwrap();
+        let empty = add(RequirementKind::Other, "  ").await;
+        assert!(
+            matches!(empty, Err(AffiliateError::NoRequirement)),
+            "{empty:?}"
+        );
+        let kept = fixture.latest(program).await.requirements;
+        let texts: Vec<_> = kept
+            .iter()
+            .map(|kept| (kept.kind, kept.text.as_str(), kept.done))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                (RequirementKind::Channel, "Instagram ativo", false),
+                (RequirementKind::PromotionPlan, "Plano de divulgação", false),
+            ]
+        );
+
+        affiliate.mark_requirement(kept[0].id, true).await.unwrap();
+        affiliate.mark_requirement(kept[0].id, true).await.unwrap();
+        affiliate.remove_requirement(kept[1].id).await.unwrap();
+        let gone = affiliate.remove_requirement(kept[1].id).await;
+        assert!(
+            matches!(gone, Err(AffiliateError::NoSuchRequirement)),
+            "{gone:?}"
+        );
+        // Asked, the producer may still want something else.
+        affiliate.mark_asked(request.id).await.unwrap();
+        add(RequirementKind::Contact, "WhatsApp").await.unwrap();
+        let kept = fixture.latest(program).await.requirements;
+        let texts: Vec<_> = kept
+            .iter()
+            .map(|kept| (kept.text.as_str(), kept.done))
+            .collect();
+        assert_eq!(texts, [("Instagram ativo", true), ("WhatsApp", false)]);
+
+        // Answered, it stays as it was.
+        affiliate.refuse_request(request.id).await.unwrap();
+        for late in [
+            add(RequirementKind::Other, "CNPJ").await,
+            affiliate.mark_requirement(kept[1].id, true).await,
+            affiliate.remove_requirement(kept[1].id).await,
+        ] {
+            assert!(
+                matches!(late, Err(AffiliateError::RequestAnswered)),
+                "{late:?}"
+            );
+        }
+        assert_eq!(fixture.latest(program).await.requirements, kept);
+    });
+}
+
+#[test]
+fn a_program_with_a_link_or_a_sale_never_waits_for_approval() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let affiliate = &fixture.affiliate;
+        // Asked, then the owner created the link anyway.
+        let asked = fixture.asked().await;
+        affiliate
+            .create_link(
+                &NewAffiliateLink {
+                    program: asked.program,
+                    product: "Curso de Fotografia".into(),
+                    pasted: "https://go.hotmart.com/X1".into(),
+                    channel: RecordId::from_u128(900),
+                    tag: "tg".into(),
+                    promotion: Promotion::default(),
+                },
+                &Src,
+            )
+            .await
+            .unwrap();
+        assert!(!fixture.affiliation(asked.program).await.awaited);
+
+        affiliate
+            .record_manual(ManualCommission {
+                platform: AffiliatePlatform::Kiwify,
+                program: "Curso de Violão".into(),
+                product: "Curso de Violão".into(),
+                sold_at: noon(),
+                amount: Money::new(30.into(), Currency::Brl),
+                status: CommissionStatus::Cancelled,
+            })
+            .await
+            .unwrap();
+        let sold = affiliate
+            .programs()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|program| program.platform == AffiliatePlatform::Kiwify)
+            .unwrap();
+        assert!(!fixture.affiliation(sold.id).await.awaited);
+
+        let start = affiliate.start_affiliation_request(sold.id).await;
+        assert!(
+            matches!(start, Err(AffiliateError::AlreadyAffiliated)),
+            "{start:?}"
+        );
+        // Nothing to record: the sale already says it.
+        affiliate.confirm_affiliated(sold.id).await.unwrap();
+        assert_eq!(affiliate.affiliation_requests(sold.id).await.unwrap(), []);
+    });
+}
+
+#[test]
+fn platforms_without_an_affiliate_market_have_nothing_to_ask() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        for platform in AffiliatePlatform::ALL {
+            let program = fixture.program(platform, "Fone Bluetooth").await.id;
+            let market = platform.has_affiliate_market();
+            assert_eq!(
+                fixture.affiliation(program).await.awaited,
+                market,
+                "{}",
+                platform.name()
+            );
+            if !market {
+                for refused in [
+                    fixture
+                        .affiliate
+                        .start_affiliation_request(program)
+                        .await
+                        .map(|_| ()),
+                    fixture.affiliate.confirm_affiliated(program).await,
+                ] {
+                    assert!(
+                        matches!(refused, Err(AffiliateError::NoAffiliateMarket)),
+                        "{refused:?}"
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn an_affiliation_says_how_the_producer_takes_affiliates_and_where() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let affiliate = &fixture.affiliate;
+        let found = |name: &str, signals| FoundProspect {
+            platform: AffiliatePlatform::Hotmart,
+            key: name.into(),
+            name: name.into(),
+            signals,
+        };
+        let promoted = async |prospect: FoundProspect| {
+            let id = affiliate
+                .save_prospect(&prospect, SignalOrigin::Market)
+                .await
+                .unwrap();
+            let program = affiliate.promote_prospect(id).await.unwrap().id;
+            let affiliation = fixture.affiliation(program).await;
+            assert!(affiliation.awaited);
+            (
+                affiliation.takes,
+                affiliation.affiliation_page,
+                affiliation.product_page,
+            )
+        };
+        const PRODUCT: &str = "https://hotmart.com/pt-br/marketplace/produtos/curso/X1";
+        const AFFILIATION: &str = "https://affiliate.hotmart.com/recruitment?ref=X1";
+
+        assert_eq!(
+            promoted(found(
+                "Curso A",
+                Signals {
+                    affiliation: Some(Affiliation::OnRequest),
+                    product_page: Some(PRODUCT.into()),
+                    affiliation_page: Some(AFFILIATION.into()),
+                    ..Signals::default()
+                }
+            ))
+            .await,
+            (
+                Some(Affiliation::OnRequest),
+                Some(AFFILIATION.into()),
+                Some(PRODUCT.into())
+            )
+        );
+        assert_eq!(
+            promoted(found(
+                "Curso B",
+                Signals {
+                    affiliation: Some(Affiliation::Immediate),
+                    product_page: Some(PRODUCT.into()),
+                    ..Signals::default()
+                }
+            ))
+            .await,
+            (Some(Affiliation::Immediate), None, Some(PRODUCT.into()))
+        );
+        assert_eq!(
+            promoted(found("Curso C", Signals::default())).await,
+            (None, None, None)
+        );
+    });
+}
+
+#[test]
+fn a_request_or_a_requirement_nobody_made_is_refused() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let nobody = RecordId::from_u128(9_999);
+        let affiliate = &fixture.affiliate;
+
+        let started = affiliate.start_affiliation_request(nobody).await;
+        assert!(matches!(started, Err(AffiliateError::NoSuchProgram)));
+        let asked = affiliate.mark_asked(nobody).await;
+        assert!(matches!(asked, Err(AffiliateError::NoSuchRequest)));
+        let written = affiliate.write_affiliation_request(nobody, "", "").await;
+        assert!(matches!(written, Err(AffiliateError::NoSuchRequest)));
+        let marked = affiliate.mark_requirement(nobody, true).await;
+        assert!(matches!(marked, Err(AffiliateError::NoSuchRequirement)));
+    });
+}

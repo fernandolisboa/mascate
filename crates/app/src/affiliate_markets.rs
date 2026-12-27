@@ -13,6 +13,10 @@ pub struct Market {
     /// there, since the market's own address needs the login.
     pub url: &'static str,
     pub steps: &'static [&'static str],
+    /// How the owner becomes an affiliate of a product there.
+    pub affiliating: &'static str,
+    /// Where it shows whether the producer approves each affiliate.
+    pub approval: &'static str,
 }
 
 /// The Platforms with an affiliate market, in the Work Context's order.
@@ -30,7 +34,7 @@ const COPY: &str = "Abra um produto e copie o endereço da página, o nome e os 
 /// The market of `platform`; `None` on Platforms without one, where the
 /// owner promotes any product of the store.
 pub fn market(platform: AffiliatePlatform) -> Option<Market> {
-    let (url, steps): (&'static str, &'static [&'static str]) = match platform {
+    let (url, steps, affiliating, approval): (_, &'static [&'static str], _, _) = match platform {
         AffiliatePlatform::Hotmart => (
             "https://app.hotmart.com",
             &[
@@ -39,9 +43,12 @@ pub fn market(platform: AffiliatePlatform) -> Option<Market> {
                 "Escolha a categoria e ordene pelos mais quentes ou pelos mais recentes. O \
                  filtro Afiliação imediata mostra os que não pedem aprovação do produtor.",
                 COPY,
-                "Para se afiliar, use Afilie-se agora ou Solicitar afiliação na página do \
-                 produto; o pedido fica em Produtos > Meus produtos > Sou Afiliado(a).",
             ],
+            "Para se afiliar, use Afilie-se agora ou Solicitar afiliação na página do \
+             produto; o pedido fica em Produtos > Meus produtos > Sou Afiliado(a).",
+            "Na página do produto, o botão Afilie-se agora é afiliação imediata, e Solicitar \
+             afiliação quer dizer que o produtor aprova. No mercado, o filtro Afiliação \
+             imediata mostra só os que não pedem aprovação.",
         ),
         AffiliatePlatform::Kiwify => (
             "https://dashboard.kiwify.com.br",
@@ -50,10 +57,13 @@ pub fn market(platform: AffiliatePlatform) -> Option<Market> {
                  com mais de R$ 5 mil vendidos, na ordem do faturamento recente; filtre por \
                  preço, comissão e categoria.",
                 COPY,
-                "Para se afiliar, clique em Solicitar afiliação na página do produto: a \
-                 aprovação é automática ou manual, como o produtor escolheu. Aprovado, o link \
-                 fica em Produtos > Minhas afiliações.",
             ],
+            "Para se afiliar, clique em Solicitar afiliação na página do produto: a \
+             aprovação é automática ou manual, como o produtor escolheu. Aprovado, o link \
+             fica em Produtos > Minhas afiliações.",
+            "O botão é o mesmo nos dois casos: Solicitar afiliação. Se o produto aparecer logo \
+             depois em Produtos > Minhas afiliações, a aprovação foi automática; se não, espera \
+             o produtor.",
         ),
         AffiliatePlatform::Monetizze => (
             "https://app.monetizze.com.br",
@@ -65,11 +75,14 @@ pub fn market(platform: AffiliatePlatform) -> Option<Market> {
                  acabaram de entrar; a Busca avançada filtra por tipo, comissão, categoria e \
                  preço.",
                 COPY,
-                "Para se afiliar, clique em Promover este produto na página do produto e aceite \
-                 os Termos de Afiliação: com afiliação aberta você já vira afiliado; na \
-                 fechada, o pedido fica em Afiliados > Solicitações Enviadas até o produtor \
-                 aprovar. Os links ficam em Produtos > Meus produtos > URL's.",
             ],
+            "Para se afiliar, clique em Promover este produto na página do produto e aceite \
+             os Termos de Afiliação: com afiliação aberta você já vira afiliado; na \
+             fechada, o pedido fica em Afiliados > Solicitações Enviadas até o produtor \
+             aprovar. Os links ficam em Produtos > Meus produtos > URL's.",
+            "Depois de Promover este produto, a afiliação aberta já dá os links em Produtos > \
+             Meus produtos; a fechada deixa o pedido em Afiliados > Solicitações Enviadas, \
+             esperando o produtor.",
         ),
         AffiliatePlatform::Eduzz => (
             "https://orbita.eduzz.com",
@@ -78,10 +91,12 @@ pub fn market(platform: AffiliatePlatform) -> Option<Market> {
                  os afiliados mais venderam nos últimos 30 dias e Novidades, os que acabaram de \
                  entrar; use a busca e os Filtros.",
                 COPY,
-                "Para se afiliar, clique em Afiliar-se agora na página do produto: com a \
-                 afiliação automática ativa você já vira afiliado; nos outros, o pedido vai \
-                 para o produtor aprovar.",
             ],
+            "Para se afiliar, clique em Afiliar-se agora na página do produto: com a \
+             afiliação automática ativa você já vira afiliado; nos outros, o pedido vai \
+             para o produtor aprovar.",
+            "Depois de Afiliar-se agora, a afiliação automática já vale na hora; nos outros \
+             produtos, o pedido vai para o produtor aprovar.",
         ),
         AffiliatePlatform::Shopee
         | AffiliatePlatform::Amazon
@@ -93,7 +108,26 @@ pub fn market(platform: AffiliatePlatform) -> Option<Market> {
         platform,
         url,
         steps,
+        affiliating,
+        approval,
     })
+}
+
+/// Where the owner becomes an affiliate on `platform`, with what the link
+/// says: the product's own `page` when a Prospect has it, else the market.
+pub fn affiliation_link(
+    platform: AffiliatePlatform,
+    page: Option<&str>,
+) -> Option<(String, String)> {
+    match page {
+        Some(page) => Some(("Abrir página de afiliação".into(), page.to_owned())),
+        None => market(platform).map(|market| {
+            (
+                format!("Abrir o mercado da {} para se afiliar", platform.name()),
+                market.url.to_owned(),
+            )
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -103,6 +137,12 @@ mod tests {
     #[test]
     fn every_market_platform_has_a_market_and_no_other_does() {
         for platform in AffiliatePlatform::ALL {
+            assert_eq!(
+                market(platform).is_some(),
+                platform.has_affiliate_market(),
+                "{}",
+                platform.name()
+            );
             assert_eq!(
                 market(platform).is_some(),
                 MARKET_PLATFORMS.contains(&platform),
@@ -117,12 +157,15 @@ mod tests {
         for platform in MARKET_PLATFORMS {
             let market = market(platform).unwrap();
             assert!(market.url.starts_with("https://"), "{}", market.url);
-            assert!(market.steps.contains(&COPY), "{}", platform.name());
-            assert!(
-                market.steps.iter().any(|step| step.contains("afiliar")),
-                "{}",
-                platform.name()
+            assert_eq!(
+                affiliation_link(platform, None).unwrap().1,
+                market.url,
+                "without the product's page, the market"
             );
+            assert!(market.steps.contains(&COPY), "{}", platform.name());
+            for text in [market.affiliating, market.approval] {
+                assert!(text.to_lowercase().contains("afilia"), "{text}");
+            }
         }
     }
 }

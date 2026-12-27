@@ -31,7 +31,7 @@ use mascate_kernel::{Currency, Money, Percentage, RecordId, parse_amount};
 use rust_decimal::Decimal;
 
 use crate::affiliate::{affiliate, failure};
-use crate::affiliate_markets::{MARKET_PLATFORMS, Market, market};
+use crate::affiliate_markets::{MARKET_PLATFORMS, Market, affiliation_link, market};
 use crate::affiliate_panels::{MarketTexts, panels};
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
@@ -809,6 +809,8 @@ impl ProspectsScreen {
                 platform,
                 url,
                 steps,
+                affiliating,
+                ..
             }) => card
                 .child(
                     h_flex()
@@ -836,20 +838,26 @@ impl ProspectsScreen {
                          números para cá:"
                     },
                 ))
-                .children(steps.iter().enumerate().map(|(index, step)| {
-                    h_flex()
-                        .gap_2()
-                        .items_start()
-                        .text_sm()
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(px(18.))
-                                .text_color(t.accent_text)
-                                .child(format!("{}.", index + 1)),
-                        )
-                        .child(div().min_w_0().flex_1().child(*step))
-                }))
+                .children(
+                    steps
+                        .iter()
+                        .chain([&affiliating])
+                        .enumerate()
+                        .map(|(index, step)| {
+                            h_flex()
+                                .gap_2()
+                                .items_start()
+                                .text_sm()
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .w(px(18.))
+                                        .text_color(t.accent_text)
+                                        .child(format!("{}.", index + 1)),
+                                )
+                                .child(div().min_w_0().flex_1().child(*step))
+                        }),
+                )
                 .into_any_element(),
             None => card
                 .child(div().font_medium().child("Onde garimpar"))
@@ -1463,22 +1471,10 @@ impl ProspectsScreen {
                 .text_color(t.text2)
                 .child(format!("Sinais: {}.", names.join(", ")))
         });
-        let affiliation_page = prospect
-            .signals
-            .affiliation_page
-            .clone()
-            .map(|page| ("Abrir página de afiliação".to_owned(), page))
-            .or_else(|| {
-                market(prospect.platform).map(|market| {
-                    (
-                        format!(
-                            "Abrir o mercado da {} para se afiliar",
-                            prospect.platform.name()
-                        ),
-                        market.url.to_owned(),
-                    )
-                })
-            });
+        let affiliation_page = affiliation_link(
+            prospect.platform,
+            prospect.signals.affiliation_page.as_deref(),
+        );
         let shown = prospect.clone();
         let actions = h_flex()
             .gap_2()

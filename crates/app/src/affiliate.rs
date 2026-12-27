@@ -1420,6 +1420,24 @@ pub(crate) fn failure(error: &AffiliateError) -> String {
             )
         }
         AffiliateError::NoReason => "Diga por que o produto não serve antes de descartar.".into(),
+        AffiliateError::NoSuchRequest | AffiliateError::NoSuchRequirement => {
+            "Esse pedido de afiliação mudou; o passo foi atualizado.".into()
+        }
+        AffiliateError::NoRequirement => "Escreva o que o produtor pede.".into(),
+        AffiliateError::NoAffiliateMarket => {
+            "Nesta plataforma nenhum produtor precisa aprovar você.".into()
+        }
+        AffiliateError::AlreadyAffiliated => "Você já é afiliado deste produto.".into(),
+        AffiliateError::RequestOpen => {
+            "Já existe um pedido esperando a resposta do produtor.".into()
+        }
+        AffiliateError::NotAsked => {
+            "Marque \"Já pedi\" antes de marcar a resposta do produtor.".into()
+        }
+        AffiliateError::RequestSent => {
+            "O pedido já foi enviado: o texto e a mensagem ficam como estavam.".into()
+        }
+        AffiliateError::RequestAnswered => "O produtor já respondeu este pedido.".into(),
         AffiliateError::Platform(error) => format!("A plataforma não respondeu: {error}"),
         AffiliateError::Unreadable(_) | AffiliateError::Sql(_) => {
             format!("Não consegui ler ou gravar as comissões no banco: {error}")

@@ -8,6 +8,7 @@ mod affiliate;
 mod affiliate_links;
 mod affiliate_markets;
 mod affiliate_panels;
+mod affiliation_step;
 mod amazon;
 mod amazon_import;
 mod appearance;

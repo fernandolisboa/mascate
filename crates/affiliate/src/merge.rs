@@ -129,6 +129,23 @@ pub const MERGE: ModuleMerge = ModuleMerge {
         )
         .references(&[Reference::to("prospect_id", "affiliate_prospects")])
         .label(&["signal", "value"]),
+        TableMerge::new(
+            "affiliate_affiliation_requests",
+            "Pedido de afiliação",
+            Keys(&[UniqueKey::live(&[Column("program_id"), Column("attempt")])]),
+        )
+        .references(&[TO_PROGRAM])
+        .label(&["program_id", "attempt"]),
+        TableMerge::new(
+            "affiliate_requirements",
+            "Requisito do produtor",
+            Keys(&[UniqueKey::live(&[Column("request_id"), Column("text")])]),
+        )
+        .references(&[Reference::to(
+            "request_id",
+            "affiliate_affiliation_requests",
+        )])
+        .label(&["text"]),
         TableMerge::new("affiliate_click_reads", "Leitura de cliques", SingleRow),
         TableMerge::new(
             "affiliate_syncs",
