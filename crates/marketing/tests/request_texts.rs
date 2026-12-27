@@ -17,7 +17,7 @@ use mascate_marketing::{
     ProfileChannel, ProfileClaim, PromoterProfile, READING_INSTRUCTIONS, REQUEST_INSTRUCTIONS,
     REQUEST_MESSAGE_MAX_CHARS, ReadAsks, ReadError, RequestBrief, RequestField, RequestTextError,
     RequestWriting, TextProblem, Written, WrittenRequest, WrittenTexts, check_request,
-    practices_in, template_message,
+    follow_up_message, practices_in, template_message,
 };
 use mascate_platform::{Database, migrate};
 use proptest::prelude::*;
@@ -758,6 +758,17 @@ fn the_message_without_ai_says_only_what_the_profile_holds() {
         bare,
         "Olá!\n\nQuero me afiliar a Curso para divulgar ao meu público.\n\nSe precisar de mais \
          alguma informação, é só pedir. Agradeço a atenção!"
+    );
+}
+
+#[test]
+fn the_follow_up_names_the_product_and_the_day_it_was_asked() {
+    let text = follow_up_message(" Curso de Fotografia ", today());
+    assert!(
+        text.starts_with(
+            "Olá! Em 27/12/2026 enviei um pedido para me afiliar a Curso de Fotografia e"
+        ),
+        "{text}"
     );
 }
 

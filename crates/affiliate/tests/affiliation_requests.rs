@@ -9,12 +9,12 @@ use chrono::{TimeDelta, TimeZone, Utc};
 use futures::executor::block_on;
 use mascate_affiliate::{
     Affiliate, AffiliateError, AffiliatePlatform, Affiliation, AffiliationRequest,
-    CommissionStatus, FoundProspect, LinkTagger, MIGRATIONS, ManualCommission, NewAffiliateLink,
-    NewProgram, NewRequirement, Program, ProgramAffiliation, Promotion, RequestStatus,
-    RequestTexts, RequirementKind, SignalOrigin, Signals, TagRefusal,
+    CommissionStatus, FOLLOW_UP_AFTER_DAYS, FoundProspect, LinkTagger, MIGRATIONS,
+    ManualCommission, NewAffiliateLink, NewProgram, NewRequirement, Program, ProgramAffiliation,
+    Promotion, RequestStatus, RequestTexts, RequirementKind, SignalOrigin, Signals, TagRefusal,
 };
 use mascate_kernel::testing::{ManualClock, SequentialIds};
-use mascate_kernel::{Currency, Money, RecordId, Timestamp};
+use mascate_kernel::{Clock as _, Currency, Money, RecordId, Timestamp};
 use mascate_platform::{Database, migrate};
 
 fn noon() -> Timestamp {
@@ -45,6 +45,10 @@ impl Fixture {
             clock,
             affiliate,
         }
+    }
+
+    fn set_clock(&self, to: Timestamp) {
+        self.clock.advance(to - self.clock.now());
     }
 
     async fn program(&self, platform: AffiliatePlatform, product: &str) -> Program {
@@ -188,7 +192,7 @@ fn an_answer_needs_the_request_to_be_asked_first() {
 
         for early in [
             fixture.affiliate.approve_request(request.id).await,
-            fixture.affiliate.refuse_request(request.id).await,
+            fixture.affiliate.refuse_request(request.id, "").await,
         ] {
             assert!(matches!(early, Err(AffiliateError::NotAsked)), "{early:?}");
         }
@@ -207,11 +211,11 @@ fn repeating_a_change_yields_the_same_state() {
         affiliate.mark_asked(asked.id).await.unwrap();
         assert_eq!(fixture.latest(asked.program).await, asked);
 
-        affiliate.refuse_request(asked.id).await.unwrap();
+        affiliate.refuse_request(asked.id, "").await.unwrap();
         let refused = fixture.latest(asked.program).await;
         assert_eq!(refused.status, RequestStatus::Refused);
         fixture.clock.advance(TimeDelta::hours(1));
-        affiliate.refuse_request(asked.id).await.unwrap();
+        affiliate.refuse_request(asked.id, "").await.unwrap();
         assert_eq!(fixture.latest(asked.program).await, refused);
 
         // An answer given stays: neither another answer nor asking again.
@@ -253,7 +257,7 @@ fn a_program_has_one_open_attempt_at_a_time() {
             1
         );
 
-        affiliate.refuse_request(first.id).await.unwrap();
+        affiliate.refuse_request(first.id, "").await.unwrap();
         let refused = fixture.latest(program).await;
         let second = affiliate.start_affiliation_request(program).await.unwrap();
         assert_eq!(
@@ -334,7 +338,7 @@ fn already_an_affiliate_approves_the_open_attempt_and_follows_a_refused_one() {
             .id;
         let request = affiliate.start_affiliation_request(refused).await.unwrap();
         affiliate.mark_asked(request.id).await.unwrap();
-        affiliate.refuse_request(request.id).await.unwrap();
+        affiliate.refuse_request(request.id, "").await.unwrap();
         affiliate.confirm_affiliated(refused).await.unwrap();
         let statuses: Vec<_> = affiliate
             .affiliation_requests(refused)
@@ -426,7 +430,7 @@ fn requirements_are_added_once_marked_and_removed_while_the_request_is_open() {
         assert_eq!(texts, [("Instagram ativo", true), ("WhatsApp", false)]);
 
         // Answered, it stays as it was.
-        affiliate.refuse_request(request.id).await.unwrap();
+        affiliate.refuse_request(request.id, "").await.unwrap();
         for late in [
             add(RequirementKind::Other, "CNPJ").await,
             affiliate.mark_requirement(kept[1].id, true).await,
@@ -663,5 +667,246 @@ fn requirements_read_from_the_producer_keep_the_excerpt_all_or_none_of_them() {
                 ("Público de fotografia".to_owned(), "público".to_owned()),
             ]
         );
+    });
+}
+
+#[test]
+fn a_request_without_an_answer_asks_for_a_follow_up_on_the_fifth_day_in_brasilia() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+        let affiliate = &fixture.affiliate;
+        let due = async || fixture.affiliation(program).await.follow_up;
+        let request = affiliate.start_affiliation_request(program).await.unwrap();
+        fixture.clock.advance(TimeDelta::days(30));
+        assert!(!due().await, "not sent yet");
+
+        // 23:30 in Brasília, already the next day in UTC.
+        let sent = Utc.with_ymd_and_hms(2027, 2, 2, 2, 30, 0).unwrap();
+        fixture.set_clock(sent);
+        affiliate.mark_asked(request.id).await.unwrap();
+        // The last minute of the fourth day, then the first of the fifth.
+        let fifth_day = Utc.with_ymd_and_hms(2027, 2, 6, 3, 0, 0).unwrap();
+        fixture.set_clock(fifth_day - TimeDelta::minutes(1));
+        assert!(!due().await);
+        fixture.set_clock(fifth_day);
+        assert!(due().await);
+
+        affiliate.mark_followed_up(request.id).await.unwrap();
+        assert!(!due().await);
+        let followed = fixture.latest(program).await;
+        assert_eq!(followed.followed_up_at, Some(fifth_day));
+        assert_eq!(followed.asked_at, Some(sent));
+        fixture
+            .set_clock(fifth_day + TimeDelta::days(FOLLOW_UP_AFTER_DAYS) - TimeDelta::minutes(1));
+        assert!(!due().await);
+        fixture.set_clock(fifth_day + TimeDelta::days(FOLLOW_UP_AFTER_DAYS));
+        assert!(due().await);
+    });
+}
+
+#[test]
+fn only_a_request_waiting_for_its_answer_is_followed_up() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let affiliate = &fixture.affiliate;
+        let asked = async |platform| {
+            let program = fixture.program(platform, "Curso").await.id;
+            let request = affiliate.start_affiliation_request(program).await.unwrap();
+            let early = affiliate.mark_followed_up(request.id).await;
+            assert!(matches!(early, Err(AffiliateError::NotAsked)), "{early:?}");
+            affiliate.mark_asked(request.id).await.unwrap();
+            request
+        };
+        let approved = asked(AffiliatePlatform::Hotmart).await;
+        let refused = asked(AffiliatePlatform::Eduzz).await;
+        let linked = fixture.asked().await;
+        affiliate.approve_request(approved.id).await.unwrap();
+        affiliate.refuse_request(refused.id, "").await.unwrap();
+        fixture.clock.advance(TimeDelta::days(30));
+        assert!(fixture.affiliation(linked.program).await.follow_up);
+        affiliate
+            .create_link(
+                &NewAffiliateLink {
+                    program: linked.program,
+                    product: "Curso de Fotografia".into(),
+                    pasted: "https://go.hotmart.com/X1".into(),
+                    channel: RecordId::from_u128(900),
+                    tag: "tg".into(),
+                    promotion: Promotion::default(),
+                },
+                &Src,
+            )
+            .await
+            .unwrap();
+
+        for request in [&approved, &refused, &linked] {
+            assert!(!fixture.affiliation(request.program).await.follow_up);
+        }
+        for answered in [approved.id, refused.id] {
+            let late = affiliate.mark_followed_up(answered).await;
+            assert!(
+                matches!(late, Err(AffiliateError::RequestAnswered)),
+                "{late:?}"
+            );
+        }
+        let nobody = affiliate.mark_followed_up(RecordId::from_u128(9_999)).await;
+        assert!(matches!(nobody, Err(AffiliateError::NoSuchRequest)));
+    });
+}
+
+#[test]
+fn asking_again_starts_from_the_refused_attempt_and_leaves_it_as_it_was() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+        let affiliate = &fixture.affiliate;
+        let first = affiliate.start_affiliation_request(program).await.unwrap();
+        let sent = RequestTexts {
+            plan: "Posts no canal".into(),
+            sample_posts: "Post 1".into(),
+            ..texts("Só aceito perfil ativo.", "Olá!")
+        };
+        affiliate
+            .write_affiliation_request(first.id, &sent)
+            .await
+            .unwrap();
+        affiliate
+            .add_requirements(
+                first.id,
+                &[
+                    NewRequirement {
+                        kind: RequirementKind::Channel,
+                        text: "Instagram ativo".into(),
+                        excerpt: "perfil ativo".into(),
+                    },
+                    NewRequirement::typed(RequirementKind::Contact, "WhatsApp"),
+                ],
+            )
+            .await
+            .unwrap();
+        let added = fixture.latest(program).await.requirements;
+        affiliate.mark_requirement(added[0].id, true).await.unwrap();
+        affiliate.mark_asked(first.id).await.unwrap();
+        fixture.clock.advance(TimeDelta::days(5));
+        affiliate.mark_followed_up(first.id).await.unwrap();
+        affiliate
+            .refuse_request(first.id, " Poucos seguidores \n")
+            .await
+            .unwrap();
+        let refused = fixture.latest(program).await;
+        assert_eq!(refused.refusal_reason, "Poucos seguidores");
+
+        fixture.clock.advance(TimeDelta::days(1));
+        let second = affiliate.start_affiliation_request(program).await.unwrap();
+
+        assert_eq!(second.texts, sent);
+        let of = |request: &AffiliationRequest| -> Vec<_> {
+            request
+                .requirements
+                .iter()
+                .map(|kept| {
+                    (
+                        kept.kind,
+                        kept.text.clone(),
+                        kept.excerpt.clone(),
+                        kept.done,
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(of(&second), of(&refused));
+        assert_eq!(second.refusal_reason, "");
+        assert_eq!(
+            (second.asked_at, second.followed_up_at, second.answered_at),
+            (None, None, None)
+        );
+
+        affiliate
+            .write_affiliation_request(second.id, &texts("", "Voltei com mais público"))
+            .await
+            .unwrap();
+        affiliate
+            .remove_requirement(second.requirements[0].id)
+            .await
+            .unwrap();
+        let affiliation = fixture.affiliation(program).await;
+        assert_eq!(affiliation.earlier, [refused]);
+        assert_eq!(affiliation.request.unwrap().id, second.id);
+    });
+}
+
+#[test]
+fn giving_up_on_a_refused_product_dismisses_its_prospect_with_the_reason() {
+    block_on(async {
+        for (said, kept) in [
+            (
+                "Poucos seguidores",
+                "O produtor recusou o pedido de afiliação: Poucos seguidores",
+            ),
+            ("", "O produtor recusou o pedido de afiliação"),
+        ] {
+            let fixture = Fixture::new().await;
+            let affiliate = &fixture.affiliate;
+            let save = async |name: &str| {
+                affiliate
+                    .save_prospect(
+                        &FoundProspect {
+                            platform: AffiliatePlatform::Hotmart,
+                            key: name.into(),
+                            name: name.into(),
+                            signals: Signals::default(),
+                        },
+                        SignalOrigin::Market,
+                    )
+                    .await
+                    .unwrap()
+            };
+            let prospect = save("Curso A").await;
+            let other = save("Curso B").await;
+            let program = affiliate.promote_prospect(prospect).await.unwrap().id;
+            let nothing = affiliate.dismiss_refused_product(program).await;
+            assert!(matches!(nothing, Err(AffiliateError::NoSuchRequest)));
+            let request = affiliate.start_affiliation_request(program).await.unwrap();
+            affiliate.mark_asked(request.id).await.unwrap();
+            let open = affiliate.dismiss_refused_product(program).await;
+            assert!(matches!(open, Err(AffiliateError::RequestOpen)), "{open:?}");
+            assert_eq!(affiliate.prospect(prospect).await.unwrap().dismissed, None);
+
+            affiliate.refuse_request(request.id, said).await.unwrap();
+            affiliate.dismiss_refused_product(program).await.unwrap();
+            affiliate.dismiss_refused_product(program).await.unwrap();
+
+            let dismissed = affiliate.prospect(prospect).await.unwrap().dismissed;
+            assert_eq!(dismissed.as_deref(), Some(kept));
+            let left: Vec<_> = affiliate
+                .prospects(None)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|prospect| prospect.id)
+                .collect();
+            assert_eq!(left, [other]);
+        }
+    });
+}
+
+#[test]
+fn giving_up_on_a_program_added_by_hand_has_no_prospect_to_dismiss() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let asked = fixture.asked().await;
+        fixture
+            .affiliate
+            .refuse_request(asked.id, "")
+            .await
+            .unwrap();
+        fixture
+            .affiliate
+            .dismiss_refused_product(asked.program)
+            .await
+            .unwrap();
+        let refused = fixture.latest(asked.program).await;
+        assert_eq!(refused.status, RequestStatus::Refused);
     });
 }

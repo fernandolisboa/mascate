@@ -16,7 +16,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, ClipboardItem, Entity, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, ClipboardItem, Entity, EventEmitter, Subscription, Window, div, px};
 use mascate_affiliate::{
     AffiliateLink, AffiliatePlatform, ClickReport, Commission, CommissionFilter, CommissionGroup,
     CommissionReport, CommissionStatus, GroupOrder, LinkClicks, Program, ProgramAffiliation,
@@ -312,6 +312,11 @@ struct NewChannel {
     outcome: Option<Outcome>,
 }
 
+/// The owner gave up on a product and wants another from Garimpo.
+pub struct OpenProspects;
+
+impl EventEmitter<OpenProspects> for GuidedFlowScreen {}
+
 pub struct GuidedFlowScreen {
     held: Held,
     underway: Vec<Underway>,
@@ -364,7 +369,14 @@ impl GuidedFlowScreen {
                         .open
                         .as_ref()
                         .is_some_and(|open| open.step == Step::Affiliation);
-                    this.landing |= changed.affiliated && at_the_step;
+                    match changed {
+                        AffiliationChanged::Updated => {}
+                        AffiliationChanged::Affiliated => this.landing |= at_the_step,
+                        AffiliationChanged::GivenUp => {
+                            this.close(cx);
+                            cx.emit(OpenProspects);
+                        }
+                    }
                     this.read(window, cx);
                 },
             ),
@@ -706,7 +718,8 @@ impl GuidedFlowScreen {
     }
 
     /// Opens the Passo a passo on `program`, which Garimpo's "Quero
-    /// divulgar" gave: its affiliation is next, or its link.
+    /// divulgar" or a stalled request on Hoje gave: its affiliation is next,
+    /// or its link.
     pub fn open_program(&mut self, program: &Program, window: &mut Window, cx: &mut Context<Self>) {
         self.outcome = None;
         self.new_channel = None;
@@ -1897,6 +1910,8 @@ mod tests {
                 affiliation_page: None,
                 product_page: None,
                 request: None,
+                earlier: Vec::new(),
+                follow_up: false,
                 awaited: true,
             }],
             ..Held::default()

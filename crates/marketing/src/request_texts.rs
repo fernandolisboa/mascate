@@ -565,6 +565,18 @@ pub fn template_message(product: &str, profile: &PromoterProfile, today: NaiveDa
     with_addresses(&parts.join("\n\n"), &current)
 }
 
+/// The text that asks a producer for an answer to the request sent on
+/// `asked_on`: a fixed one, with nothing to invent.
+pub fn follow_up_message(product: &str, asked_on: NaiveDate) -> String {
+    format!(
+        "Olá! Em {} enviei um pedido para me afiliar a {} e ainda não vi a resposta. Continuo \
+         com interesse em divulgar o produto. Falta alguma informação para você avaliar o meu \
+         pedido? Agradeço a atenção!",
+        asked_on.format("%d/%m/%Y"),
+        product.trim()
+    )
+}
+
 /// The request's data, between the tags the instructions name.
 fn prompt(brief: &RequestBrief, today: NaiveDate) -> String {
     let profile = brief.profile.current(today);

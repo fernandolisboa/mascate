@@ -2,6 +2,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, SharedString, Subscription, Window, div};
 
+use crate::affiliation_alerts::AffiliationAlertsArea;
 use crate::appearance::look;
 use crate::backups;
 use crate::event_alerts::EventAlertsArea;
@@ -25,16 +26,18 @@ enum Area {
     Reputation,
     OnOrderRisk,
     LowStock,
+    Affiliations,
     SalesEvents,
 }
 
 impl Area {
-    const ALL: [Area; 6] = [
+    const ALL: [Area; 7] = [
         Area::Orders,
         Area::Questions,
         Area::Reputation,
         Area::OnOrderRisk,
         Area::LowStock,
+        Area::Affiliations,
         Area::SalesEvents,
     ];
 
@@ -47,6 +50,7 @@ impl Area {
             Area::Questions => Place::Questions.shows_in(context),
             Area::Reputation | Area::OnOrderRisk => Place::Reputation.shows_in(context),
             Area::LowStock => Place::Stock.shows_in(context),
+            Area::Affiliations => Place::Prospects.shows_in(context),
             Area::SalesEvents => true,
         }
     }
@@ -55,8 +59,8 @@ impl Area {
 /// The first screen: what needs attention today (Orders to dispatch or
 /// returns to receive, questions waiting for an answer, tools the
 /// Reputation unlocked, low Reviews, the Reputation close to losing the
-/// green while On-Order Listings sell, low stock and the Sales Events inside
-/// their lead time), a newer version of the app at its top and the
+/// green while On-Order Listings sell, low stock, Affiliation Requests to
+/// follow up and the Sales Events inside their lead time), a newer version of the app at its top and the
 /// Reminders at its foot. A Platform's Work Context shows only its own
 /// besides what belongs to everyone.
 pub struct Home {
@@ -68,6 +72,7 @@ pub struct Home {
     pub reputation_alerts: Entity<ReputationAlertsArea>,
     on_order_risk: Entity<OnOrderRiskArea>,
     pub low_stock: Entity<LowStockArea>,
+    pub affiliation_alerts: Entity<AffiliationAlertsArea>,
     pub event_alerts: Entity<EventAlertsArea>,
     reminders: Entity<RemindersArea>,
     _subscriptions: Vec<Subscription>,
@@ -80,6 +85,7 @@ impl Home {
         let question_alerts = cx.new(QuestionAlertsArea::new);
         let reputation_alerts = cx.new(ReputationAlertsArea::new);
         let on_order_risk = cx.new(OnOrderRiskArea::new);
+        let affiliation_alerts = cx.new(AffiliationAlertsArea::new);
         let event_alerts = cx.new(EventAlertsArea::new);
         // Whether anything needs attention decides what the screen shows.
         let subscriptions = vec![
@@ -88,6 +94,7 @@ impl Home {
             cx.observe(&question_alerts, |_, _, cx| cx.notify()),
             cx.observe(&reputation_alerts, |_, _, cx| cx.notify()),
             cx.observe(&on_order_risk, |_, _, cx| cx.notify()),
+            cx.observe(&affiliation_alerts, |_, _, cx| cx.notify()),
             cx.observe(&event_alerts, |_, _, cx| cx.notify()),
         ];
         Self {
@@ -98,6 +105,7 @@ impl Home {
             reputation_alerts,
             on_order_risk,
             low_stock,
+            affiliation_alerts,
             event_alerts,
             reminders: cx.new(RemindersArea::new),
             _subscriptions: subscriptions,
@@ -112,6 +120,8 @@ impl Home {
             .update(cx, ReputationAlertsArea::refresh);
         self.on_order_risk.update(cx, OnOrderRiskArea::refresh);
         self.low_stock.update(cx, LowStockArea::refresh);
+        self.affiliation_alerts
+            .update(cx, AffiliationAlertsArea::refresh);
         self.event_alerts.update(cx, EventAlertsArea::refresh);
     }
 }
@@ -123,8 +133,8 @@ impl Render for Home {
             None => (
                 SharedString::from("Nada precisa da sua atenção agora"),
                 SharedString::from(
-                    "Pedidos, perguntas, avaliações baixas, estoque baixo e datas de venda \
-                     chegando vão aparecer aqui.",
+                    "Pedidos, perguntas, avaliações baixas, estoque baixo, afiliações sem \
+                     resposta e datas de venda chegando vão aparecer aqui.",
                 ),
             ),
             Some(problem) => ("O app não conseguiu iniciar".into(), problem.clone()),
@@ -156,6 +166,10 @@ impl Render for Home {
                 Area::LowStock => (
                     self.low_stock.read(cx).is_empty(),
                     self.low_stock.clone().into_any_element(),
+                ),
+                Area::Affiliations => (
+                    self.affiliation_alerts.read(cx).is_empty_in(context),
+                    self.affiliation_alerts.clone().into_any_element(),
                 ),
                 Area::SalesEvents => (
                     self.event_alerts.read(cx).is_empty(),
@@ -202,7 +216,11 @@ mod tests {
     #[test]
     fn hoje_shows_the_context_s_areas_and_the_sales_events_everywhere() {
         assert_eq!(shown(WorkContext::All), Area::ALL);
-        assert_eq!(shown(WorkContext::MercadoLivre), Area::ALL);
+        let but_affiliations: Vec<Area> = Area::ALL
+            .into_iter()
+            .filter(|area| *area != Area::Affiliations)
+            .collect();
+        assert_eq!(shown(WorkContext::MercadoLivre), but_affiliations);
         for context in [
             WorkContext::Shopee,
             WorkContext::Amazon,
@@ -221,7 +239,12 @@ mod tests {
             WorkContext::Monetizze,
             WorkContext::Eduzz,
         ] {
-            assert_eq!(shown(context), [Area::SalesEvents], "{}", context.name());
+            assert_eq!(
+                shown(context),
+                [Area::Affiliations, Area::SalesEvents],
+                "{}",
+                context.name()
+            );
         }
     }
 }

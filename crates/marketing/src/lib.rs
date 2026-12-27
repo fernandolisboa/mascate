@@ -117,7 +117,8 @@ pub use reputation::{
 pub use request_texts::{
     BriefAsk, PLAN_MAX_CHARS, POST_MAX_CHARS, ProfileClaim, REQUEST_INSTRUCTIONS,
     REQUEST_MESSAGE_MAX_CHARS, RequestBrief, RequestField, RequestProblem, RequestTextError,
-    SAMPLE_POSTS_MAX, TextProblem, WrittenRequest, WrittenTexts, check_request, template_message,
+    SAMPLE_POSTS_MAX, TextProblem, WrittenRequest, WrittenTexts, check_request, follow_up_message,
+    template_message,
 };
 pub use sales_events::{
     DateRule, EVENT_NAME_MAX_CHARS, EVENT_NOTES_MAX_CHARS, EventError, MAX_DAYS_AFTER_THANKSGIVING,

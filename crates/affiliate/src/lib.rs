@@ -23,8 +23,8 @@ mod totals;
 
 pub use affiliate_links::{AffiliateLink, CreatedLink, NewAffiliateLink, TAG_MAX_CHARS};
 pub use affiliation_requests::{
-    AffiliationRequest, NewRequirement, ProgramAffiliation, RequestStatus, RequestTexts,
-    Requirement, RequirementKind,
+    AffiliationRequest, FOLLOW_UP_AFTER_DAYS, NewRequirement, ProgramAffiliation, RequestStatus,
+    RequestTexts, Requirement, RequirementKind,
 };
 pub use clicks::{CLICKS_SETTLE_DAYS, ClickGroup, ClickReport, ClicksRead, DayClicks, LinkClicks};
 pub use commissions::{
@@ -79,6 +79,7 @@ pub const MIGRATIONS: ModuleMigrations = ModuleMigrations {
         prospects::CREATE_PROSPECTS,
         affiliation_requests::CREATE_AFFILIATION_REQUESTS,
         affiliation_requests::KEEP_WRITTEN_REQUEST_TEXTS,
+        affiliation_requests::FOLLOW_UP_AND_REFUSAL_REASON,
     ],
 };
 

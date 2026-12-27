@@ -6,7 +6,9 @@
 //! the producer asks is compared with the Promoter Profile (#244), which
 //! the owner fills in right here. The AI reads what the producer wrote and
 //! writes the request's texts (#245), and both only enter the request as
-//! drafts the owner confirms or edits.
+//! drafts the owner confirms or edits. A request left without an answer
+//! asks for a follow-up, and a refused one starts again from its texts or
+//! gives way to another product (#246).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,11 +23,12 @@ use gpui_kit::{
     AnyElement, App, ClipboardItem, Entity, EventEmitter, Hsla, Subscription, Window, div, px,
 };
 use mascate_affiliate::{
-    Affiliate, AffiliateError, Affiliation, AffiliationRequest, NewRequirement, Program,
-    ProgramAffiliation, RequestStatus, RequestTexts, Requirement, RequirementKind,
+    Affiliate, AffiliateError, Affiliation, AffiliationRequest, FOLLOW_UP_AFTER_DAYS,
+    NewRequirement, Program, ProgramAffiliation, RequestStatus, RequestTexts, Requirement,
+    RequirementKind,
 };
 use mascate_kernel::{RecordId, Timestamp, channel_day};
-use mascate_marketing::{ProducerAsk, compare, template_message};
+use mascate_marketing::{ProducerAsk, compare, follow_up_message, template_message};
 
 use crate::affiliate::{affiliate, failure};
 use crate::affiliate_markets::{Market, affiliation_link, market};
@@ -44,10 +47,15 @@ use crate::sales::table_row;
 /// How long the owner stops typing before the texts are saved.
 const SAVE_AFTER: Duration = Duration::from_millis(600);
 
-/// The owner changed where the affiliation stands.
-pub struct AffiliationChanged {
+/// The owner changed something in the open affiliation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AffiliationChanged {
+    /// The affiliation has to be read again.
+    Updated,
     /// They are an affiliate now: the link is next.
-    pub affiliated: bool,
+    Affiliated,
+    /// They gave up on the product: Garimpo is next.
+    GivenUp,
 }
 
 /// What the step shows.
@@ -99,13 +107,64 @@ pub fn standing_text(affiliation: &ProgramAffiliation) -> String {
     };
     match request.status {
         RequestStatus::Preparing => "pedido de afiliação em preparação".into(),
-        RequestStatus::Asked => match request.asked_at {
-            Some(at) => format!("pedido enviado em {}, sem resposta", day_of(at)),
-            None => "pedido enviado, sem resposta".into(),
-        },
+        RequestStatus::Asked => {
+            let asked = match request.asked_at {
+                Some(at) => format!("pedido enviado em {}, sem resposta", day_of(at)),
+                None => "pedido enviado, sem resposta".into(),
+            };
+            if affiliation.follow_up {
+                format!("{asked}: hora de cobrar")
+            } else {
+                asked
+            }
+        }
         RequestStatus::Approved => "afiliação aprovada".into(),
         RequestStatus::Refused => "pedido recusado pelo produtor".into(),
     }
+}
+
+/// "Pedido enviado em 22/12/2026, cobrado em 27/12/2026".
+pub fn asked_text(request: &AffiliationRequest) -> String {
+    let asked = match request.asked_at {
+        Some(at) => format!("Pedido enviado em {}", day_of(at)),
+        None => "Pedido enviado".into(),
+    };
+    match request.followed_up_at {
+        Some(at) => format!("{asked}, cobrado em {}", day_of(at)),
+        None => asked,
+    }
+}
+
+/// How an attempt that is over went: "Tentativa 1 · enviada em 20/12/2026,
+/// recusada em 22/12/2026: poucos seguidores".
+fn attempt_text(request: &AffiliationRequest) -> String {
+    let mut dates = Vec::new();
+    if let Some(at) = request.asked_at {
+        dates.push(format!("enviada em {}", day_of(at)));
+    }
+    let answer = match request.status {
+        RequestStatus::Refused => Some("recusada"),
+        RequestStatus::Approved => Some("aprovada"),
+        RequestStatus::Preparing | RequestStatus::Asked => None,
+    };
+    if let (Some(answer), Some(at)) = (answer, request.answered_at) {
+        dates.push(format!("{answer} em {}", day_of(at)));
+    }
+    let mut text = format!("Tentativa {}", request.attempt);
+    if !dates.is_empty() {
+        text = format!("{text} · {}", dates.join(", "));
+    }
+    if !request.refusal_reason.is_empty() {
+        text = format!("{text}: {}", request.refusal_reason);
+    }
+    text
+}
+
+/// The text that asks the producer of `program` for an answer.
+pub fn follow_up_text(program: &Program, request: &AffiliationRequest) -> Option<String> {
+    request
+        .asked_at
+        .map(|at| follow_up_message(product_of(program), channel_day(at)))
 }
 
 /// The Program the step is on, as the Affiliate holds it.
@@ -203,6 +262,11 @@ pub struct AffiliationSection {
     writing_outcome: Option<Outcome>,
     /// The texts a writing replaced, for the owner to take back.
     replaced: Option<RequestTexts>,
+    /// The owner is telling why the producer refused.
+    refusing: bool,
+    refusal_reason: Entity<InputState>,
+    /// The earlier attempt whose texts are open.
+    open_attempt: Option<RecordId>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -274,6 +338,9 @@ impl AffiliationSection {
             reading_outcome: None,
             writing_outcome: None,
             replaced: None,
+            refusing: false,
+            refusal_reason: input("Ex.: poucos seguidores", window, cx),
+            open_attempt: None,
             _subscriptions: subscriptions,
         }
     }
@@ -318,6 +385,8 @@ impl AffiliationSection {
             self.reading_outcome = None;
             self.writing_outcome = None;
             self.replaced = None;
+            self.open_attempt = None;
+            self.stop_refusing(window, cx);
         }
         self.drop_added_proposals(cx);
         self.profile
@@ -411,10 +480,10 @@ impl AffiliationSection {
     }
 
     /// Runs `change` off the UI thread after saving the texts, then says
-    /// what changed. `affiliated` when it makes the owner an affiliate.
+    /// that `changed` came of it.
     fn run<F, Fut>(
         &mut self,
-        affiliated: bool,
+        changed: AffiliationChanged,
         window: &mut Window,
         cx: &mut Context<Self>,
         change: F,
@@ -446,16 +515,16 @@ impl AffiliationSection {
             cx.background_executor(),
         );
         cx.spawn_in(window, async move |this, cx| {
-            let changed = working.await;
+            let done = working.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                match changed {
-                    Ok(()) => cx.emit(AffiliationChanged { affiliated }),
+                match done {
+                    Ok(()) => cx.emit(changed),
                     Err(text) => {
                         this.unsaved |= had_texts;
                         this.outcome = Some(Outcome::Failed(text.into()));
                         // What the screen shows may be what went stale.
-                        cx.emit(AffiliationChanged { affiliated: false });
+                        cx.emit(AffiliationChanged::Updated);
                     }
                 }
                 cx.notify();
@@ -469,33 +538,103 @@ impl AffiliationSection {
         let Some(program) = self.shown.as_ref().map(|shown| shown.affiliation.program) else {
             return;
         };
-        self.run(false, window, cx, move |affiliate| async move {
-            affiliate.start_affiliation_request(program).await?;
-            Ok(())
-        });
+        self.run(
+            AffiliationChanged::Updated,
+            window,
+            cx,
+            move |affiliate| async move {
+                affiliate.start_affiliation_request(program).await?;
+                Ok(())
+            },
+        );
     }
 
     fn confirm_affiliated(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(program) = self.shown.as_ref().map(|shown| shown.affiliation.program) else {
             return;
         };
-        self.run(true, window, cx, move |affiliate| async move {
-            affiliate.confirm_affiliated(program).await
-        });
+        self.run(
+            AffiliationChanged::Affiliated,
+            window,
+            cx,
+            move |affiliate| async move { affiliate.confirm_affiliated(program).await },
+        );
     }
 
-    fn mark(&mut self, status: RequestStatus, window: &mut Window, cx: &mut Context<Self>) {
+    fn mark_asked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_request(
+            AffiliationChanged::Updated,
+            window,
+            cx,
+            |affiliate, request| async move { affiliate.mark_asked(request).await },
+        );
+    }
+
+    fn approve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_request(
+            AffiliationChanged::Affiliated,
+            window,
+            cx,
+            |affiliate, request| async move { affiliate.approve_request(request).await },
+        );
+    }
+
+    fn refuse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let reason = self.refusal_reason.read(cx).value().to_string();
+        self.change_request(
+            AffiliationChanged::Updated,
+            window,
+            cx,
+            |affiliate, request| async move { affiliate.refuse_request(request, &reason).await },
+        );
+    }
+
+    fn stop_refusing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusing = false;
+        self.refusal_reason
+            .update(cx, |field, cx| field.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn mark_followed_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change_request(
+            AffiliationChanged::Updated,
+            window,
+            cx,
+            |affiliate, request| async move { affiliate.mark_followed_up(request).await },
+        );
+    }
+
+    /// "Procurar outro": the product leaves Garimpo and the owner goes
+    /// there for another.
+    fn give_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(program) = self.shown.as_ref().map(|shown| shown.affiliation.program) else {
+            return;
+        };
+        self.run(
+            AffiliationChanged::GivenUp,
+            window,
+            cx,
+            move |affiliate| async move { affiliate.dismiss_refused_product(program).await },
+        );
+    }
+
+    /// [`Self::run`] on the request shown.
+    fn change_request<F, Fut>(
+        &mut self,
+        changed: AffiliationChanged,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        change: F,
+    ) where
+        F: FnOnce(Arc<Affiliate>, RecordId) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), AffiliateError>> + Send,
+    {
         let Some(request) = self.request().map(|request| request.id) else {
             return;
         };
-        let approved = status == RequestStatus::Approved;
-        self.run(approved, window, cx, move |affiliate| async move {
-            match status {
-                RequestStatus::Asked => affiliate.mark_asked(request).await,
-                RequestStatus::Approved => affiliate.approve_request(request).await,
-                RequestStatus::Refused => affiliate.refuse_request(request).await,
-                RequestStatus::Preparing => Ok(()),
-            }
+        self.run(changed, window, cx, move |affiliate| {
+            change(affiliate, request)
         });
     }
 
@@ -514,11 +653,16 @@ impl AffiliationSection {
         let kind = self.kind;
         self.requirement
             .update(cx, |field, cx| field.set_value("", window, cx));
-        self.run(false, window, cx, move |affiliate| async move {
-            affiliate
-                .add_requirements(request, &[NewRequirement::typed(kind, text)])
-                .await
-        });
+        self.run(
+            AffiliationChanged::Updated,
+            window,
+            cx,
+            move |affiliate| async move {
+                affiliate
+                    .add_requirements(request, &[NewRequirement::typed(kind, text)])
+                    .await
+            },
+        );
     }
 
     /// Reads the producer's text with the AI and proposes what it found.
@@ -614,9 +758,12 @@ impl AffiliationSection {
                 excerpt: proposal.excerpt.clone(),
             })
             .collect();
-        self.run(false, window, cx, move |affiliate| async move {
-            affiliate.add_requirements(request, &added).await
-        });
+        self.run(
+            AffiliationChanged::Updated,
+            window,
+            cx,
+            move |affiliate| async move { affiliate.add_requirements(request, &added).await },
+        );
     }
 
     fn discard_proposals(&mut self, cx: &mut Context<Self>) {
@@ -842,8 +989,29 @@ impl AffiliationSection {
     ) -> AnyElement {
         let t = look(cx).tokens;
         let note = |text: &'static str| div().text_sm().text_color(t.text2).child(text);
+        let refused = shown
+            .affiliation
+            .earlier
+            .last()
+            .filter(|earlier| earlier.status == RequestStatus::Refused);
         v_flex()
             .gap_4()
+            .children(refused.map(|refused| {
+                kit::info_notice(
+                    if refused.refusal_reason.is_empty() {
+                        "Pedido novo, com o que ele pede e os textos do anterior. Mude o que \
+                         achar melhor antes de pedir de novo."
+                            .to_owned()
+                    } else {
+                        format!(
+                            "Pedido novo, com o que ele pede e os textos do anterior. Ele recusou \
+                             por: {}. Responda a isso antes de pedir de novo.",
+                            refused.refusal_reason.trim_end_matches('.')
+                        )
+                    },
+                    cx,
+                )
+            }))
             .child(
                 v_flex()
                     .gap_1()
@@ -885,7 +1053,7 @@ impl AffiliationSection {
                                     .loading(self.busy)
                                     .disabled(self.busy)
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.mark(RequestStatus::Asked, window, cx)
+                                        this.mark_asked(window, cx)
                                     })),
                             )
                             .child(self.affiliated_button("Já sou afiliado", cx).ghost()),
@@ -1185,15 +1353,14 @@ impl AffiliationSection {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(div().font_medium().child(match request.asked_at {
-                        Some(at) => format!("Pedido enviado em {}", day_of(at)),
-                        None => "Pedido enviado".into(),
-                    }))
+                    .child(div().font_medium().child(asked_text(request)))
                     .child(div().text_sm().text_color(t.text2).child(
                         "A plataforma não avisa o app: quando o produtor responder, marque aqui.",
                     )),
             )
-            .child(
+            .child(if self.refusing {
+                self.render_refusing(cx)
+            } else {
                 h_flex()
                     .flex_wrap()
                     .gap_2()
@@ -1204,9 +1371,7 @@ impl AffiliationSection {
                             .small()
                             .loading(self.busy)
                             .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.mark(RequestStatus::Approved, window, cx)
-                            })),
+                            .on_click(cx.listener(|this, _, window, cx| this.approve(window, cx))),
                     )
                     .child(
                         Button::new("affiliation-refused")
@@ -1214,11 +1379,14 @@ impl AffiliationSection {
                             .outline()
                             .small()
                             .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.mark(RequestStatus::Refused, window, cx)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.refusing = true;
+                                cx.notify();
                             })),
-                    ),
-            )
+                    )
+                    .into_any_element()
+            })
+            .children(self.render_follow_up(shown, request, cx))
             .child(
                 v_flex()
                     .gap_2()
@@ -1235,6 +1403,106 @@ impl AffiliationSection {
             .into_any_element()
     }
 
+    /// Why the producer refused, before the refusal is recorded.
+    fn render_refusing(&self, cx: &mut Context<Self>) -> AnyElement {
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .child("Por que ele recusou? Deixe em branco se ele não disse."),
+            )
+            .child(
+                div()
+                    .w(px(420.))
+                    .child(Input::new(&self.refusal_reason).small()),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        Button::new("affiliation-confirm-refused")
+                            .label("Marcar como recusado")
+                            .primary()
+                            .small()
+                            .loading(self.busy)
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.refuse(window, cx))),
+                    )
+                    .child(
+                        Button::new("affiliation-cancel-refused")
+                            .label("Cancelar")
+                            .ghost()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.stop_refusing(window, cx)),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The text that asks for an answer, once the request waited long
+    /// enough.
+    fn render_follow_up(
+        &self,
+        shown: &Shown,
+        request: &AffiliationRequest,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let t = look(cx).tokens;
+        let text = follow_up_text(&shown.program, request)
+            .filter(|_| shown.affiliation.follow_up && !self.refusing)?;
+        let copied = text.clone();
+        Some(
+            v_flex()
+                .gap_2()
+                .p_3()
+                .rounded(t.radius_lg)
+                .border(t.border_width)
+                .border_color(t.accent_edge)
+                .child(div().font_medium().child("Hora de cobrar uma resposta"))
+                .child(div().text_sm().text_color(t.text2).child(format!(
+                    "Já são {FOLLOW_UP_AFTER_DAYS} dias ou mais sem resposta. Mande este texto ao \
+                     produtor por um contato direto e marque \"Já cobrei\": o app volta a \
+                     lembrar em {FOLLOW_UP_AFTER_DAYS} dias.",
+                )))
+                .child(div().text_sm().child(text))
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            Button::new("affiliation-copy-follow-up")
+                                .label("Copiar")
+                                .outline()
+                                .small()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        copied.clone(),
+                                    ));
+                                    this.outcome =
+                                        Some(Outcome::Done("Texto de cobrança copiado.".into()));
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("affiliation-followed-up")
+                                .label("Já cobrei")
+                                .outline()
+                                .small()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.mark_followed_up(window, cx)
+                                })),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_refused(&self, request: &AffiliationRequest, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
         v_flex()
@@ -1246,9 +1514,17 @@ impl AffiliationSection {
                         Some(at) => format!("O produtor recusou em {}", day_of(at)),
                         None => "O produtor recusou".into(),
                     }))
+                    .when(!request.refusal_reason.is_empty(), |said| {
+                        said.child(
+                            div()
+                                .text_sm()
+                                .child(format!("Motivo: {}", request.refusal_reason)),
+                        )
+                    })
                     .child(div().text_sm().text_color(t.text2).child(
-                        "Você pode pedir de novo, ou escolher outro produto no Garimpo. Este \
-                         pedido fica guardado como foi enviado.",
+                        "\"Pedir de novo\" abre outro pedido com os textos deste, que fica \
+                         guardado como foi enviado. \"Procurar outro\" tira este produto do \
+                         Garimpo, com o motivo, e leva você para lá.",
                     )),
             )
             .child(
@@ -1264,11 +1540,94 @@ impl AffiliationSection {
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.start(window, cx))),
                     )
+                    .child(
+                        Button::new("affiliation-give-up")
+                            .label("Procurar outro")
+                            .outline()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.give_up(window, cx))),
+                    )
                     .child(self.affiliated_button("Já sou afiliado", cx).ghost()),
             )
             .child(self.render_requirements("O que ele pedia", request, false, cx))
             .children(self.render_sent(request, cx))
             .into_any_element()
+    }
+
+    /// The attempts before the one shown, the last one first, each with
+    /// what was asked and sent one click away.
+    fn render_earlier(&self, shown: &Shown, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = look(cx).tokens;
+        let earlier = &shown.affiliation.earlier;
+        if earlier.is_empty() {
+            return None;
+        }
+        let rows: Vec<AnyElement> = earlier
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(index, request)| {
+                let id = request.id;
+                let open = self.open_attempt == Some(id);
+                let asked: Vec<AnyElement> = request
+                    .requirements
+                    .iter()
+                    .map(|requirement| {
+                        div()
+                            .text_sm()
+                            .child(format!("- {}", requirement.text))
+                            .into_any_element()
+                    })
+                    .collect();
+                v_flex()
+                    .gap_2()
+                    .child(
+                        table_row(&t)
+                            .flex_wrap()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(220.))
+                                    .text_sm()
+                                    .child(attempt_text(request)),
+                            )
+                            .child(
+                                Button::new(("affiliation-attempt", index))
+                                    .label(if open { "Fechar" } else { "Ver o pedido" })
+                                    .ghost()
+                                    .small()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_attempt = (!open).then_some(id);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .when(open, |row| {
+                        row.when(asked.is_empty(), |row| {
+                            row.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(t.text2)
+                                    .child("Nada anotado do que ele pedia."),
+                            )
+                        })
+                        .when(!asked.is_empty(), |row| {
+                            row.child(div().font_medium().child("O que ele pedia"))
+                                .children(asked)
+                        })
+                        .children(self.render_sent(request, cx))
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            v_flex()
+                .gap_2()
+                .child(div().font_medium().child("Tentativas anteriores"))
+                .children(rows)
+                .into_any_element(),
+        )
     }
 
     /// The texts as they were sent.
@@ -1399,9 +1758,14 @@ impl AffiliationSection {
                         .disabled(!open || self.busy)
                         .on_click(cx.listener(move |this, done: &bool, window, cx| {
                             let done = *done;
-                            this.run(false, window, cx, move |affiliate| async move {
-                                affiliate.mark_requirement(id, done).await
-                            });
+                            this.run(
+                                AffiliationChanged::Updated,
+                                window,
+                                cx,
+                                move |affiliate| async move {
+                                    affiliate.mark_requirement(id, done).await
+                                },
+                            );
                         })),
                 ),
             )
@@ -1414,9 +1778,14 @@ impl AffiliationSection {
                         .small()
                         .disabled(self.busy)
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.run(false, window, cx, move |affiliate| async move {
-                                affiliate.remove_requirement(id).await
-                            });
+                            this.run(
+                                    AffiliationChanged::Updated,
+                                    window,
+                                    cx,
+                                    move |affiliate| async move {
+                                        affiliate.remove_requirement(id).await
+                                    },
+                                );
                         })),
                 )
             })
@@ -1528,7 +1897,9 @@ impl Render for AffiliationSection {
                 .into_any_element(),
             _ => self.render_affiliated(&shown, cx),
         };
-        section.child(body)
+        section
+            .child(body)
+            .children(self.render_earlier(&shown, cx))
     }
 }
 
@@ -1558,9 +1929,13 @@ mod tests {
                 requirements: Vec::new(),
                 asked_at: (status != RequestStatus::Preparing)
                     .then(|| Utc.with_ymd_and_hms(2026, 12, 27, 15, 0, 0).unwrap()),
+                followed_up_at: None,
                 answered_at: None,
+                refusal_reason: String::new(),
             }),
+            earlier: Vec::new(),
             awaited,
+            follow_up: false,
         }
     }
 
@@ -1611,6 +1986,44 @@ mod tests {
         assert_eq!(
             text(Some(RequestStatus::Refused)),
             "pedido recusado pelo produtor"
+        );
+        let stalled = ProgramAffiliation {
+            follow_up: true,
+            ..affiliation(true, None, Some(RequestStatus::Asked))
+        };
+        assert_eq!(
+            standing_text(&stalled),
+            "pedido enviado em 27/12/2026, sem resposta: hora de cobrar"
+        );
+    }
+
+    #[test]
+    fn a_past_attempt_says_when_it_was_sent_and_why_it_was_refused() {
+        let mut request = affiliation(true, None, Some(RequestStatus::Refused))
+            .request
+            .unwrap();
+        request.answered_at = Some(Utc.with_ymd_and_hms(2026, 12, 30, 15, 0, 0).unwrap());
+        assert_eq!(
+            attempt_text(&request),
+            "Tentativa 1 · enviada em 27/12/2026, recusada em 30/12/2026"
+        );
+        request.refusal_reason = "poucos seguidores".into();
+        assert_eq!(
+            attempt_text(&request),
+            "Tentativa 1 · enviada em 27/12/2026, recusada em 30/12/2026: poucos seguidores"
+        );
+    }
+
+    #[test]
+    fn a_followed_up_request_says_both_days() {
+        let mut request = affiliation(true, None, Some(RequestStatus::Asked))
+            .request
+            .unwrap();
+        assert_eq!(asked_text(&request), "Pedido enviado em 27/12/2026");
+        request.followed_up_at = Some(Utc.with_ymd_and_hms(2027, 1, 1, 15, 0, 0).unwrap());
+        assert_eq!(
+            asked_text(&request),
+            "Pedido enviado em 27/12/2026, cobrado em 01/01/2027"
         );
     }
 }
