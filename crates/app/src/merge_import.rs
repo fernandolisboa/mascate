@@ -364,7 +364,10 @@ mod tests {
     use mascate_kernel::{
         Clock, Currency, IdGenerator, ListingType, Money, PlatformError, RecordId, SalesChannelKind,
     };
-    use mascate_marketing::SalesEvents;
+    use mascate_marketing::{
+        ChannelFacts, ChannelKind, NewPromotionChannel, ProfileAbout, PromoterProfiles,
+        PromotionChannels, SalesEvents,
+    };
     use mascate_platform::testing::MemorySecretStore;
     use mascate_platform::{Backups, Database, MergeImport, merge_gaps, migrate};
     use rust_decimal::Decimal;
@@ -1039,6 +1042,94 @@ mod tests {
                 .collect();
             texts.sort();
             assert_eq!(texts, ["Instagram ativo", "Plano de divulgação"]);
+        });
+    }
+
+    /// Two computers whose owner filled in the profile on both, each with a
+    /// channel of the same marking: one profile is left, the newest, and
+    /// each channel has one set of facts.
+    #[test]
+    fn a_profile_filled_in_on_both_machines_merges_into_one() {
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let clock = Arc::new(ManualClock::at(at(0)));
+            let modules = |machine: &Machine, first_id: u64| {
+                let ids = Arc::new(IdsFrom(AtomicU64::new(first_id)));
+                (
+                    PromotionChannels::new(machine.database.clone(), clock.clone(), ids.clone()),
+                    PromoterProfiles::new(machine.database.clone(), clock.clone(), ids),
+                )
+            };
+            let channel = |tag: &str| NewPromotionChannel {
+                name: tag.into(),
+                kind: ChannelKind::Instagram,
+                default_tag: tag.into(),
+                keywords: Vec::new(),
+                telegram_chat: None,
+            };
+            let about = |introduction: &str| ProfileAbout {
+                introduction: introduction.into(),
+                ..ProfileAbout::default()
+            };
+            let facts = |address: &str| ChannelFacts {
+                address: address.into(),
+                ..ChannelFacts::default()
+            };
+            let first = Machine::open(&dir.path().join("first.db"), clock.clone(), 1_000).await;
+            let second_path = dir.path().join("second.db");
+            export(&first.database, &second_path).await;
+            let second = Machine::open(&second_path, clock.clone(), 2_000_000).await;
+            let (channels, here) = modules(&first, 10_000);
+            let shared = channels.create(&channel("achados")).await.unwrap().id;
+            here.save(&about("Antes"), &[(shared, facts("@antes"))])
+                .await
+                .unwrap();
+            clock.advance(TimeDelta::minutes(5));
+            let (channels, there) = modules(&second, 3_000_000);
+            let shared = channels.create(&channel("achados")).await.unwrap().id;
+            let other = channels.create(&channel("receitas")).await.unwrap().id;
+            there
+                .save(
+                    &about("Depois"),
+                    &[(shared, facts("@depois")), (other, facts("@receitas"))],
+                )
+                .await
+                .unwrap();
+            let file = dir.path().join("second-export.db");
+            export(&second.database, &file).await;
+            let ids = |first_id| Arc::new(IdsFrom(AtomicU64::new(first_id)));
+            let merge_import = MergeImport::new(
+                first.database.clone(),
+                MODULE_MIGRATIONS,
+                MODULE_MERGES,
+                clock.clone(),
+                ids(9_000_000),
+            );
+            let backups = Backups::new(
+                first.database.clone(),
+                MODULE_MIGRATIONS,
+                dir.path().join("backups"),
+                clock.clone(),
+                ids(9_500_000),
+            );
+            let connections = Connections::new(Arc::new(MemorySecretStore::default()));
+
+            merge(&file, &merge_import, &backups, &first.catalog, &connections)
+                .await
+                .unwrap()
+                .expect("the second machine filled in the profile");
+
+            let merged = here.profile().await.unwrap();
+            assert_eq!(merged.about, about("Depois"));
+            let addresses: Vec<_> = merged
+                .channels
+                .iter()
+                .map(|channel| (channel.name.as_str(), channel.facts.address.as_str()))
+                .collect();
+            assert_eq!(
+                addresses,
+                [("achados", "@depois"), ("receitas", "@receitas")]
+            );
         });
     }
 

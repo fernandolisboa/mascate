@@ -2,7 +2,9 @@
 //! choosing the product and creating its link, the owner becomes its
 //! affiliate. The section shows what the Affiliate holds of the open
 //! Program and keeps what the owner types and marks; it only opens the
-//! Platform's page, and never clicks or sends anything there.
+//! Platform's page, and never clicks or sends anything there. Each thing
+//! the producer asks is compared with the Promoter Profile (#244), which
+//! the owner fills in right here.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +21,7 @@ use mascate_affiliate::{
     ProgramAffiliation, RequestStatus, Requirement, RequirementKind,
 };
 use mascate_kernel::{RecordId, Timestamp, channel_day};
+use mascate_marketing::{ProfileAsk, compare};
 
 use crate::affiliate::{affiliate, failure};
 use crate::affiliate_markets::{Market, affiliation_link, market};
@@ -26,6 +29,7 @@ use crate::appearance::look;
 use crate::forms::{Outcome, day_text, input, notice};
 use crate::kit;
 use crate::ordered_saves::OrderedSaves;
+use crate::promoter_profile::{PromoterProfileSection, coverage_view};
 use crate::sales::table_row;
 
 /// How long the owner stops typing before the texts are saved.
@@ -95,6 +99,19 @@ pub fn standing_text(affiliation: &ProgramAffiliation) -> String {
     }
 }
 
+/// A Requirement in the Marketing's words, which compares it.
+fn ask_of(kind: RequirementKind) -> ProfileAsk {
+    match kind {
+        RequirementKind::Channel => ProfileAsk::Channel,
+        RequirementKind::Experience => ProfileAsk::Experience,
+        RequirementKind::Results => ProfileAsk::Results,
+        RequirementKind::PromotionPlan => ProfileAsk::PromotionPlan,
+        RequirementKind::ContentSample => ProfileAsk::ContentSample,
+        RequirementKind::Contact => ProfileAsk::Contact,
+        RequirementKind::Other => ProfileAsk::Other,
+    }
+}
+
 /// The Program the step is on, as the Affiliate holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Shown {
@@ -111,6 +128,7 @@ pub struct AffiliationSection {
     message: Entity<TextareaState>,
     requirement: Entity<InputState>,
     kind: RequirementKind,
+    profile: Entity<PromoterProfileSection>,
     /// The texts as last read or sent to the disk.
     saved: (String, String),
     /// The texts have what the disk does not yet.
@@ -146,7 +164,8 @@ impl AffiliationSection {
             window,
             cx,
         );
-        let subscriptions = [&producer_text, &message]
+        let profile = cx.new(|cx| PromoterProfileSection::new(window, cx));
+        let mut subscriptions: Vec<Subscription> = [&producer_text, &message]
             .map(|field| {
                 cx.subscribe_in(field, window, |this, _, event: &InputEvent, _, cx| {
                     if matches!(event, InputEvent::Change) {
@@ -155,6 +174,7 @@ impl AffiliationSection {
                 })
             })
             .into();
+        subscriptions.push(cx.observe(&profile, |_, _, cx| cx.notify()));
         Self {
             shown: None,
             answered: None,
@@ -162,6 +182,7 @@ impl AffiliationSection {
             message,
             requirement: input("Ex.: perfil ativo no Instagram", window, cx),
             kind: RequirementKind::Channel,
+            profile,
             saved: Default::default(),
             unsaved: false,
             edits: 0,
@@ -213,6 +234,8 @@ impl AffiliationSection {
             }
             self.unsaved = false;
         }
+        self.profile
+            .update(cx, |profile, cx| profile.refresh(window, cx));
         // Typed while a change was running.
         self.save_texts(cx);
         cx.notify();
@@ -799,6 +822,7 @@ impl AffiliationSection {
                                     })),
                             ),
                     )
+                    .child(self.profile.clone())
             })
             .into_any_element()
     }
@@ -812,6 +836,15 @@ impl AffiliationSection {
     ) -> AnyElement {
         let t = look(cx).tokens;
         let id = requirement.id;
+        // An answered attempt stays as it was; today's profile says nothing
+        // of it.
+        let coverage = self
+            .profile
+            .read(cx)
+            .profile()
+            .filter(|_| open)
+            .map(|profile| compare(ask_of(requirement.kind), &requirement.text, profile))
+            .map(|coverage| div().w_full().child(coverage_view(&coverage, cx)));
         table_row(&t)
             .flex_wrap()
             .child(
@@ -843,6 +876,7 @@ impl AffiliationSection {
                         })),
                 )
             })
+            .children(coverage)
             .into_any_element()
     }
 

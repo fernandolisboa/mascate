@@ -1,8 +1,8 @@
 //! Marketing: Listing quality and shop performance, questions, reputation, Promotions, Ads cost
 //! and Ad Campaigns, Listing Copy,
 //! Promotion Channels with their Promotion Spends and Offer Posts with their Pitch and the Result Promises they are warned of, published through a destination's port
-//! now or from the queue at a time the owner confirmed, and the Sales Events
-//! calendar they are planned around.
+//! now or from the queue at a time the owner confirmed, the Sales Events
+//! calendar they are planned around, and the Promoter Profile compared with what a producer asks.
 
 mod ad_groups;
 mod ads;
@@ -13,7 +13,9 @@ mod merge;
 mod offer_posts;
 mod performance;
 mod pitch;
+mod profile_match;
 mod promises;
+mod promoter_profile;
 mod promotion_spends;
 mod publishing;
 mod quality;
@@ -62,7 +64,13 @@ pub use performance::{
 pub use pitch::{
     PITCH_INSTRUCTIONS, PITCH_MAX_CHARS, PitchError, PitchProblem, PitchedDraft, check_pitch,
 };
+pub use profile_match::{Coverage, Doubt, Gap, ProfileAsk, ProfileFact, compare, typed_people};
 pub use promises::{PromiseKind, PromiseSource, ResultPromise, promises_in};
+pub use promoter_profile::{
+    ADDRESS_MAX_CHARS, AUDIENCE_GOOD_FOR_DAYS, Audience, CHANNEL_POSTS_MAX_CHARS, ChannelFacts,
+    NICHES_MAX_CHARS, PROFILE_TEXT_MAX_CHARS, ProfileAbout, ProfileChannel, ProfileError,
+    ProfileField, PromoterProfile, PromoterProfiles,
+};
 pub use promotion_spends::{
     CampaignLink, ImportedSpends, NewPromotionSpend, PromotionSpend, PromotionSpends,
     ReportedSpend, SavedSpend, SpendError, SpendOrigin, SpendReport,
@@ -141,6 +149,7 @@ pub const MIGRATIONS: ModuleMigrations = ModuleMigrations {
         ad_groups::KEEP_AD_GROUPS,
         ads::SYNC_ADS_BY_CHANNEL,
         promotion_spends::CREATE_PROMOTION_SPENDS,
+        promoter_profile::CREATE_PROMOTER_PROFILE,
     ],
 };
 
