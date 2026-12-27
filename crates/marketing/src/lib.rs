@@ -2,7 +2,8 @@
 //! and Ad Campaigns, Listing Copy,
 //! Promotion Channels with their Promotion Spends and Offer Posts with their Pitch and the Result Promises they are warned of, published through a destination's port
 //! now or from the queue at a time the owner confirmed, the Sales Events
-//! calendar they are planned around, and the Promoter Profile compared with what a producer asks.
+//! calendar they are planned around, and the Promoter Profile compared with what a producer asks, which the writer reads and
+//! answers with the texts of an Affiliation Request.
 
 mod ad_groups;
 mod ads;
@@ -10,9 +11,12 @@ mod campaigns;
 mod channels;
 mod copy;
 mod merge;
+mod numbers;
 mod offer_posts;
 mod performance;
 mod pitch;
+mod plan_practices;
+mod producer_asks;
 mod profile_match;
 mod promises;
 mod promoter_profile;
@@ -23,6 +27,7 @@ mod questions;
 mod queue;
 mod replies;
 mod reputation;
+mod request_texts;
 mod sales_channels;
 mod sales_events;
 
@@ -50,6 +55,7 @@ pub use copy::{
     GeneratedCopy, ListingCopy, MODEL_MAX_CHARS, Written, WrittenCopy, check_copy,
 };
 pub use merge::MERGE;
+pub use numbers::typed_people;
 pub use offer_posts::{
     DISCLOSURE, DISCLOSURE_WINDOW_DAYS, INSTAGRAM_LIMITS, OfferFacts, OfferPost, OfferPosts,
     OfferPrice, PINTEREST_LIMITS, POST_BEFORE, POST_DISCOUNT, POST_LINK, POST_PITCH, POST_PRICE,
@@ -64,12 +70,16 @@ pub use performance::{
 pub use pitch::{
     PITCH_INSTRUCTIONS, PITCH_MAX_CHARS, PitchError, PitchProblem, PitchedDraft, check_pitch,
 };
-pub use profile_match::{Coverage, Doubt, Gap, ProfileAsk, ProfileFact, compare, typed_people};
+pub use plan_practices::{PlanPractice, PlanStanding, practices_in};
+pub use producer_asks::{
+    PRODUCER_TEXT_MAX_CHARS, ProducerAsk, READING_INSTRUCTIONS, ReadAsks, ReadError, RequestWriting,
+};
+pub use profile_match::{Coverage, Doubt, Gap, ProfileAsk, ProfileFact, compare};
 pub use promises::{PromiseKind, PromiseSource, ResultPromise, promises_in};
 pub use promoter_profile::{
     ADDRESS_MAX_CHARS, AUDIENCE_GOOD_FOR_DAYS, Audience, CHANNEL_POSTS_MAX_CHARS, ChannelFacts,
     NICHES_MAX_CHARS, PROFILE_TEXT_MAX_CHARS, ProfileAbout, ProfileChannel, ProfileError,
-    ProfileField, PromoterProfile, PromoterProfiles,
+    ProfileField, PromoterProfile, PromoterProfiles, grouped,
 };
 pub use promotion_spends::{
     CampaignLink, ImportedSpends, NewPromotionSpend, PromotionSpend, PromotionSpends,
@@ -103,6 +113,11 @@ pub use reputation::{
     LowReview, MetricReading, MetricStanding, PRODUCT_ADS_MIN_SALES, ProductReviews,
     REFRESH_MINUTES, Reputation, ReputationColor, ReputationError, ReputationMetric,
     ReputationSource, ReputationStanding, ReputationSync, ReviewedItem, SellerTool,
+};
+pub use request_texts::{
+    BriefAsk, PLAN_MAX_CHARS, POST_MAX_CHARS, ProfileClaim, REQUEST_INSTRUCTIONS,
+    REQUEST_MESSAGE_MAX_CHARS, RequestBrief, RequestField, RequestProblem, RequestTextError,
+    SAMPLE_POSTS_MAX, TextProblem, WrittenRequest, WrittenTexts, check_request, template_message,
 };
 pub use sales_events::{
     DateRule, EVENT_NAME_MAX_CHARS, EVENT_NOTES_MAX_CHARS, EventError, MAX_DAYS_AFTER_THANKSGIVING,

@@ -121,6 +121,39 @@ pub fn contacts_in(text: &str) -> Vec<Contact> {
     found
 }
 
+/// The first link, address, @name, e-mail or phone number in `text`, if
+/// any, for a text that may name a network: "meu Instagram" is none.
+pub(crate) fn address_in(text: &str) -> Option<Contact> {
+    if phone_in(text) {
+        return Some(Contact::Phone);
+    }
+    text.split_whitespace().find_map(address_token)
+}
+
+/// `text` without the links, addresses, @names and e-mails in it, on one
+/// line.
+pub(crate) fn without_addresses(text: &str) -> String {
+    text.split_whitespace()
+        .filter(|token| address_token(token).is_none())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn address_token(token: &str) -> Option<Contact> {
+    // Links to Mercado Livre included, which `contact_token` allows.
+    if token.contains("://") {
+        return Some(Contact::Link);
+    }
+    // "(instagram.com/achados)", "Instagram:@achados".
+    token
+        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '@' | '.' | '/' | '-' | '_' | '?'))
+        .map(|part| part.trim_matches(['.', '-', '?']))
+        .find_map(|part| {
+            contact_token(part)
+                .filter(|contact| *contact != Contact::SocialNetwork || part.starts_with('@'))
+        })
+}
+
 /// Networks and messengers by the words people write them with, folded.
 const NETWORKS: [&str; 12] = [
     "WHATSAPP",

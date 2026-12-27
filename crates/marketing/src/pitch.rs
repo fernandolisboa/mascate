@@ -281,7 +281,7 @@ impl OfferPosts {
 fn pitch_of(writer: &dyn CopyWriter, request: &CopyRequest) -> Result<String, PitchError> {
     match writer.write(request) {
         Ok(Written::Pitch(pitch)) => Ok(pitch.trim().to_owned()),
-        Ok(Written::Listing(_)) => Err(PitchError::Writer(other_shape())),
+        Ok(_) => Err(PitchError::Writer(other_shape())),
         Err(error) => Err(PitchError::Writer(error)),
     }
 }

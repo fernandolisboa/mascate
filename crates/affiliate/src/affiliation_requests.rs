@@ -48,6 +48,16 @@ pub(crate) const CREATE_AFFILIATION_REQUESTS: Migration = Migration {
         WHERE deleted_at IS NULL;",
 };
 
+pub(crate) const KEEP_WRITTEN_REQUEST_TEXTS: Migration = Migration {
+    version: 11,
+    name: "keep the promotion plan and sample posts of a request, and where a Requirement came from",
+    risky: false,
+    sql: "ALTER TABLE affiliate_affiliation_requests ADD COLUMN plan TEXT NOT NULL DEFAULT '';
+    ALTER TABLE affiliate_affiliation_requests
+        ADD COLUMN sample_posts TEXT NOT NULL DEFAULT '';
+    ALTER TABLE affiliate_requirements ADD COLUMN excerpt TEXT NOT NULL DEFAULT '';",
+};
+
 /// Where an attempt stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RequestStatus {
@@ -147,7 +157,55 @@ pub struct Requirement {
     pub id: RecordId,
     pub kind: RequirementKind,
     pub text: String,
+    /// The words of the producer it was read from; empty when the owner
+    /// typed it.
+    pub excerpt: String,
     pub done: bool,
+}
+
+/// A Requirement the owner confirms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewRequirement {
+    pub kind: RequirementKind,
+    pub text: String,
+    /// The words of the producer it was read from, if it was.
+    pub excerpt: String,
+}
+
+impl NewRequirement {
+    /// One the owner typed.
+    pub fn typed(kind: RequirementKind, text: impl Into<String>) -> Self {
+        Self {
+            kind,
+            text: text.into(),
+            excerpt: String::new(),
+        }
+    }
+}
+
+/// The texts of a request: once asked, as they were sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RequestTexts {
+    /// What the producer published about approving affiliates.
+    pub producer_text: String,
+    /// The message to the producer.
+    pub message: String,
+    /// How the owner will promote the product.
+    pub plan: String,
+    /// Posts that show the producer how the owner writes.
+    pub sample_posts: String,
+}
+
+impl RequestTexts {
+    fn trimmed(&self) -> Self {
+        let trimmed = |text: &str| text.trim().to_owned();
+        Self {
+            producer_text: trimmed(&self.producer_text),
+            message: trimmed(&self.message),
+            plan: trimmed(&self.plan),
+            sample_posts: trimmed(&self.sample_posts),
+        }
+    }
 }
 
 /// One attempt at becoming an affiliate of a Program.
@@ -158,12 +216,9 @@ pub struct AffiliationRequest {
     /// Counted from 1 in the Program.
     pub attempt: u32,
     pub status: RequestStatus,
-    /// What the producer published about approving affiliates.
-    pub producer_text: String,
-    /// In the order the owner typed them.
+    pub texts: RequestTexts,
+    /// In the order the owner added them.
     pub requirements: Vec<Requirement>,
-    /// The message to the producer: once asked, as it was sent.
-    pub message: String,
     /// `None` when the owner became an affiliate without asking.
     pub asked_at: Option<Timestamp>,
     pub answered_at: Option<Timestamp>,
@@ -188,7 +243,7 @@ pub struct ProgramAffiliation {
 }
 
 const REQUEST_QUERY: &str = "SELECT id, program_id, attempt, status, producer_text, message,
-            asked_at, answered_at
+            plan, sample_posts, asked_at, answered_at
      FROM affiliate_affiliation_requests
      WHERE deleted_at IS NULL AND (?1 IS NULL OR program_id = ?1) AND (?2 IS NULL OR id = ?2)
      ORDER BY program_id, attempt";
@@ -321,25 +376,29 @@ impl Affiliate {
         Ok(())
     }
 
-    /// Keeps what the producer published and the message being written.
-    /// Once asked, both stay as they were.
+    /// Keeps the texts while the owner writes them. Once asked, they stay as
+    /// they were.
     pub async fn write_affiliation_request(
         &self,
         request: RecordId,
-        producer_text: &str,
-        message: &str,
+        texts: &RequestTexts,
     ) -> Result<(), AffiliateError> {
+        let texts = texts.trimmed();
         let changed = self
             .database
             .connection()
             .execute(
                 "UPDATE affiliate_affiliation_requests
-                 SET producer_text = ?1, message = ?2, updated_at = ?3
-                 WHERE id = ?4 AND deleted_at IS NULL AND status = ?5
-                   AND (producer_text <> ?1 OR message <> ?2)",
+                 SET producer_text = ?1, message = ?2, plan = ?3, sample_posts = ?4,
+                     updated_at = ?5
+                 WHERE id = ?6 AND deleted_at IS NULL AND status = ?7
+                   AND (producer_text <> ?1 OR message <> ?2 OR plan <> ?3
+                        OR sample_posts <> ?4)",
                 params![
-                    producer_text.trim(),
-                    message.trim(),
+                    texts.producer_text,
+                    texts.message,
+                    texts.plan,
+                    texts.sample_posts,
                     stored(self.clock.now()),
                     request.to_string(),
                     RequestStatus::Preparing.code()
@@ -370,16 +429,18 @@ impl Affiliate {
         self.advance(request, RequestStatus::Refused).await
     }
 
-    /// Adds what the producer asks to an open request. The same text again
-    /// is the same Requirement, with the `kind` given last.
-    pub async fn add_requirement(
+    /// Adds what the producer asks to an open request, all or nothing. The
+    /// same text again is the same Requirement, with the kind given last and
+    /// the excerpt it was read from, if any.
+    pub async fn add_requirements(
         &self,
         request: RecordId,
-        kind: RequirementKind,
-        text: &str,
+        requirements: &[NewRequirement],
     ) -> Result<(), AffiliateError> {
-        let text = text.trim();
-        if text.is_empty() {
+        if requirements
+            .iter()
+            .any(|requirement| requirement.text.trim().is_empty())
+        {
             return Err(AffiliateError::NoRequirement);
         }
         let connection = self.database.connect_for_transaction().await?;
@@ -387,23 +448,30 @@ impl Affiliate {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
         ensure_open(&request_of(&transaction, request).await?)?;
-        transaction
-            .execute(
-                "INSERT INTO affiliate_requirements
-                     (id, request_id, kind, text, done, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5)
-                 ON CONFLICT (request_id, text) WHERE deleted_at IS NULL
-                 DO UPDATE SET kind = excluded.kind, updated_at = excluded.updated_at
-                 WHERE kind <> excluded.kind",
-                params![
-                    self.ids.next_id().to_string(),
-                    request.to_string(),
-                    kind.code(),
-                    text,
-                    stored(self.clock.now())
-                ],
-            )
-            .await?;
+        for requirement in requirements {
+            transaction
+                .execute(
+                    "INSERT INTO affiliate_requirements
+                         (id, request_id, kind, text, excerpt, done, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?6)
+                     ON CONFLICT (request_id, text) WHERE deleted_at IS NULL
+                     DO UPDATE SET kind = excluded.kind,
+                         excerpt = CASE excluded.excerpt WHEN '' THEN excerpt
+                                   ELSE excluded.excerpt END,
+                         updated_at = excluded.updated_at
+                     WHERE kind <> excluded.kind
+                        OR excluded.excerpt NOT IN ('', excerpt)",
+                    params![
+                        self.ids.next_id().to_string(),
+                        request.to_string(),
+                        requirement.kind.code(),
+                        requirement.text.trim(),
+                        requirement.excerpt.trim(),
+                        stored(self.clock.now())
+                    ],
+                )
+                .await?;
+        }
         transaction.commit().await?;
         Ok(())
     }
@@ -599,11 +667,15 @@ async fn requests_where(
             program: row.id_at(1)?,
             attempt: row.get(2)?,
             status: RequestStatus::from_code(&status).ok_or(AffiliateError::Unreadable(status))?,
-            producer_text: row.get(4)?,
+            texts: RequestTexts {
+                producer_text: row.get(4)?,
+                message: row.get(5)?,
+                plan: row.get(6)?,
+                sample_posts: row.get(7)?,
+            },
             requirements: Vec::new(),
-            message: row.get(5)?,
-            asked_at: row.optional_time_at(6)?,
-            answered_at: row.optional_time_at(7)?,
+            asked_at: row.optional_time_at(8)?,
+            answered_at: row.optional_time_at(9)?,
         });
     }
     for request in &mut requests {
@@ -618,7 +690,7 @@ async fn requirements_of(
 ) -> Result<Vec<Requirement>, AffiliateError> {
     let mut rows = on
         .query(
-            "SELECT id, kind, text, done FROM affiliate_requirements
+            "SELECT id, kind, text, excerpt, done FROM affiliate_requirements
              WHERE request_id = ?1 AND deleted_at IS NULL
              ORDER BY created_at, id",
             params![request.to_string()],
@@ -631,7 +703,8 @@ async fn requirements_of(
             id: row.id_at(0)?,
             kind: RequirementKind::from_code(&kind).ok_or(AffiliateError::Unreadable(kind))?,
             text: row.get(2)?,
-            done: row.get(3)?,
+            excerpt: row.get(3)?,
+            done: row.get(4)?,
         });
     }
     Ok(requirements)

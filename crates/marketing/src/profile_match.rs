@@ -7,6 +7,7 @@
 use mascate_kernel::folded_words;
 
 use crate::channels::ChannelKind;
+use crate::numbers::{Token, tokens};
 use crate::promoter_profile::{ProfileChannel, PromoterProfile};
 
 /// What the producer asks for is about. The caller translates its own
@@ -379,121 +380,37 @@ impl Network {
     }
 }
 
+/// The networks `text` names and the owner has no channel on, by their
+/// names, unless `said` names them too. "Site" is left out: the text may
+/// mean the product's.
+pub(crate) fn networks_without_channel(
+    text: &str,
+    said: &str,
+    profile: &PromoterProfile,
+) -> Vec<&'static str> {
+    let named: Vec<String> = folded_words(text)
+        .into_iter()
+        .filter(|word| !matches!(word.as_str(), "SITE" | "WEBSITE"))
+        .collect();
+    let said = folded_words(said);
+    NETWORKS
+        .iter()
+        .filter(|network| network.named_in(&named) && !network.named_in(&said))
+        .filter(|network| {
+            !profile.channels.iter().any(|channel| {
+                // Paid ads on Meta or TikTok run on these.
+                let runs_ads = channel.kind == ChannelKind::PaidSocial
+                    && matches!(network.name, "Instagram" | "Facebook" | "TikTok");
+                network.has(channel) || runs_ads
+            })
+        })
+        .map(|network| network.name)
+        .collect()
+}
+
 /// What a channel calls itself: its name and its address.
 fn own_words(channel: &ProfileChannel) -> Vec<String> {
     folded_words(&format!("{} {}", channel.name, channel.facts.address))
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Token {
-    Word(String),
-    /// `None` when it is not a plain count: "5%", "30dias", "1,234".
-    Number(Option<u32>),
-}
-
-impl Token {
-    fn is_one_of(&self, words: &[&str]) -> bool {
-        matches!(self, Token::Word(word) if words.contains(&word.as_str()))
-    }
-}
-
-/// The words of `text`, folded, and its numbers as Brazilians write them:
-/// "5.000", "5 mil", "10k", "1,5 mil".
-fn tokens(text: &str) -> Vec<Token> {
-    let chars: Vec<char> = text.chars().collect();
-    let run = |from: usize, is: &dyn Fn(usize) -> bool| {
-        (from..chars.len())
-            .find(|at| !is(*at))
-            .unwrap_or(chars.len())
-    };
-    let word_at = |from: usize| run(from, &|at| chars[at].is_alphabetic());
-    let folded =
-        |from: usize, to: usize| folded_words(&chars[from..to].iter().collect::<String>()).concat();
-    let mut tokens = Vec::new();
-    let mut at = 0;
-    while at < chars.len() {
-        if chars[at].is_ascii_digit() {
-            let end = run(at, &|at| {
-                chars[at].is_ascii_digit()
-                    || (matches!(chars[at], '.' | ',')
-                        && chars.get(at + 1).is_some_and(char::is_ascii_digit))
-            });
-            let digits: String = chars[at..end].iter().collect();
-            let attached = word_at(end);
-            let spaced = run(end, &|at| chars[at].is_whitespace());
-            let spaced_end = word_at(spaced);
-            let (times, next) = if attached > end {
-                (scale(&folded(end, attached)), attached)
-            } else {
-                match scale(&folded(spaced, spaced_end)) {
-                    Some(times) => (Some(times), spaced_end),
-                    None => (Some(1), end),
-                }
-            };
-            let percent = chars.get(spaced) == Some(&'%');
-            tokens.push(Token::Number(
-                times
-                    .filter(|_| !percent)
-                    .and_then(|times| quantity(&digits, times)),
-            ));
-            at = next;
-        } else if chars[at].is_alphabetic() {
-            let end = word_at(at);
-            tokens.push(Token::Word(folded(at, end)));
-            at = end;
-        } else {
-            at += 1;
-        }
-    }
-    tokens
-}
-
-/// A count of people as the owner types it, read as a producer's: "5.200",
-/// "5 mil". `None` when it is anything else.
-pub fn typed_people(text: &str) -> Option<u32> {
-    match tokens(text).as_slice() {
-        [Token::Number(people)] => *people,
-        _ => None,
-    }
-}
-
-/// What a word after a number multiplies it by.
-fn scale(word: &str) -> Option<u32> {
-    match word {
-        "K" | "MIL" => Some(1_000),
-        "MI" | "MILHAO" | "MILHOES" => Some(1_000_000),
-        _ => None,
-    }
-}
-
-/// `digits` times `times`: dots group thousands, and a comma, or a dot not
-/// before three digits, starts the decimals. `None` when it is not whole or
-/// could be read two ways.
-fn quantity(digits: &str, times: u32) -> Option<u32> {
-    let parts: Vec<&str> = digits.split(['.', ',']).collect();
-    let (whole, decimals) = match parts.as_slice() {
-        [whole] => ((*whole).to_owned(), ""),
-        [first, groups @ ..]
-            if !digits.contains(',')
-                && first.len() <= 3
-                && groups.iter().all(|group| group.len() == 3) =>
-        {
-            if times > 1 {
-                return None;
-            }
-            (parts.concat(), "")
-        }
-        [whole, decimals] if decimals.len() < 3 && times > 1 => ((*whole).to_owned(), *decimals),
-        _ => return None,
-    };
-    let whole = whole.parse::<u64>().ok()?.checked_mul(times.into())?;
-    let part = if decimals.is_empty() {
-        0
-    } else {
-        // Under a thousand decimals, and `times` is at least a thousand.
-        decimals.parse::<u64>().ok()? * u64::from(times) / 10_u64.pow(decimals.len() as u32)
-    };
-    u32::try_from(whole.checked_add(part)?).ok()
 }
 
 fn turns_around(tokens: &[Token]) -> bool {

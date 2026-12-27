@@ -15,7 +15,7 @@ use mascate_kernel::{RecordId, channel_day};
 use mascate_marketing::{
     ADDRESS_MAX_CHARS, AUDIENCE_GOOD_FOR_DAYS, Audience, ChannelFacts, ChannelKind, Coverage,
     Doubt, Gap, ProfileAbout, ProfileChannel, ProfileError, ProfileFact, ProfileField,
-    PromoterProfile, PromoterProfiles, typed_people,
+    PromoterProfile, PromoterProfiles, grouped, typed_people,
 };
 
 use crate::appearance::look;
@@ -40,7 +40,7 @@ struct ProfileChanges(u64);
 
 impl Global for ProfileChanges {}
 
-fn today() -> NaiveDate {
+pub(crate) fn today() -> NaiveDate {
     channel_day(Utc::now())
 }
 
@@ -73,29 +73,6 @@ fn failure(error: &ProfileError) -> String {
     }
 }
 
-/// "5.200".
-fn grouped(number: u32) -> String {
-    let digits = number.to_string();
-    let mut text = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            text.push('.');
-        }
-        text.push(digit);
-    }
-    text
-}
-
-/// What a channel of `kind` calls the people it reaches.
-fn people(kind: ChannelKind) -> &'static str {
-    match kind {
-        ChannelKind::TelegramChannel => "inscritos",
-        ChannelKind::WhatsAppGroup => "membros",
-        ChannelKind::Instagram | ChannelKind::TikTok | ChannelKind::Pinterest => "seguidores",
-        ChannelKind::PaidSearch | ChannelKind::PaidSocial | ChannelKind::Other => "pessoas",
-    }
-}
-
 /// "Achados (Instagram): @achados, 5.200 seguidores em 20/12/2026, publica
 /// receitas".
 fn channel_text(channel: &ProfileChannel) -> String {
@@ -106,7 +83,7 @@ fn channel_text(channel: &ProfileChannel) -> String {
             format!(
                 "{} {} em {}",
                 grouped(audience.size),
-                people(channel.kind),
+                channel.kind.people(),
                 day_text(audience.checked_on)
             )
         }),
@@ -183,7 +160,7 @@ fn coverage_text(coverage: &Coverage) -> (&'static str, String) {
         ),
         Coverage::CannotTell(Doubt::PerProduct) => (
             "Fora do perfil",
-            "O plano é deste produto: escreva na mensagem como você vai divulgar.".into(),
+            "O plano é deste produto: escreva em Plano de divulgação, logo abaixo.".into(),
         ),
         Coverage::CannotTell(doubt) => ("Não dá para saber", doubt_text(doubt)),
     }
@@ -216,7 +193,7 @@ fn gap_text(gap: &Gap) -> String {
                 grouped(*minimum),
                 channel.name,
                 grouped(size),
-                people(channel.kind)
+                channel.kind.people()
             )
         }
     }
@@ -231,7 +208,7 @@ fn doubt_text(doubt: &Doubt) -> String {
         ),
         Doubt::AudienceOf(channel) => format!(
             "O perfil não diz quantos {} {} tem: preencha abaixo.",
-            people(channel.kind),
+            channel.kind.people(),
             channel.name
         ),
         Doubt::PostsOf(channel) => format!(
@@ -706,7 +683,7 @@ impl PromoterProfileSection {
                     .text_sm()
                     .child(
                         div()
-                            .w(px(100.))
+                            .w(px(120.))
                             .flex_shrink_0()
                             .text_color(t.text2)
                             .child(label),

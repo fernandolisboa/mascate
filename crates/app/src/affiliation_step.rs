@@ -4,7 +4,9 @@
 //! Program and keeps what the owner types and marks; it only opens the
 //! Platform's page, and never clicks or sends anything there. Each thing
 //! the producer asks is compared with the Promoter Profile (#244), which
-//! the owner fills in right here.
+//! the owner fills in right here. The AI reads what the producer wrote and
+//! writes the request's texts (#245), and both only enter the request as
+//! drafts the owner confirms or edits.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,21 +17,28 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, ClipboardItem, Entity, EventEmitter, Subscription, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, ClipboardItem, Entity, EventEmitter, Hsla, Subscription, Window, div, px,
+};
 use mascate_affiliate::{
-    Affiliate, AffiliateError, AffiliatePlatform, Affiliation, AffiliationRequest, Program,
-    ProgramAffiliation, RequestStatus, Requirement, RequirementKind,
+    Affiliate, AffiliateError, Affiliation, AffiliationRequest, NewRequirement, Program,
+    ProgramAffiliation, RequestStatus, RequestTexts, Requirement, RequirementKind,
 };
 use mascate_kernel::{RecordId, Timestamp, channel_day};
-use mascate_marketing::{ProfileAsk, compare};
+use mascate_marketing::{ProducerAsk, compare, template_message};
 
 use crate::affiliate::{affiliate, failure};
 use crate::affiliate_markets::{Market, affiliation_link, market};
 use crate::appearance::look;
 use crate::forms::{Outcome, day_text, input, notice};
 use crate::kit;
+use crate::listing_copy::{anthropic_state, listing_copy, writing_off};
 use crate::ordered_saves::OrderedSaves;
-use crate::promoter_profile::{PromoterProfileSection, coverage_view};
+use crate::promoter_profile::{PromoterProfileSection, coverage_view, today};
+use crate::request_writing::{
+    ask_of, brief_of, kind_of, plan_warnings, product_of, reading_failure, reading_text,
+    request_writing, writing_failure, written_text,
+};
 use crate::sales::table_row;
 
 /// How long the owner stops typing before the texts are saved.
@@ -99,24 +108,68 @@ pub fn standing_text(affiliation: &ProgramAffiliation) -> String {
     }
 }
 
-/// A Requirement in the Marketing's words, which compares it.
-fn ask_of(kind: RequirementKind) -> ProfileAsk {
-    match kind {
-        RequirementKind::Channel => ProfileAsk::Channel,
-        RequirementKind::Experience => ProfileAsk::Experience,
-        RequirementKind::Results => ProfileAsk::Results,
-        RequirementKind::PromotionPlan => ProfileAsk::PromotionPlan,
-        RequirementKind::ContentSample => ProfileAsk::ContentSample,
-        RequirementKind::Contact => ProfileAsk::Contact,
-        RequirementKind::Other => ProfileAsk::Other,
-    }
-}
-
 /// The Program the step is on, as the Affiliate holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Shown {
-    platform: AffiliatePlatform,
+    program: Program,
     affiliation: ProgramAffiliation,
+}
+
+/// The texts of a request the owner writes, each in its field.
+struct TextFields {
+    producer_text: Entity<TextareaState>,
+    message: Entity<TextareaState>,
+    plan: Entity<TextareaState>,
+    sample_posts: Entity<TextareaState>,
+}
+
+impl TextFields {
+    fn all(&self) -> [&Entity<TextareaState>; 4] {
+        [
+            &self.producer_text,
+            &self.message,
+            &self.plan,
+            &self.sample_posts,
+        ]
+    }
+
+    fn typed(&self, cx: &App) -> RequestTexts {
+        let typed = |field: &Entity<TextareaState>| field.read(cx).value().to_string();
+        RequestTexts {
+            producer_text: typed(&self.producer_text),
+            message: typed(&self.message),
+            plan: typed(&self.plan),
+            sample_posts: typed(&self.sample_posts),
+        }
+    }
+
+    fn fill(&self, texts: &RequestTexts, window: &mut Window, cx: &mut App) {
+        for (field, text) in self.all().into_iter().zip([
+            &texts.producer_text,
+            &texts.message,
+            &texts.plan,
+            &texts.sample_posts,
+        ]) {
+            if field.read(cx).value().as_ref() != text.as_str() {
+                field.update(cx, |field, cx| field.set_value(text.clone(), window, cx));
+            }
+        }
+    }
+}
+
+/// Something the AI read in the producer's text, until the owner adds it.
+struct Proposal {
+    kind: RequirementKind,
+    text: Entity<InputState>,
+    excerpt: String,
+    kept: bool,
+}
+
+/// What the AI is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Writing {
+    Reading,
+    Texts,
 }
 
 pub struct AffiliationSection {
@@ -124,13 +177,12 @@ pub struct AffiliationSection {
     /// What the owner answered when nothing says how the producer takes
     /// affiliates.
     answered: Option<Affiliation>,
-    producer_text: Entity<TextareaState>,
-    message: Entity<TextareaState>,
+    texts: TextFields,
     requirement: Entity<InputState>,
     kind: RequirementKind,
     profile: Entity<PromoterProfileSection>,
     /// The texts as last read or sent to the disk.
-    saved: (String, String),
+    saved: RequestTexts,
     /// The texts have what the disk does not yet.
     unsaved: bool,
     /// Numbers each edit, so only the last one of a burst is saved.
@@ -140,6 +192,17 @@ pub struct AffiliationSection {
     saves: OrderedSaves,
     busy: bool,
     outcome: Option<Outcome>,
+    proposals: Vec<Proposal>,
+    /// The proposal whose kind the owner is changing.
+    choosing_kind: Option<usize>,
+    /// The AI is at work; the owner keeps using the step meanwhile.
+    writing: Option<Writing>,
+    /// How the last reading went, under its button.
+    reading_outcome: Option<Outcome>,
+    /// How the last writing went, under its button.
+    writing_outcome: Option<Outcome>,
+    /// The texts a writing replaced, for the owner to take back.
+    replaced: Option<RequestTexts>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -164,8 +227,25 @@ impl AffiliationSection {
             window,
             cx,
         );
+        let plan = text(
+            "Em que canais, com que conteúdo e em que ordem você vai divulgar",
+            window,
+            cx,
+        );
+        let sample_posts = text(
+            "Um ou dois posts que mostrem ao produtor como você divulgaria",
+            window,
+            cx,
+        );
+        let texts = TextFields {
+            producer_text,
+            message,
+            plan,
+            sample_posts,
+        };
         let profile = cx.new(|cx| PromoterProfileSection::new(window, cx));
-        let mut subscriptions: Vec<Subscription> = [&producer_text, &message]
+        let mut subscriptions: Vec<Subscription> = texts
+            .all()
             .map(|field| {
                 cx.subscribe_in(field, window, |this, _, event: &InputEvent, _, cx| {
                     if matches!(event, InputEvent::Change) {
@@ -178,8 +258,7 @@ impl AffiliationSection {
         Self {
             shown: None,
             answered: None,
-            producer_text,
-            message,
+            texts,
             requirement: input("Ex.: perfil ativo no Instagram", window, cx),
             kind: RequirementKind::Channel,
             profile,
@@ -189,6 +268,12 @@ impl AffiliationSection {
             saves: OrderedSaves::default(),
             busy: false,
             outcome: None,
+            proposals: Vec::new(),
+            choosing_kind: None,
+            writing: None,
+            reading_outcome: None,
+            writing_outcome: None,
+            replaced: None,
             _subscriptions: subscriptions,
         }
     }
@@ -202,7 +287,7 @@ impl AffiliationSection {
         cx: &mut Context<Self>,
     ) {
         let shown = program.map(|(program, affiliation)| Shown {
-            platform: program.platform,
+            program: program.clone(),
             affiliation: affiliation.clone(),
         });
         let program_of = |shown: &Option<Shown>| shown.as_ref().map(|s| s.affiliation.program);
@@ -222,18 +307,19 @@ impl AffiliationSection {
         }
         self.shown = shown;
         if other_request {
-            let (producer_text, message) = self.request().map_or_else(Default::default, |kept| {
-                (kept.producer_text.clone(), kept.message.clone())
-            });
-            self.saved = (producer_text.clone(), message.clone());
-            for (field, text) in [
-                (&self.producer_text, producer_text),
-                (&self.message, message),
-            ] {
-                field.update(cx, |field, cx| field.set_value(text, window, cx));
-            }
+            self.saved = self
+                .request()
+                .map(|kept| kept.texts.clone())
+                .unwrap_or_default();
+            self.texts.fill(&self.saved, window, cx);
             self.unsaved = false;
+            self.proposals.clear();
+            self.choosing_kind = None;
+            self.reading_outcome = None;
+            self.writing_outcome = None;
+            self.replaced = None;
         }
+        self.drop_added_proposals(cx);
         self.profile
             .update(cx, |profile, cx| profile.refresh(window, cx));
         // Typed while a change was running.
@@ -260,22 +346,18 @@ impl AffiliationSection {
     }
 
     /// The request whose texts the owner still writes, with them.
-    fn written(&self, cx: &Context<Self>) -> Option<(RecordId, String, String)> {
+    fn written(&self, cx: &App) -> Option<(RecordId, RequestTexts)> {
         let request = self
             .request()
             .filter(|request| request.status == RequestStatus::Preparing)?;
-        Some((
-            request.id,
-            self.producer_text.read(cx).value().to_string(),
-            self.message.read(cx).value().to_string(),
-        ))
+        Some((request.id, self.texts.typed(cx)))
     }
 
     /// Saves the texts once the owner stops typing.
     fn edited(&mut self, cx: &mut Context<Self>) {
         let same = self
             .written(cx)
-            .is_none_or(|(_, producer_text, message)| (producer_text, message) == self.saved);
+            .is_none_or(|(_, texts)| texts == self.saved);
         // Filling the fields with what was read is not an edit.
         if same && !self.unsaved {
             return;
@@ -301,17 +383,15 @@ impl AffiliationSection {
         if !self.unsaved || self.busy {
             return;
         }
-        let (Some(affiliate), Some((request, producer_text, message))) =
-            (affiliate(cx), self.written(cx))
-        else {
+        let (Some(affiliate), Some((request, texts))) = (affiliate(cx), self.written(cx)) else {
             return;
         };
         self.unsaved = false;
-        self.saved = (producer_text.clone(), message.clone());
+        self.saved = texts.clone();
         let saving = self.saves.save(
             async move {
                 affiliate
-                    .write_affiliation_request(request, &producer_text, &message)
+                    .write_affiliation_request(request, &texts)
                     .await
                     .map_err(|error| failure(&error))
             },
@@ -350,14 +430,14 @@ impl AffiliationSection {
         self.busy = true;
         self.outcome = None;
         let had_texts = texts.is_some();
-        if let Some((_, producer_text, message)) = &texts {
-            self.saved = (producer_text.clone(), message.clone());
+        if let Some((_, texts)) = &texts {
+            self.saved = texts.clone();
         }
         let working = self.saves.save(
             async move {
-                if let Some((request, producer_text, message)) = texts {
+                if let Some((request, texts)) = texts {
                     affiliate
-                        .write_affiliation_request(request, &producer_text, &message)
+                        .write_affiliation_request(request, &texts)
                         .await
                         .map_err(|error| failure(&error))?;
                 }
@@ -435,8 +515,212 @@ impl AffiliationSection {
         self.requirement
             .update(cx, |field, cx| field.set_value("", window, cx));
         self.run(false, window, cx, move |affiliate| async move {
-            affiliate.add_requirement(request, kind, &text).await
+            affiliate
+                .add_requirements(request, &[NewRequirement::typed(kind, text)])
+                .await
         });
+    }
+
+    /// Reads the producer's text with the AI and proposes what it found.
+    fn read_producer_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(writing), Some((_, writer)), Some((request, texts))) =
+            (request_writing(cx), listing_copy(cx), self.written(cx))
+        else {
+            return;
+        };
+        self.writing = Some(Writing::Reading);
+        self.reading_outcome = None;
+        let working = cx.background_executor().spawn(async move {
+            writing
+                .read_asks(writer.as_ref(), &texts.producer_text)
+                .await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let read = working.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.writing = None;
+                if this.is_preparing(request) {
+                    this.reading_outcome = Some(match read {
+                        Ok(read) => {
+                            this.propose(&read.asks, window, cx);
+                            Outcome::Done(reading_text(&read, this.proposals.len()).into())
+                        }
+                        Err(error) => Outcome::Failed(reading_failure(&error).into()),
+                    });
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The request is still the one shown, with its texts open.
+    fn is_preparing(&self, request: RecordId) -> bool {
+        self.request()
+            .is_some_and(|kept| kept.id == request && kept.status == RequestStatus::Preparing)
+    }
+
+    fn propose(&mut self, asks: &[ProducerAsk], window: &mut Window, cx: &mut Context<Self>) {
+        self.choosing_kind = None;
+        self.proposals = asks
+            .iter()
+            .map(|ask| Proposal {
+                kind: kind_of(ask.kind),
+                text: cx.new(|cx| InputState::new(window, cx).default_value(ask.text.clone())),
+                excerpt: ask.excerpt.clone(),
+                kept: true,
+            })
+            .collect();
+        self.drop_added_proposals(cx);
+    }
+
+    /// Takes out the proposals the request already has.
+    fn drop_added_proposals(&mut self, cx: &App) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let added = shown
+            .affiliation
+            .request
+            .as_ref()
+            .map_or(&[][..], |request| &request.requirements);
+        let before = self.proposals.len();
+        self.proposals.retain(|proposal| {
+            let text = proposal.text.read(cx).value();
+            !added
+                .iter()
+                .any(|requirement| requirement.text == text.trim())
+        });
+        if self.proposals.len() != before {
+            self.choosing_kind = None;
+        }
+    }
+
+    /// Adds the proposals the owner kept, as they left them; the others go.
+    fn confirm_proposals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(request) = self.request().map(|request| request.id) else {
+            return;
+        };
+        self.proposals.retain(|proposal| proposal.kept);
+        self.choosing_kind = None;
+        self.reading_outcome = None;
+        let added: Vec<NewRequirement> = self
+            .proposals
+            .iter()
+            .map(|proposal| NewRequirement {
+                kind: proposal.kind,
+                text: proposal.text.read(cx).value().to_string(),
+                excerpt: proposal.excerpt.clone(),
+            })
+            .collect();
+        self.run(false, window, cx, move |affiliate| async move {
+            affiliate.add_requirements(request, &added).await
+        });
+    }
+
+    fn discard_proposals(&mut self, cx: &mut Context<Self>) {
+        self.proposals.clear();
+        self.choosing_kind = None;
+        self.reading_outcome = None;
+        cx.notify();
+    }
+
+    /// Writes the message, the plan and the sample posts with the AI.
+    fn write_texts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(writing), Some((_, writer)), Some(shown), Some(profile)) = (
+            request_writing(cx),
+            listing_copy(cx),
+            &self.shown,
+            self.profile.read(cx).profile(),
+        ) else {
+            return;
+        };
+        let Some(request) = &shown.affiliation.request else {
+            return;
+        };
+        let brief = brief_of(&shown.program, request, profile);
+        let request = request.id;
+        self.writing = Some(Writing::Texts);
+        self.writing_outcome = None;
+        let working = cx
+            .background_executor()
+            .spawn(async move { writing.write_texts(writer.as_ref(), &brief).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let written = working.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.writing = None;
+                if this.is_preparing(request) {
+                    this.writing_outcome = Some(match written {
+                        Ok(written) => {
+                            let said = written_text(&written);
+                            this.replace_texts(
+                                RequestTexts {
+                                    message: written.message,
+                                    plan: written.plan,
+                                    sample_posts: written.sample_posts,
+                                    ..this.texts.typed(cx)
+                                },
+                                window,
+                                cx,
+                            );
+                            Outcome::Done(said.into())
+                        }
+                        Err(error) => Outcome::Failed(writing_failure(&error).into()),
+                    });
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Puts the fixed message in place, filled with the profile.
+    fn use_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(shown), Some(profile)) = (&self.shown, self.profile.read(cx).profile()) else {
+            return;
+        };
+        let message = template_message(product_of(&shown.program), profile, today());
+        self.replace_texts(
+            RequestTexts {
+                message,
+                ..self.texts.typed(cx)
+            },
+            window,
+            cx,
+        );
+        self.writing_outcome = Some(Outcome::Done(
+            "Mensagem pronta com o que está no seu perfil. Complete com o que ele pede.".into(),
+        ));
+        cx.notify();
+    }
+
+    /// Puts `texts` in the fields, keeping what they replace.
+    fn replace_texts(&mut self, texts: RequestTexts, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.texts.typed(cx);
+        let had_texts = [&before.message, &before.plan, &before.sample_posts]
+            .iter()
+            .any(|text| !text.trim().is_empty());
+        self.replaced = (had_texts && before != texts).then_some(before);
+        self.texts.fill(&texts, window, cx);
+        self.edited(cx);
+    }
+
+    /// Takes back the texts the last writing replaced; what the producer
+    /// wrote stays as it is now.
+    fn restore_texts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(before) = self.replaced.take() else {
+            return;
+        };
+        let texts = RequestTexts {
+            producer_text: self.texts.typed(cx).producer_text,
+            ..before
+        };
+        self.texts.fill(&texts, window, cx);
+        self.edited(cx);
+        self.writing_outcome = Some(Outcome::Done("Seus textos de antes voltaram.".into()));
+        cx.notify();
     }
 }
 
@@ -447,7 +731,7 @@ impl AffiliationSection {
         let affiliation = &shown.affiliation;
         let (label, url) = match (&affiliation.affiliation_page, &affiliation.product_page) {
             (None, Some(page)) => ("Abrir página do produto".into(), page.clone()),
-            (page, _) => affiliation_link(shown.platform, page.as_deref())?,
+            (page, _) => affiliation_link(shown.program.platform, page.as_deref())?,
         };
         Some(
             Button::new("affiliation-open-page")
@@ -557,7 +841,6 @@ impl AffiliationSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = look(cx).tokens;
-        let message = self.message.read(cx).value().trim().to_owned();
         let note = |text: &'static str| div().text_sm().text_color(t.text2).child(text);
         v_flex()
             .gap_4()
@@ -570,7 +853,7 @@ impl AffiliationSection {
                             .child("Este produtor precisa aprovar você"),
                     )
                     .child(note(
-                        "Junte aqui o que ele pede e escreva a mensagem. Tudo fica guardado \
+                        "Junte aqui o que ele pede e prepare os textos. Tudo fica guardado \
                          enquanto você digita; quem envia o pedido é você, na plataforma.",
                     )),
             )
@@ -579,31 +862,12 @@ impl AffiliationSection {
                     .gap_2()
                     .child(div().font_medium().child("1. O que o produtor escreveu"))
                     .children(page_row(self.page_button(shown).map(Button::outline)))
-                    .child(Textarea::new(&self.producer_text).small()),
+                    .child(Textarea::new(&self.texts.producer_text).small())
+                    .child(self.render_reading(cx)),
             )
+            .children(self.render_proposals(cx))
             .child(self.render_requirements("2. O que ele pede", request, true, cx))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(div().font_medium().child("3. Mensagem ao produtor"))
-                    .child(Textarea::new(&self.message).small())
-                    .child(note(
-                        "Se a página não tiver campo de mensagem, use o texto num contato direto \
-                         com o produtor.",
-                    ))
-                    .child(
-                        h_flex().child(
-                            Button::new("affiliation-copy-message")
-                                .label("Copiar mensagem")
-                                .outline()
-                                .small()
-                                .disabled(message.is_empty())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.copy_message(message.clone(), cx)
-                                })),
-                        ),
-                    ),
-            )
+            .child(self.render_texts(&shown.program, cx))
             .child(
                 v_flex()
                     .gap_2()
@@ -630,10 +894,282 @@ impl AffiliationSection {
             .into_any_element()
     }
 
-    fn copy_message(&mut self, message: String, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(message));
-        self.outcome = Some(Outcome::Done("Mensagem copiada.".into()));
-        cx.notify();
+    /// The button that reads the producer's text, and how it went.
+    fn render_reading(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = look(cx).tokens;
+        let off = writing_off(&anthropic_state(cx), "ler o que ele pede");
+        let empty = self.texts.producer_text.read(cx).value().trim().is_empty();
+        let hint = off.clone().unwrap_or_else(|| {
+            "O texto acima vai para a API da Claude, que lista o que ele pede para você conferir."
+                .into()
+        });
+        v_flex()
+            .gap_1()
+            .child(
+                h_flex().child(
+                    Button::new("affiliation-read")
+                        .label("Ler com IA o que ele pede")
+                        .outline()
+                        .small()
+                        .loading(self.writing == Some(Writing::Reading))
+                        .disabled(self.writing.is_some() || off.is_some() || empty)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.read_producer_text(window, cx)),
+                        ),
+                ),
+            )
+            .child(div().text_xs().text_color(t.text2).child(hint))
+            .children(
+                self.reading_outcome
+                    .as_ref()
+                    .map(|outcome| notice(outcome, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// What the AI read, for the owner to correct and add.
+    fn render_proposals(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.proposals.is_empty() {
+            return None;
+        }
+        let t = look(cx).tokens;
+        let rows: Vec<AnyElement> = self
+            .proposals
+            .iter()
+            .enumerate()
+            .map(|(index, proposal)| self.render_proposal(index, proposal, cx))
+            .collect();
+        let kept = self
+            .proposals
+            .iter()
+            .filter(|proposal| proposal.kept)
+            .count();
+        Some(
+            v_flex()
+                .gap_2()
+                .p_3()
+                .rounded(t.radius_lg)
+                .border(t.border_width)
+                .border_color(t.border)
+                .child(div().font_medium().child("A IA leu estes pedidos"))
+                .children(rows)
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            Button::new("proposals-add")
+                                .label("Adicionar os marcados")
+                                .primary()
+                                .small()
+                                .disabled(self.busy || kept == 0)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_proposals(window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("proposals-discard")
+                                .label("Descartar todos")
+                                .ghost()
+                                .small()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|this, _, _, cx| this.discard_proposals(cx))),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_proposal(
+        &self,
+        index: usize,
+        proposal: &Proposal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = look(cx).tokens;
+        let choosing = self.choosing_kind == Some(index);
+        let kinds = choosing.then(|| {
+            let chips = RequirementKind::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(at, kind)| {
+                    let chip = Button::new(("proposal-kind", index * 100 + at))
+                        .label(kind.name())
+                        .small();
+                    if kind == proposal.kind {
+                        chip.primary()
+                    } else {
+                        chip.ghost()
+                    }
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(proposal) = this.proposals.get_mut(index) {
+                            proposal.kind = kind;
+                        }
+                        this.choosing_kind = None;
+                        cx.notify();
+                    }))
+                });
+            h_flex().pl_6().flex_wrap().gap_1().children(chips)
+        });
+        v_flex()
+            .gap_1()
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        Checkbox::new(("proposal-keep", index))
+                            .checked(proposal.kept)
+                            .on_click(cx.listener(move |this, kept: &bool, _, cx| {
+                                if let Some(proposal) = this.proposals.get_mut(index) {
+                                    proposal.kept = *kept;
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(220.))
+                            .child(Input::new(&proposal.text).small()),
+                    )
+                    .child(
+                        Button::new(("proposal-choose-kind", index))
+                            .label(format!("Tipo: {}", proposal.kind.name()))
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.choosing_kind =
+                                    (this.choosing_kind != Some(index)).then_some(index);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .children(kinds)
+            .child(excerpt_line(&proposal.excerpt, t.text2))
+            .into_any_element()
+    }
+
+    /// The texts of the request, with the buttons that write them.
+    fn render_texts(&self, program: &Program, cx: &mut Context<Self>) -> AnyElement {
+        let t = look(cx).tokens;
+        let note = |text: String| div().text_sm().text_color(t.text2).child(text);
+        let texts = self.texts.typed(cx);
+        let off = writing_off(&anthropic_state(cx), "escrever os textos");
+        let has_key = off.is_none();
+        let no_profile = self.profile.read(cx).profile().is_none();
+        let hint = off.unwrap_or_else(|| {
+            "O que está no seu perfil de divulgador e o que ele pede vão para a API da Claude, \
+             menos os endereços dos canais: esses o app põe na mensagem. O que falta no perfil \
+             não é inventado."
+                .into()
+        });
+        let template = Button::new("affiliation-template")
+            .label("Usar mensagem pronta")
+            .small()
+            .disabled(self.writing.is_some() || no_profile)
+            .on_click(cx.listener(|this, _, window, cx| this.use_template(window, cx)));
+        let part = |id: &'static str,
+                    title: &'static str,
+                    field: &Entity<TextareaState>,
+                    text: String,
+                    copied: &'static str,
+                    cx: &mut Context<Self>| {
+            v_flex()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .justify_between()
+                        .child(div().text_sm().font_medium().child(title))
+                        .child(copy_button(id, text, copied, cx)),
+                )
+                .child(Textarea::new(field).small())
+        };
+        v_flex()
+            .gap_3()
+            .child(div().font_medium().child("3. Textos do pedido"))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Button::new("affiliation-write")
+                                    .label("Escrever com IA")
+                                    .outline()
+                                    .small()
+                                    .loading(self.writing == Some(Writing::Texts))
+                                    .disabled(self.writing.is_some() || !has_key || no_profile)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.write_texts(window, cx)
+                                    })),
+                            )
+                            .child(if has_key {
+                                template.ghost()
+                            } else {
+                                template.outline()
+                            })
+                            .children(self.replaced.is_some().then(|| {
+                                Button::new("affiliation-restore")
+                                    .label("Voltar aos textos de antes")
+                                    .ghost()
+                                    .small()
+                                    .disabled(self.writing.is_some())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.restore_texts(window, cx)
+                                    }))
+                            })),
+                    )
+                    .child(div().text_xs().text_color(t.text2).child(hint))
+                    .children(
+                        self.writing_outcome
+                            .as_ref()
+                            .map(|outcome| notice(outcome, cx)),
+                    ),
+            )
+            .child(
+                part(
+                    "affiliation-copy-message",
+                    "Mensagem ao produtor",
+                    &self.texts.message,
+                    texts.message,
+                    "Mensagem copiada.",
+                    cx,
+                )
+                .child(note(
+                    "Se a página não tiver campo de mensagem, use o texto num contato direto com \
+                     o produtor."
+                        .into(),
+                )),
+            )
+            .child({
+                let warnings = plan_warnings(&texts.plan, &program.rules);
+                part(
+                    "affiliation-copy-plan",
+                    "Plano de divulgação",
+                    &self.texts.plan,
+                    texts.plan,
+                    "Plano copiado.",
+                    cx,
+                )
+                .children(
+                    warnings
+                        .into_iter()
+                        .map(|text| div().text_sm().text_color(t.accent_text).child(text)),
+                )
+            })
+            .child(part(
+                "affiliation-copy-posts",
+                "Posts de exemplo",
+                &self.texts.sample_posts,
+                texts.sample_posts,
+                "Posts copiados.",
+                cx,
+            ))
+            .into_any_element()
     }
 
     fn render_asked(
@@ -735,13 +1271,20 @@ impl AffiliationSection {
             .into_any_element()
     }
 
-    /// The message as it was sent.
-    fn render_sent(&self, request: &AffiliationRequest, cx: &Context<Self>) -> Option<AnyElement> {
+    /// The texts as they were sent.
+    fn render_sent(&self, request: &AffiliationRequest, cx: &Context<Self>) -> Vec<AnyElement> {
         let t = look(cx).tokens;
-        (!request.message.is_empty()).then(|| {
+        [
+            ("Mensagem enviada", &request.texts.message),
+            ("Plano de divulgação", &request.texts.plan),
+            ("Posts de exemplo", &request.texts.sample_posts),
+        ]
+        .into_iter()
+        .filter(|(_, text)| !text.is_empty())
+        .map(|(title, text)| {
             v_flex()
                 .gap_2()
-                .child(div().font_medium().child("Mensagem enviada"))
+                .child(div().font_medium().child(title))
                 .child(
                     div()
                         .p_3()
@@ -749,10 +1292,11 @@ impl AffiliationSection {
                         .border(t.border_width)
                         .border_color(t.border)
                         .text_sm()
-                        .child(request.message.clone()),
+                        .child(text.clone()),
                 )
                 .into_any_element()
         })
+        .collect()
     }
 
     /// The Requirements, and the field that adds one while the request is
@@ -876,6 +1420,15 @@ impl AffiliationSection {
                         })),
                 )
             })
+            .children(
+                (!requirement.excerpt.is_empty() && requirement.excerpt != requirement.text).then(
+                    || {
+                        div()
+                            .w_full()
+                            .child(excerpt_line(&requirement.excerpt, t.text2))
+                    },
+                ),
+            )
             .children(coverage)
             .into_any_element()
     }
@@ -903,6 +1456,35 @@ impl AffiliationSection {
     }
 }
 
+/// The producer's words something was read from.
+fn excerpt_line(excerpt: &str, ink: Hsla) -> AnyElement {
+    div()
+        .pl_6()
+        .text_xs()
+        .text_color(ink)
+        .child(format!("Ele escreveu: “{excerpt}”"))
+        .into_any_element()
+}
+
+/// Copies `text`, then says `copied`.
+fn copy_button(
+    id: &'static str,
+    text: String,
+    copied: &'static str,
+    cx: &mut Context<AffiliationSection>,
+) -> Button {
+    Button::new(id)
+        .label("Copiar")
+        .outline()
+        .small()
+        .disabled(text.trim().is_empty())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.trim().to_owned()));
+            this.writing_outcome = Some(Outcome::Done(copied.into()));
+            cx.notify();
+        }))
+}
+
 /// The page button in a row of its own, so it does not stretch.
 fn page_row(button: Option<Button>) -> Option<AnyElement> {
     button.map(|button| h_flex().child(button).into_any_element())
@@ -918,7 +1500,7 @@ impl Render for AffiliationSection {
             return section;
         };
         let request = shown.affiliation.request.clone();
-        let body = match (form, market(shown.platform), &request) {
+        let body = match (form, market(shown.program.platform), &request) {
             (Form::Unknown, Some(market), _) => self.render_unknown(&shown, &market, cx),
             (Form::Immediate, Some(market), _) => self.render_immediate(&shown, &market, cx),
             (Form::Preparing, Some(market), Some(request)) => {
@@ -972,9 +1554,8 @@ mod tests {
                 program,
                 attempt: 1,
                 status,
-                producer_text: String::new(),
+                texts: RequestTexts::default(),
                 requirements: Vec::new(),
-                message: String::new(),
                 asked_at: (status != RequestStatus::Preparing)
                     .then(|| Utc.with_ymd_and_hms(2026, 12, 27, 15, 0, 0).unwrap()),
                 answered_at: None,

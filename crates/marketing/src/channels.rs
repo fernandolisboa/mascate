@@ -95,6 +95,16 @@ impl ChannelKind {
         Self::ALL.into_iter().find(|kind| kind.code() == code)
     }
 
+    /// What a channel of this kind calls the people it reaches.
+    pub fn people(self) -> &'static str {
+        match self {
+            ChannelKind::TelegramChannel => "inscritos",
+            ChannelKind::WhatsAppGroup => "membros",
+            ChannelKind::Instagram | ChannelKind::TikTok | ChannelKind::Pinterest => "seguidores",
+            ChannelKind::PaidSearch | ChannelKind::PaidSocial | ChannelKind::Other => "pessoas",
+        }
+    }
+
     /// Whether the app posts to a channel of this kind, now or at its
     /// posting times: a Telegram channel, an Instagram account or a
     /// Pinterest board.

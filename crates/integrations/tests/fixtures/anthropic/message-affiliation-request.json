@@ -1,0 +1,25 @@
+{
+  "id": "msg_01Hv3JcT8mXqKs6PdRnWy5Bz",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-5-6",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "EqQBCkgIARABGAIiQM2c8Ld1pZ"
+    },
+    {
+      "type": "text",
+      "text": "{\"message\": \"Olá! Sou fotógrafo e publico dicas de luz com o celular para 5.200 seguidores no Instagram. Quero divulgar o Curso de Fotografia para esse público, com Reels e stories que mostram na prática o que o curso ensina.\", \"plan\": \"- Reels com dicas de luz, apresentando o curso no fim\\n- Stories toda semana com perguntas de quem está começando\\n- Post fixado no Instagram com a apresentação do curso\", \"posts\": [\"A luz da janela muda a sua foto. Comece por ela e, quando quiser ir além, conheça o Curso de Fotografia.\", \"Seu celular já basta para começar. O Curso de Fotografia mostra o caminho.\"]}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 1180,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 640
+  }
+}

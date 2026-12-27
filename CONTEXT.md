@@ -219,7 +219,7 @@ Frase curta que vende o produto num Offer Post, na variável `{chamada}` do mode
 _Avoid_: copy (sozinho), gancho, slogan
 
 **Result Promise**:
-Trecho de um texto de divulgação que promete resultado: ganho de dinheiro, perda de peso ou cura, resultado garantido, ausência de risco, antes e depois. As Platforms de anúncio reprovam e podem bloquear a conta. O app avisa no Offer Post e em "Conferir texto", nunca bloqueia; só o Pitch da IA é recusado. Cada padrão tem a fonte ao lado (Meta, Google Ads, CONAR).
+Trecho de um texto de divulgação que promete resultado: ganho de dinheiro, perda de peso ou cura, resultado garantido, ausência de risco, antes e depois. As Platforms de anúncio reprovam e podem bloquear a conta. O app avisa no Offer Post e em "Conferir texto", nunca bloqueia; só o Pitch e os textos de um Affiliation Request escritos pela IA são recusados. Cada padrão tem a fonte ao lado (Meta, Google Ads, CONAR).
 _Avoid_: promessa (sozinho), claim, termo proibido
 
 **Promotion Spend**:

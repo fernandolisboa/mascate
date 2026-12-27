@@ -10,8 +10,8 @@ use futures::executor::block_on;
 use mascate_affiliate::{
     Affiliate, AffiliateError, AffiliatePlatform, Affiliation, AffiliationRequest,
     CommissionStatus, FoundProspect, LinkTagger, MIGRATIONS, ManualCommission, NewAffiliateLink,
-    NewProgram, Program, ProgramAffiliation, Promotion, RequestStatus, RequirementKind,
-    SignalOrigin, Signals, TagRefusal,
+    NewProgram, NewRequirement, Program, ProgramAffiliation, Promotion, RequestStatus,
+    RequestTexts, RequirementKind, SignalOrigin, Signals, TagRefusal,
 };
 use mascate_kernel::testing::{ManualClock, SequentialIds};
 use mascate_kernel::{Currency, Money, RecordId, Timestamp};
@@ -97,6 +97,14 @@ impl Fixture {
     }
 }
 
+fn texts(producer_text: &str, message: &str) -> RequestTexts {
+    RequestTexts {
+        producer_text: producer_text.into(),
+        message: message.into(),
+        ..RequestTexts::default()
+    }
+}
+
 struct Src;
 
 impl LinkTagger for Src {
@@ -125,7 +133,14 @@ fn a_request_goes_from_preparing_to_asked_to_approved_with_its_dates() {
         assert_eq!((request.attempt, request.asked_at), (1, None));
         fixture
             .affiliate
-            .write_affiliation_request(request.id, " Só aceito perfil ativo. ", " Olá! \n")
+            .write_affiliation_request(
+                request.id,
+                &RequestTexts {
+                    plan: "- Posts no canal\n".into(),
+                    sample_posts: "Post 1".into(),
+                    ..texts(" Só aceito perfil ativo. ", " Olá! \n")
+                },
+            )
             .await
             .unwrap();
         fixture.clock.advance(TimeDelta::hours(1));
@@ -133,8 +148,14 @@ fn a_request_goes_from_preparing_to_asked_to_approved_with_its_dates() {
 
         let asked = fixture.latest(program).await;
         assert_eq!(asked.status, RequestStatus::Asked);
-        assert_eq!(asked.producer_text, "Só aceito perfil ativo.");
-        assert_eq!(asked.message, "Olá!");
+        assert_eq!(
+            asked.texts,
+            RequestTexts {
+                plan: "- Posts no canal".into(),
+                sample_posts: "Post 1".into(),
+                ..texts("Só aceito perfil ativo.", "Olá!")
+            }
+        );
         assert_eq!(asked.asked_at, Some(noon() + TimeDelta::hours(1)));
         assert_eq!(asked.answered_at, None);
         assert!(fixture.affiliation(program).await.awaited);
@@ -337,7 +358,7 @@ fn what_was_sent_stays_as_it_was_sent() {
 
         let late = fixture
             .affiliate
-            .write_affiliation_request(asked.id, "outro texto", "outra mensagem")
+            .write_affiliation_request(asked.id, &texts("outro texto", "outra mensagem"))
             .await;
 
         assert!(matches!(late, Err(AffiliateError::RequestSent)), "{late:?}");
@@ -352,7 +373,10 @@ fn requirements_are_added_once_marked_and_removed_while_the_request_is_open() {
         let program = fixture.hotmart().await;
         let affiliate = &fixture.affiliate;
         let request = affiliate.start_affiliation_request(program).await.unwrap();
-        let add = |kind, text| affiliate.add_requirement(request.id, kind, text);
+        let add = |kind, text: &str| {
+            let typed = [NewRequirement::typed(kind, text)];
+            async move { affiliate.add_requirements(request.id, &typed).await }
+        };
 
         add(RequirementKind::Other, " Instagram ativo ")
             .await
@@ -578,9 +602,66 @@ fn a_request_or_a_requirement_nobody_made_is_refused() {
         assert!(matches!(started, Err(AffiliateError::NoSuchProgram)));
         let asked = affiliate.mark_asked(nobody).await;
         assert!(matches!(asked, Err(AffiliateError::NoSuchRequest)));
-        let written = affiliate.write_affiliation_request(nobody, "", "").await;
+        let written = affiliate
+            .write_affiliation_request(nobody, &RequestTexts::default())
+            .await;
         assert!(matches!(written, Err(AffiliateError::NoSuchRequest)));
         let marked = affiliate.mark_requirement(nobody, true).await;
         assert!(matches!(marked, Err(AffiliateError::NoSuchRequirement)));
+    });
+}
+
+#[test]
+fn requirements_read_from_the_producer_keep_the_excerpt_all_or_none_of_them() {
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let program = fixture.hotmart().await;
+        let affiliate = &fixture.affiliate;
+        let request = affiliate.start_affiliation_request(program).await.unwrap();
+        let read = |text: &str, excerpt: &str| NewRequirement {
+            excerpt: excerpt.into(),
+            ..NewRequirement::typed(RequirementKind::Channel, text)
+        };
+
+        let half = affiliate
+            .add_requirements(request.id, &[read("Instagram ativo", "x"), read(" ", "y")])
+            .await;
+        assert!(
+            matches!(half, Err(AffiliateError::NoRequirement)),
+            "{half:?}"
+        );
+        assert!(fixture.latest(program).await.requirements.is_empty());
+
+        // Typed first, then read, then typed again: the excerpt stays.
+        for again in [
+            NewRequirement::typed(RequirementKind::Channel, "Instagram ativo"),
+            read("Instagram ativo", " só com Instagram ativo "),
+            NewRequirement::typed(RequirementKind::Channel, "Instagram ativo"),
+        ] {
+            affiliate
+                .add_requirements(
+                    request.id,
+                    &[again, read("Público de fotografia", "público")],
+                )
+                .await
+                .unwrap();
+        }
+        let kept: Vec<_> = fixture
+            .latest(program)
+            .await
+            .requirements
+            .into_iter()
+            .map(|kept| (kept.text, kept.excerpt))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (
+                    "Instagram ativo".to_owned(),
+                    "só com Instagram ativo".to_owned()
+                ),
+                ("Público de fotografia".to_owned(), "público".to_owned()),
+            ]
+        );
     });
 }
