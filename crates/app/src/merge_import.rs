@@ -350,7 +350,7 @@ mod tests {
     use chrono::{TimeDelta, TimeZone, Utc};
     use futures::executor::block_on;
     use mascate_affiliate::{
-        Affiliate, AffiliatePlatform, NewProgram, RequestStatus, RequirementKind,
+        Affiliate, AffiliatePlatform, NewProgram, NewRequirement, RequestStatus, RequirementKind,
     };
     use mascate_catalog::Catalog;
     use mascate_commerce::{
@@ -996,14 +996,23 @@ mod tests {
 
             // Each machine starts the Program's first attempt on its own.
             let request = here.start_affiliation_request(program).await.unwrap();
-            here.add_requirement(request.id, RequirementKind::Channel, "Instagram ativo")
-                .await
-                .unwrap();
+            here.add_requirements(
+                request.id,
+                &[NewRequirement::typed(
+                    RequirementKind::Channel,
+                    "Instagram ativo",
+                )],
+            )
+            .await
+            .unwrap();
             clock.advance(TimeDelta::minutes(5));
             let request = there.start_affiliation_request(program).await.unwrap();
             for text in ["Instagram ativo", "Plano de divulgação"] {
                 there
-                    .add_requirement(request.id, RequirementKind::Other, text)
+                    .add_requirements(
+                        request.id,
+                        &[NewRequirement::typed(RequirementKind::Other, text)],
+                    )
                     .await
                     .unwrap();
             }

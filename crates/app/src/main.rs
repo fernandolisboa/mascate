@@ -74,6 +74,7 @@ mod reminders;
 mod repricing;
 mod reputation;
 mod reputation_alerts;
+mod request_writing;
 mod resell_or_promote;
 mod restricted;
 mod result_promises;
@@ -144,6 +145,7 @@ use crate::questions::AppQuestions;
 use crate::reminders::AppReminders;
 use crate::repricing::AppRepricing;
 use crate::reputation::AppReputation;
+use crate::request_writing::AppRequestWriting;
 use crate::restricted::AppFlags;
 use crate::sales_channels::{AppChannelRanking, ChannelPorts, ChannelRepricing, SalesChannels};
 use crate::sales_events::AppSalesEvents;
@@ -492,6 +494,7 @@ fn main() {
                     copy: started.listing_copy.clone(),
                     writer: anthropic.clone(),
                 });
+                cx.set_global(AppRequestWriting(started.request_writing.clone()));
                 cx.set_global(AppQuestions {
                     questions: started.questions.clone(),
                     templates: started.reply_templates.clone(),

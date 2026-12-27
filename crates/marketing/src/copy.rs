@@ -11,7 +11,9 @@ use libsql::Value;
 use mascate_kernel::{Clock, IdGenerator, PlatformError, folded_words};
 use mascate_platform::{Database, Migration, load_single_row, save_single_row};
 
+use crate::producer_asks::ProducerAsk;
 use crate::replies::{Contact, contact_in};
+use crate::request_texts::WrittenRequest;
 
 pub(crate) const CREATE_COPY_SETTINGS: Migration = Migration {
     version: 5,
@@ -86,6 +88,10 @@ pub enum CopyShape {
     Listing,
     /// An Offer Post's Pitch: one text.
     Pitch,
+    /// What a producer asks of affiliates, read from their own text.
+    ProducerAsks,
+    /// The texts of a request to a producer.
+    AffiliationRequest,
 }
 
 /// One request to the writer.
@@ -93,7 +99,7 @@ pub enum CopyShape {
 pub struct CopyRequest {
     /// The model that writes, as the owner set it.
     pub model: String,
-    /// [`COPY_INSTRUCTIONS`] or [`crate::PITCH_INSTRUCTIONS`].
+    /// The rules for the shape, the same on every request.
     pub instructions: String,
     /// The data, the limits and, on a second attempt, what was wrong with
     /// the first.
@@ -113,10 +119,12 @@ pub struct WrittenCopy {
 pub enum Written {
     Listing(WrittenCopy),
     Pitch(String),
+    ProducerAsks(Vec<ProducerAsk>),
+    AffiliationRequest(WrittenRequest),
 }
 
-/// A language model that writes Listing Copy and Pitches. Calls block on
-/// the network.
+/// A language model that writes, and reads what a producer asks. Calls
+/// block on the network.
 pub trait CopyWriter: Send + Sync {
     fn write(&self, request: &CopyRequest) -> Result<Written, PlatformError>;
 }
@@ -423,7 +431,7 @@ pub(crate) fn asked_again(prompt: &str, why: &str) -> String {
 fn listing(writer: &dyn CopyWriter, request: &CopyRequest) -> Result<WrittenCopy, CopyError> {
     match writer.write(request) {
         Ok(Written::Listing(copy)) => Ok(copy),
-        Ok(Written::Pitch(_)) => Err(CopyError::Writer(other_shape())),
+        Ok(_) => Err(CopyError::Writer(other_shape())),
         Err(error) => Err(CopyError::Writer(error)),
     }
 }

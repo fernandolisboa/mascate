@@ -1,14 +1,18 @@
-//! The Claude API's adapter (#17): writes Listing Copy and the Pitch of an
-//! Offer Post for marketing (ADR 0028, ADR 0036). Each request is one
-//! `POST /v1/messages` with the owner's API key, asking for a JSON answer in
-//! the request's shape: the title and the description, or the Pitch. The
-//! text only ever becomes a draft the owner edits.
+//! The Claude API's adapter (#17): writes Listing Copy, the Pitch of an
+//! Offer Post and the texts of an Affiliation Request for marketing, and
+//! reads what a producer asks (ADR 0028, ADR 0036, ADR 0041). Each request
+//! is one `POST /v1/messages` with the owner's API key, asking for a JSON
+//! answer in the request's shape. The answer only ever becomes a draft the
+//! owner edits.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use mascate_kernel::PlatformError;
-use mascate_marketing::{CopyRequest, CopyShape, CopyWriter, Written, WrittenCopy};
+use mascate_marketing::{
+    CopyRequest, CopyShape, CopyWriter, ProducerAsk, ProfileAsk, Written, WrittenCopy,
+    WrittenRequest,
+};
 use mascate_platform::{Secret, SecretStore, slow_http_agent};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -155,7 +159,76 @@ fn schema(shape: CopyShape) -> Value {
             "required": ["pitch"],
             "additionalProperties": false
         }),
+        CopyShape::ProducerAsks => json!({
+            "type": "object",
+            "properties": {
+                "asks": {
+                    "type": "array",
+                    "description": "Um item por pedido do produtor; vazia quando ele não pede nada.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {
+                                "type": "string",
+                                "enum": ASK_KINDS.map(|(name, _)| name)
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "O pedido numa frase curta."
+                            },
+                            "excerpt": {
+                                "type": "string",
+                                "description": "O trecho do texto, copiado palavra por palavra."
+                            }
+                        },
+                        "required": ["kind", "text", "excerpt"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["asks"],
+            "additionalProperties": false
+        }),
+        CopyShape::AffiliationRequest => json!({
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "description": "A mensagem ao produtor, em texto simples."
+                },
+                "plan": {
+                    "type": "string",
+                    "description": "O plano de divulgação, um passo por linha."
+                },
+                "posts": {
+                    "type": "array",
+                    "description": "Dois posts de exemplo.",
+                    "items": { "type": "string" }
+                }
+            },
+            "required": ["message", "plan", "posts"],
+            "additionalProperties": false
+        }),
     }
+}
+
+/// How the answer names what a producer's ask is about.
+const ASK_KINDS: [(&str, ProfileAsk); 7] = [
+    ("channel", ProfileAsk::Channel),
+    ("experience", ProfileAsk::Experience),
+    ("results", ProfileAsk::Results),
+    ("promotion_plan", ProfileAsk::PromotionPlan),
+    ("content_sample", ProfileAsk::ContentSample),
+    ("contact", ProfileAsk::Contact),
+    ("other", ProfileAsk::Other),
+];
+
+/// Structured outputs may answer an enum in another case than the schema's.
+fn ask_kind(name: &str) -> ProfileAsk {
+    ASK_KINDS
+        .into_iter()
+        .find(|(kind, _)| kind.eq_ignore_ascii_case(name))
+        .map_or(ProfileAsk::Other, |(_, ask)| ask)
 }
 
 #[derive(Deserialize)]
@@ -185,6 +258,25 @@ struct PitchAnswer {
 }
 
 #[derive(Deserialize)]
+struct AsksAnswer {
+    asks: Vec<AskAnswer>,
+}
+
+#[derive(Deserialize)]
+struct AskAnswer {
+    kind: String,
+    text: String,
+    excerpt: String,
+}
+
+#[derive(Deserialize)]
+struct RequestAnswer {
+    message: String,
+    plan: String,
+    posts: Vec<String>,
+}
+
+#[derive(Deserialize)]
 struct ErrorAnswer {
     error: ErrorDetail,
 }
@@ -203,6 +295,8 @@ fn written_in(answer: MessageAnswer, shape: CopyShape) -> Result<Written, Platfo
                 match shape {
                     CopyShape::Listing => "o modelo se recusou a escrever este anúncio",
                     CopyShape::Pitch => "o modelo se recusou a escrever esta chamada",
+                    CopyShape::ProducerAsks => "o modelo se recusou a ler este texto",
+                    CopyShape::AffiliationRequest => "o modelo se recusou a escrever estes textos",
                 }
                 .into(),
             ));
@@ -241,6 +335,28 @@ fn written_in(answer: MessageAnswer, shape: CopyShape) -> Result<Written, Platfo
         CopyShape::Pitch => {
             let answer: PitchAnswer = serde_json::from_str(text).map_err(unexpected)?;
             Written::Pitch(answer.pitch)
+        }
+        CopyShape::ProducerAsks => {
+            let answer: AsksAnswer = serde_json::from_str(text).map_err(unexpected)?;
+            Written::ProducerAsks(
+                answer
+                    .asks
+                    .into_iter()
+                    .map(|ask| ProducerAsk {
+                        kind: ask_kind(&ask.kind),
+                        text: ask.text,
+                        excerpt: ask.excerpt,
+                    })
+                    .collect(),
+            )
+        }
+        CopyShape::AffiliationRequest => {
+            let answer: RequestAnswer = serde_json::from_str(text).map_err(unexpected)?;
+            Written::AffiliationRequest(WrittenRequest {
+                message: answer.message,
+                plan: answer.plan,
+                posts: answer.posts,
+            })
         }
     })
 }

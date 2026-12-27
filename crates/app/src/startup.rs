@@ -12,7 +12,8 @@ use mascate_inventory::Inventory;
 use mascate_kernel::{SalesChannelKind, SystemClock, UuidV7Generator};
 use mascate_marketing::{
     AdCampaigns, ListingCopy, ListingQuality, OfferPosts, ProductAds, PromoterProfiles,
-    PromotionChannels, PromotionSpends, Questions, ReplyTemplates, Reputation, SalesEvents,
+    PromotionChannels, PromotionSpends, Questions, ReplyTemplates, Reputation, RequestWriting,
+    SalesEvents,
 };
 use mascate_platform::{
     Appearance, AppliedMerge, BackupSettings, Backups, Database, Flag, Flags, Installation,
@@ -97,6 +98,7 @@ pub struct Started {
     pub promotion_channels: Arc<PromotionChannels>,
     pub promotion_spends: Arc<PromotionSpends>,
     pub promoter_profiles: Arc<PromoterProfiles>,
+    pub request_writing: Arc<RequestWriting>,
     pub offer_posts: Arc<OfferPosts>,
     pub sales_events: Arc<SalesEvents>,
     pub taxes: Arc<Taxes>,
@@ -360,6 +362,7 @@ pub fn prepare() -> Outcome {
                 Arc::new(SystemClock),
                 Arc::new(UuidV7Generator),
             );
+            let request_writing = RequestWriting::new(database.clone(), Arc::new(SystemClock));
             let promoter_profiles = PromoterProfiles::new(
                 database.clone(),
                 Arc::new(SystemClock),
@@ -427,6 +430,7 @@ pub fn prepare() -> Outcome {
                 promotion_channels: Arc::new(promotion_channels),
                 promotion_spends: Arc::new(promotion_spends),
                 promoter_profiles: Arc::new(promoter_profiles),
+                request_writing: Arc::new(request_writing),
                 offer_posts: Arc::new(offer_posts),
                 sales_events: Arc::new(sales_events),
                 taxes: Arc::new(taxes),
@@ -502,9 +506,9 @@ mod tests {
     use mascate_affiliate::{
         AffiliatePlatform, Affiliation, CommissionFilter, CommissionStatus, DayClicks,
         FoundProspect, LinkShortener, LinkTagger, MERCADO_LIVRE_SHORT_LINK, ManualCommission,
-        ManualPayout, NewAffiliateLink, NewProgram, Practice, ProductFormat, Promotion,
-        PromotionRules, RequestStatus, RequirementKind, Shortened, SignalKind, SignalOrigin,
-        Signals, Standing, Support, TagRefusal, prospect_key_of,
+        ManualPayout, NewAffiliateLink, NewProgram, NewRequirement, Practice, ProductFormat,
+        Promotion, PromotionRules, RequestStatus, RequestTexts, RequirementKind, Shortened,
+        SignalKind, SignalOrigin, Signals, Standing, Support, TagRefusal, prospect_key_of,
     };
     use mascate_catalog::{
         DemandCategory, DiscoverySettings, FoundOffer, FoundShop, MascateCategoryDraft,
@@ -1023,6 +1027,7 @@ mod tests {
     const SAMPLE_TYPED_SUPPORT: Support = Support::Good;
 
     const SAMPLE_REQUEST_MESSAGE: &str = "Olá! Divulgo receitas e quero divulgar o seu kit.";
+    const SAMPLE_REQUEST_PLAN: &str = "- Receitas nos Reels com o kit";
     const SAMPLE_REQUIREMENT: &str = "Perfil ativo no Instagram";
 
     /// What 0.8.0 saves: a Monetizze product read from its market, which
@@ -1722,13 +1727,24 @@ mod tests {
         affiliate
             .write_affiliation_request(
                 request.id,
-                "Só aprovo quem tem perfil ativo.",
-                SAMPLE_REQUEST_MESSAGE,
+                &RequestTexts {
+                    producer_text: "Só aprovo quem tem perfil ativo.".into(),
+                    message: SAMPLE_REQUEST_MESSAGE.into(),
+                    plan: SAMPLE_REQUEST_PLAN.into(),
+                    sample_posts: "Post 1\n\nConheça o curso".into(),
+                },
             )
             .await
             .unwrap();
         affiliate
-            .add_requirement(request.id, RequirementKind::Channel, SAMPLE_REQUIREMENT)
+            .add_requirements(
+                request.id,
+                &[NewRequirement {
+                    kind: RequirementKind::Channel,
+                    text: SAMPLE_REQUIREMENT.into(),
+                    excerpt: "quem tem perfil ativo".into(),
+                }],
+            )
             .await
             .unwrap();
         affiliate.mark_asked(request.id).await.unwrap();
@@ -2507,7 +2523,8 @@ mod tests {
                     let requests = affiliate.affiliation_requests(program.id).await.unwrap();
                     assert_eq!(requests.len(), 1, "{name}");
                     assert_eq!(requests[0].status, RequestStatus::Asked, "{name}");
-                    assert_eq!(requests[0].message, SAMPLE_REQUEST_MESSAGE, "{name}");
+                    assert_eq!(requests[0].texts.message, SAMPLE_REQUEST_MESSAGE, "{name}");
+                    assert_eq!(requests[0].texts.plan, SAMPLE_REQUEST_PLAN, "{name}");
                     assert_eq!(
                         requests[0].requirements[0].text, SAMPLE_REQUIREMENT,
                         "{name}"

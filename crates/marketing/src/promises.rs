@@ -1,9 +1,9 @@
 //! Result Promises in a promotion text (#197, ADR 0037 decision 9): a
 //! promise of income, of health, an absolute guarantee or a before and
 //! after, for which the ad's Platform rejects the ad and can block the
-//! account. The owner is warned, never stopped; only the Pitch refuses
-//! them. The patterns live here, each with its source, and match words
-//! folded as the owner reads them, accents and case aside.
+//! account. The owner is warned, never stopped; only what the AI writes is
+//! refused for them. The patterns live here, each with its source, and match
+//! words folded as the owner reads them, accents and case aside.
 
 use std::ops::Range;
 

@@ -176,9 +176,9 @@ impl CopySettingsSection {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.outcome = Some(match saved {
-                    Ok(()) => Outcome::Done(
-                        "Salvo: o próximo texto gerado no rascunho usa este modelo.".into(),
-                    ),
+                    Ok(()) => {
+                        Outcome::Done("Salvo: o próximo texto gerado usa este modelo.".into())
+                    }
                     Err(error) => Outcome::Failed(failure(&error).into()),
                 });
                 cx.notify();
@@ -208,7 +208,8 @@ impl Render for CopySettingsSection {
             .bg(t.surface)
             .child(div().text_sm().text_color(t.text2).child(format!(
                 "No rascunho de anúncio, o botão de IA escreve título e descrição, e no post de \
-                 divulgação, a chamada, pela API da Anthropic, cobrada por uso na sua conta. O \
+                 divulgação, a chamada. No pedido de afiliação, lê o que o produtor pede e \
+                 escreve os textos. Tudo pela API da Anthropic, cobrada por uso na sua conta. O \
                  texto entra só no rascunho, para você revisar; nada é publicado sem o seu \
                  clique. O padrão é {DEFAULT_COPY_MODEL}, \
                  o Claude mais recente com bom custo para texto curto."

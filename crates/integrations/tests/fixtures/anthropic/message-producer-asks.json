@@ -1,0 +1,25 @@
+{
+  "id": "msg_01Qk7RbN4tYpWc9LsZxVd2Fh",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-5-6",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "EqQBCkgIARABGAIiQM2c8Ld1pZ"
+    },
+    {
+      "type": "text",
+      "text": "{\"asks\": [{\"kind\": \"channel\", \"text\": \"Pelo menos 5 mil seguidores no Instagram\", \"excerpt\": \"Só aprovo quem tem pelo menos 5 mil seguidores no Instagram\"}, {\"kind\": \"Promotion_Plan\", \"text\": \"Contar como pretende divulgar\", \"excerpt\": \"me conte como pretende divulgar\"}, {\"kind\": \"other\", \"text\": \"CNPJ ativo\", \"excerpt\": \"É obrigatório ter CNPJ ativo\"}]}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 1180,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 640
+  }
+}

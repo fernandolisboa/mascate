@@ -90,6 +90,24 @@ impl Audience {
     pub fn is_old(&self, today: NaiveDate) -> bool {
         today - self.checked_on > TimeDelta::days(AUDIENCE_GOOD_FOR_DAYS)
     }
+
+    /// "5.200".
+    pub fn size_text(&self) -> String {
+        grouped(self.size)
+    }
+}
+
+/// "5.200": a count of people as the owner reads it.
+pub fn grouped(number: u32) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            text.push('.');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 /// What the profile says of a Promotion Channel.
@@ -143,6 +161,18 @@ pub struct ProfileChannel {
 pub struct PromoterProfile {
     pub about: ProfileAbout,
     pub channels: Vec<ProfileChannel>,
+}
+
+impl PromoterProfile {
+    /// The profile as a producer can be told on `today`: an audience number
+    /// too old to trust is left out.
+    pub(crate) fn current(&self, today: NaiveDate) -> Self {
+        let mut current = self.clone();
+        for channel in &mut current.channels {
+            channel.facts.audience = channel.facts.audience.filter(|kept| !kept.is_old(today));
+        }
+        current
+    }
 }
 
 /// A text of the profile with a longest size.
