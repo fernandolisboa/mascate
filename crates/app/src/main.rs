@@ -24,6 +24,7 @@ mod credential_guides;
 mod dashboard;
 mod drafts;
 mod eduzz;
+mod error_log;
 mod event_alerts;
 mod finance;
 mod forms;
@@ -103,6 +104,7 @@ mod work_context;
 use std::sync::Arc;
 
 use futures::StreamExt;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui_kit::*;
 use mascate_affiliate::{CommissionSource, LinkTagger};
 use mascate_integrations::{
@@ -113,8 +115,9 @@ use mascate_integrations::{
 };
 use mascate_kernel::SystemClock;
 use mascate_platform::{
-    Build, Finish, SystemSecretStore, default_database_path, process_environment,
-    run_installer_after_exit, secret_store_for, system_user,
+    Build, Claim, Finish, Instance, SystemSecretStore, claim_instance, default_database_path,
+    log_error, process_environment, run_installer_after_exit, secret_store_for, start_error_log,
+    system_user,
 };
 
 use crate::ads::{AppAdCampaigns, AppProductAds};
@@ -165,6 +168,10 @@ fn main() {
         println!("{}", startup::risky_migrations_json());
         return;
     }
+    // Before anything touches the database: only one app runs on it.
+    let Some((_instance, mut shows)) = claim_this_run() else {
+        return;
+    };
     let updater = startup::updater().map(Arc::new);
     // A silent update left for this start: its installer runs once the app
     // has exited, and opens the new version.
@@ -173,7 +180,7 @@ fn main() {
     {
         match run_installer_after_exit(&installer) {
             Ok(()) => return,
-            Err(error) => eprintln!("could not run the staged update: {error}"),
+            Err(error) => log_error!("could not run the staged update: {error}"),
         }
     }
     let startup = startup::prepare();
@@ -312,7 +319,10 @@ fn main() {
             let saved = started.appearance;
             (Some(started), saved, None)
         }
-        Err(problem) => (None, Default::default(), Some(problem)),
+        Err(problem) => {
+            log_error!("{}", problem.message);
+            (None, Default::default(), Some(problem))
+        }
     };
     let problem_text = problem
         .as_ref()
@@ -564,10 +574,19 @@ fn main() {
                 }
                 // Without a tray there would be no way back to a closed window.
                 Err(error) => {
-                    eprintln!("tray unavailable, closing the window will quit: {error}");
+                    log_error!("tray unavailable, closing the window will quit: {error}");
                     cx.set_quit_mode(QuitMode::LastWindowClosed);
                 }
             }
+
+            // Opening the app again brings this one's window forward instead.
+            let problem = problem_text.clone();
+            cx.spawn(async move |cx| {
+                while shows.next().await.is_some() {
+                    cx.update(|cx| show_home(problem.clone(), cx));
+                }
+            })
+            .detach();
 
             // Clicking a notification (a new Order, low stock) brings the window back.
             let problem = problem_text.clone();
@@ -577,13 +596,55 @@ fn main() {
         });
 }
 
+/// Makes this the one app running on the database, keeping its error log, and
+/// says when a later start asks for the window. `None` when another one runs
+/// already, which was asked to come forward instead.
+fn claim_this_run() -> Option<(Option<Instance>, UnboundedReceiver<()>)> {
+    let (show, shows) = unbounded();
+    let data = default_database_path().and_then(|database| Some(database.parent()?.to_path_buf()));
+    let Some(data) = data else {
+        // `startup::prepare` tells the owner there is no data folder.
+        return Some((None, shows));
+    };
+    start_error_log(&data);
+    match claim_instance(&data) {
+        Ok(Claim::First(instance)) => {
+            let asked = move || {
+                let _ = show.unbounded_send(());
+            };
+            if let Err(error) = instance.on_show(&data, asked) {
+                log_error!("opening the app again will not bring this window: {error}");
+            }
+            Some((Some(instance), shows))
+        }
+        Ok(Claim::Running { shown }) => {
+            if !shown {
+                log_error!("Mascate already runs but did not answer; close it and open again");
+            }
+            None
+        }
+        // Not being able to tell is no reason to keep the owner out.
+        Err(error) => {
+            log_error!("could not make sure only one Mascate runs: {error}");
+            Some((None, shows))
+        }
+    }
+}
+
 /// Brings the home window to the front, opening it if it was closed.
 fn show_home(problem: Option<SharedString>, cx: &mut App) {
+    if cx.windows().is_empty() {
+        open_home(problem, cx);
+    }
+    // A window opened for a second start needs bringing forward too: Windows
+    // does not give the foreground to a process in the background.
     if let Some(window) = cx.windows().into_iter().next() {
         let _ = window.update(cx, |_, window, _| window.activate_window());
         cx.activate(true);
-        return;
     }
+}
+
+fn open_home(problem: Option<SharedString>, cx: &mut App) {
     let options = WindowOptions {
         // Mascate draws the title bar in the interface theme (`title_bar`);
         // the system keeps the title for the taskbar.
@@ -600,7 +661,7 @@ fn show_home(problem: Option<SharedString>, cx: &mut App) {
     if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| Shell::new(problem, window, cx))
     }) {
-        eprintln!("could not open the window: {error}");
+        log_error!("could not open the window: {error}");
         cx.quit();
     }
 }

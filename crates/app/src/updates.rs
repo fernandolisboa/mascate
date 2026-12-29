@@ -114,7 +114,10 @@ pub fn check_now(cx: &mut App) {
             app.checked_at = Some(Local::now());
             match checked {
                 Ok(release) => app.available = release,
-                Err(error) => app.error = Some(check_failed(&error)),
+                Err(error) => {
+                    mascate_platform::log_error!("could not check for an update: {error}");
+                    app.error = Some(check_failed(&error));
+                }
             }
             install_silently_if_on(cx);
         });
@@ -202,12 +205,14 @@ fn finish_when_done(task: gpui_kit::Task<Result<Finish, UpdateError>>, cx: &mut 
         cx.update(|cx| match done {
             Ok(finish) => {
                 if let Err(error) = finish_install(finish, cx) {
+                    mascate_platform::log_error!("{error}");
                     let app = cx.global_mut::<AppUpdates>();
                     app.activity = Activity::Idle;
                     app.error = Some(error);
                 }
             }
             Err(error) => {
+                mascate_platform::log_error!("could not install the update: {error}");
                 let app = cx.global_mut::<AppUpdates>();
                 app.activity = Activity::Idle;
                 app.error = Some(install_failed(&error));

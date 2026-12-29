@@ -1198,7 +1198,9 @@ impl OfferPostsSection {
                         .upcoming(Utc::now(), EVENTS_OFFERED_DAYS)
                         .await
                         .unwrap_or_else(|error| {
-                            eprintln!("could not read the Sales Events: {error}");
+                            mascate_platform::log_error!(
+                                "could not read the Sales Events: {error}"
+                            );
                             Vec::new()
                         }),
                     None => Vec::new(),

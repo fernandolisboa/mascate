@@ -391,7 +391,7 @@ impl Shell {
         cx.background_executor()
             .spawn(async move {
                 if let Err(error) = saving.await {
-                    eprintln!("{error}");
+                    mascate_platform::log_error!("{error}");
                 }
             })
             .detach();

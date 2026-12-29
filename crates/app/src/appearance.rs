@@ -114,7 +114,7 @@ pub fn init(preference: UiThemePreference, cx: &mut App) {
     let fonts = MONO_FONTS.iter().map(|&font| Cow::Borrowed(font)).collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         // Terminal themes then fall back to the platform's fonts.
-        eprintln!("could not load the terminal theme font: {error}");
+        mascate_platform::log_error!("could not load the terminal theme font: {error}");
     }
     let theme = Theme::global(cx);
     let system_font = theme.font_family.clone();

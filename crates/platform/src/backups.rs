@@ -190,7 +190,7 @@ impl Backups {
             // The new Backup is safe already; a file that will not go away
             // now goes on a later Backup.
             if let Err(error) = std::fs::remove_file(&old.path) {
-                eprintln!(
+                crate::log_error!(
                     "could not remove old backup {}: {error}",
                     old.path.display()
                 );

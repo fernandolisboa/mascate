@@ -159,7 +159,7 @@ pub fn start_polling(cx: &mut App) {
             .spawn(async move { erasing.erase_expired_buyer_data().await })
             .await
         {
-            eprintln!("could not erase the expired buyer data: {error}");
+            mascate_platform::log_error!("could not erase the expired buyer data: {error}");
         }
         loop {
             if let Some(round) = cx.update(sync_now) {
@@ -248,18 +248,21 @@ pub async fn round(
         if let Some(billing) = &channel.billing
             && let Err(error) = orders.import_fees(billing.as_ref()).await
         {
-            eprintln!("could not read the Orders' Fees: {error}");
+            mascate_platform::log_error!("could not read the Orders' Fees: {error}");
         }
         if let Some(payments) = &channel.payments
             && let Err(error) = orders.import_releases(payments.as_ref()).await
         {
-            eprintln!("could not read the Orders' Money Releases: {error}");
+            mascate_platform::log_error!("could not read the Orders' Money Releases: {error}");
         }
+    }
+    for failure in &failures {
+        mascate_platform::log_error!("could not sync the Orders: {failure}");
     }
     let sent = match stock_mirror::send(mirror, channels).await {
         Ok(sent) => sent,
         Err(error) => {
-            eprintln!("could not send the listings' stock: {error}");
+            mascate_platform::log_error!("could not send the listings' stock: {error}");
             StockSend::default()
         }
     };

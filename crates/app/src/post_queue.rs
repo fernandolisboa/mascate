@@ -37,7 +37,9 @@ pub fn start(cx: &mut App) {
                 cx.update(|cx| match outcome {
                     Ok(round) => {
                         for (post, error) in &round.skipped {
-                            eprintln!("the queue could not publish post {post}: {error}");
+                            mascate_platform::log_error!(
+                                "the queue could not publish post {post}: {error}"
+                            );
                         }
                         for &kind in &round.expired {
                             post_destinations::expired(kind, cx);
@@ -46,7 +48,7 @@ pub fn start(cx: &mut App) {
                             cx.update_default_global::<PostChanges, _>(|changes, _| changes.0 += 1);
                         }
                     }
-                    Err(error) => eprintln!("the posting queue failed: {error}"),
+                    Err(error) => mascate_platform::log_error!("the posting queue failed: {error}"),
                 });
             }
             executor.timer(EVERY).await;

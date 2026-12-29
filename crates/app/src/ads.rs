@@ -178,7 +178,7 @@ async fn sync_channel(
 pub fn finished(rounds: &[AdsRound], cx: &mut App) {
     for round in rounds {
         if let Err(error) = &round.outcome {
-            eprintln!(
+            mascate_platform::log_error!(
                 "could not sync the ads of {}: {error}",
                 round.channel.name()
             );

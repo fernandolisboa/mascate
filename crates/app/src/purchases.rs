@@ -323,7 +323,9 @@ impl PurchasesScreen {
             cx,
             move |_| async move {
                 let offer = catalog.latest_offer(product).await.unwrap_or_else(|error| {
-                    eprintln!("could not read the Product's latest Supplier Offer: {error}");
+                    mascate_platform::log_error!(
+                        "could not read the Product's latest Supplier Offer: {error}"
+                    );
                     None
                 });
                 Ok(Some(offer))
