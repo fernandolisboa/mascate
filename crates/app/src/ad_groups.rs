@@ -62,6 +62,8 @@ pub struct AdGroupsPanel {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -79,6 +81,7 @@ impl AdGroupsPanel {
             pending: None,
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -118,6 +121,7 @@ impl AdGroupsPanel {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match snapshot {
                     Ok(snapshot) => {
                         this.groups = snapshot.groups;
@@ -609,6 +613,9 @@ impl Render for AdGroupsPanel {
             .map(|(index, group)| self.render_group(index, group, cx))
             .collect();
         let empty = rows.is_empty().then(|| {
+            if !self.loaded {
+                return kit::reading("os anúncios do Product Ads", cx);
+            }
             div().text_sm().text_color(t.text2).child(
                 "Nenhum anúncio lido no Product Ads ainda. Um anúncio só entra numa campanha \
                  depois que o Mercado Livre cria o Ad Group dele; o app lê os Ad Groups uma vez \

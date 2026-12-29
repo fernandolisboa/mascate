@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, div, px};
+use gpui_kit::{AnyElement, px};
 use mascate_catalog::Product;
 use mascate_commerce::{Listing, ListingStatus};
 use mascate_inventory::{LowStock, Stock};
@@ -14,9 +14,10 @@ use mascate_kernel::{Money, RecordId};
 
 use super::ProductsScreen;
 use crate::appearance::look;
-use crate::destination;
+use crate::destination::{self, Destination};
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
+use crate::parts::Place;
 use crate::table::{
     action_cell, count_cell, money_cell, row_name, table_heading, table_row, with_figures,
 };
@@ -130,16 +131,20 @@ pub(super) fn findable(products: &[Product]) -> Vec<Findable> {
 impl ProductsScreen {
     pub(super) fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
+        if !self.loaded {
+            return kit::reading("os produtos", cx).into_any_element();
+        }
         if self.products.is_empty() {
-            return div()
-                .text_sm()
-                .text_color(t.text2)
-                .child(destination::text(
-                    "Nenhum produto ainda. Em Ofertas, registre uma oferta e use \"Criar \
-                     produto\".",
-                    cx,
-                ))
-                .into_any_element();
+            return kit::empty_state(
+                "Nenhum produto ainda. Em Ofertas, registre uma oferta e use \"Criar produto\".",
+                vec![destination::button(
+                    "go-offers",
+                    "Ir para Ofertas",
+                    Destination::Place(Place::Offers),
+                )],
+                cx,
+            )
+            .into_any_element();
         }
         let sifted = self
             .filter

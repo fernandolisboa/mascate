@@ -113,6 +113,8 @@ pub struct PromotionRulesSection {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     /// Set on the Passo a passo's section, which shows only this Program.
     focused: Option<Option<RecordId>>,
@@ -126,6 +128,7 @@ impl PromotionRulesSection {
             keywords: input("amazon, kindle", window, cx),
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             focused: None,
         }
@@ -189,6 +192,7 @@ impl PromotionRulesSection {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, _, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok(programs) => this.programs = programs,
@@ -476,6 +480,9 @@ impl Render for PromotionRulesSection {
             .filter(|program| context.shows_platform(program.platform))
             .cloned()
             .collect();
+        if !self.loaded {
+            return section.child(kit::reading("os programas", cx));
+        }
         if programs.is_empty() {
             return section.child(
                 div()

@@ -735,6 +735,8 @@ pub struct OrdersScreen {
     shipping: Option<ShipmentForm>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     channel_filter: ChannelFilter,
     filter: ListFilter<Self, OrderSituation>,
@@ -766,6 +768,7 @@ impl OrdersScreen {
             working_on: None,
             shipping: None,
             reads: 0,
+            loaded: false,
             outcome: None,
             channel_filter: ChannelFilter::default(),
             filter: ListFilter::new(
@@ -828,6 +831,7 @@ impl OrdersScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(snapshot) => {
                         this.margins = snapshot
@@ -1061,7 +1065,6 @@ impl EventEmitter<BuyForSale> for OrdersScreen {}
 
 impl Render for OrdersScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = look(cx).tokens;
         let mut parts = ScreenParts::new("Pedidos");
         if orders(cx).is_none() {
             parts
@@ -1135,18 +1138,20 @@ impl Render for OrdersScreen {
                 .child(kit::section_heading(heading))
                 .children(chips)
                 .map(|list| {
+                    if !self.loaded {
+                        return list.child(kit::reading("os pedidos", cx));
+                    }
                     if self.orders.is_empty() {
-                        return list.child(div().text_sm().text_color(t.text2).child(
-                            destination::text(
-                                format!(
-                                    "Nenhum pedido ainda. Com um canal de venda conectado em \
-                             Configurações › Conexões, o app busca os pedidos ao abrir e a cada \
-                             {} minutos, também na bandeja; cada pedido novo dá baixa no estoque \
-                             e chega como notificação.",
-                                    self.settings.sync_every_minutes
-                                ),
-                                cx,
+                        return list.child(kit::empty_state(
+                            format!(
+                                "Nenhum pedido ainda. Com um canal de venda conectado em \
+                                 Configurações › Conexões, o app busca os pedidos ao abrir e a \
+                                 cada {} minutos, também na bandeja; cada pedido novo dá baixa \
+                                 no estoque e chega como notificação.",
+                                self.settings.sync_every_minutes
                             ),
+                            sales_channels::connect_first(cx),
+                            cx,
                         ));
                     }
                     let list = list.child(self.filter.bar(&sifted, cx));

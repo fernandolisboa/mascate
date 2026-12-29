@@ -35,7 +35,7 @@ use crate::ads::{self, AdsSyncs};
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
-use crate::destination;
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::finance::{self, VolumeSources};
 use crate::forms::{Outcome, day_text, notice};
@@ -43,6 +43,7 @@ use crate::kit::{self, figure};
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::orders::{self, OrderSyncs};
+use crate::parts::Place;
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::pricing;
@@ -336,6 +337,8 @@ pub struct DashboardScreen {
     report: Option<MarginReport>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -358,6 +361,7 @@ impl DashboardScreen {
             snapshot: None,
             report: None,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -384,6 +388,7 @@ impl DashboardScreen {
                 if this.reads != read_number {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(snapshot) => {
                         this.outcome = None;
@@ -503,9 +508,15 @@ impl DashboardScreen {
             return v_flex()
                 .gap_3()
                 .child(kit::section_heading("Margem por produto e categoria"))
-                .child(div().text_sm().text_color(t.text2).child(
+                .child(kit::empty_state(
                     "Nenhuma venda neste período. As vendas chegam pelo Sync de pedidos de \
                      cada canal de venda conectado.",
+                    vec![destination::button(
+                        "go-orders",
+                        "Ver pedidos",
+                        Destination::Place(Place::Orders),
+                    )],
+                    cx,
                 ))
                 .into_any_element();
         }

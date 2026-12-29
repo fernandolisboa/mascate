@@ -24,6 +24,7 @@ use mascate_marketing::{
 use crate::ads::{self, AdsSyncs, ad_campaigns, failure, report_sources};
 use crate::appearance::look;
 use crate::forms::{Outcome, amount_text, input, notice};
+use crate::kit;
 use crate::mercado_livre;
 use crate::reputation::reputation;
 use crate::table::table_row;
@@ -61,6 +62,8 @@ pub struct AdCampaignsPanel {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -82,6 +85,7 @@ impl AdCampaignsPanel {
             loss: None,
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -118,6 +122,7 @@ impl AdCampaignsPanel {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match snapshot {
                     Ok(snapshot) => {
                         this.campaigns = snapshot.campaigns;
@@ -670,6 +675,9 @@ impl Render for AdCampaignsPanel {
             .map(|(index, campaign)| self.render_campaign(index, campaign, cx))
             .collect();
         let empty = rows.is_empty().then(|| {
+            if !self.loaded {
+                return kit::reading("as campanhas", cx);
+            }
             div()
                 .text_sm()
                 .text_color(t.text2)

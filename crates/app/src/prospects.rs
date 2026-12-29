@@ -348,6 +348,8 @@ pub struct ProspectsScreen {
     list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     /// The same, for the reads of the readers' flags.
     flag_reads: u64,
     outcome: Option<Outcome>,
@@ -372,6 +374,7 @@ impl ProspectsScreen {
             busy: false,
             list: LongList::new("prospects"),
             reads: 0,
+            loaded: false,
             flag_reads: 0,
             outcome: None,
             row_outcome: None,
@@ -645,6 +648,7 @@ impl ProspectsScreen {
             let (changed, read_back) = working.await;
             let _ = this.update(cx, |this, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok((prospects, dismissed)) => {
@@ -1702,7 +1706,9 @@ impl Render for ProspectsScreen {
                     cx.notify();
                 }))
         };
-        let empty = if self.only_bets {
+        let empty = if !self.loaded {
+            "Lendo o garimpo…"
+        } else if self.only_bets {
             "Nenhuma aposta ainda: produto que entrou há até 90 dias, com Blueprint de 80% ou \
              nota 4,5 com 10 avaliações, e temperatura até 40°."
         } else if (self.vitrine.is_some() && self.shows_vitrine(cx))

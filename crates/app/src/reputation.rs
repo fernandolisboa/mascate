@@ -31,13 +31,14 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
-use crate::destination;
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::mercado_livre;
+use crate::parts::Place;
 use crate::parts::ScreenParts;
 
 /// The app's Reputation; absent when the database did not open.
@@ -300,6 +301,8 @@ pub struct ReputationScreen {
     syncing: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -315,6 +318,7 @@ impl ReputationScreen {
             connection: None,
             syncing: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -348,6 +352,7 @@ impl ReputationScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match snapshot {
                     Ok(snapshot) => {
                         this.standing = snapshot.standing;
@@ -440,15 +445,24 @@ impl ReputationScreen {
     fn render_reputation(&self, cx: &App) -> AnyElement {
         let t = look(cx).tokens;
         let Some(standing) = &self.standing else {
-            return section(
-                "Reputação",
-                muted(
+            let body = if self.loaded {
+                let connect = (!self.connected()).then(|| {
+                    destination::button(
+                        "connect-reputation",
+                        "Conectar o Mercado Livre",
+                        Destination::Connection(Connection::MercadoLivre),
+                    )
+                });
+                kit::empty_state(
                     "Ainda sem leitura. Conecte a conta do Mercado Livre e clique em Atualizar; \
                      depois o app lê a reputação a cada hora.",
+                    connect.into_iter().collect(),
                     cx,
-                ),
-                &t,
-            );
+                )
+            } else {
+                kit::reading("a reputação", cx)
+            };
+            return section("Reputação", body.into_any_element(), &t);
         };
         let reputation = &standing.reputation;
         let (color, ink) = match reputation.color {
@@ -582,12 +596,20 @@ impl ReputationScreen {
 
     fn render_products(&self, cx: &App) -> AnyElement {
         let t = look(cx).tokens;
-        let body = if self.products.is_empty() {
-            muted(
+        let body = if !self.loaded {
+            kit::reading("as avaliações", cx).into_any_element()
+        } else if self.products.is_empty() {
+            kit::empty_state(
                 "Nenhum anúncio aberto. Sincronize em Anúncios; as avaliações de cada um são \
                  lidas junto com a reputação.",
+                vec![destination::button(
+                    "go-listings",
+                    "Ir para Anúncios",
+                    Destination::Place(Place::Listings),
+                )],
                 cx,
             )
+            .into_any_element()
         } else {
             v_flex()
                 .gap_2()

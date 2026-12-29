@@ -18,9 +18,10 @@ use mascate_kernel::{RecordId, folded_words};
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
-use crate::destination;
+use crate::destination::{self, Destination};
 use crate::forms::{Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
+use crate::parts::Place;
 use crate::preferences;
 use crate::table::table_row;
 use crate::work_context;
@@ -50,6 +51,8 @@ pub struct ProductLinksSection {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -74,6 +77,7 @@ impl ProductLinksSection {
             picker: picker(window, cx),
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         }
@@ -122,6 +126,7 @@ impl ProductLinksSection {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok((promoted, products)) => {
@@ -397,6 +402,9 @@ impl Render for ProductLinksSection {
                 cx,
             )))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)));
+        if !self.loaded {
+            return section.child(kit::reading("os produtos divulgados", cx));
+        }
         if !self
             .promoted
             .iter()
@@ -407,10 +415,15 @@ impl Render for ProductLinksSection {
             ));
         }
         if resells && self.products.is_empty() {
-            section = section.child(div().text_sm().text_color(t.text2).child(destination::text(
+            section = section.child(kit::empty_state(
                 "O catálogo não tem produtos. Crie um em Ofertas para ligar a ele.",
+                vec![destination::button(
+                    "go-offers",
+                    "Ir para Ofertas",
+                    Destination::Place(Place::Offers),
+                )],
                 cx,
-            )));
+            ));
         }
         let found = self.found(cx);
         let total = found.len();

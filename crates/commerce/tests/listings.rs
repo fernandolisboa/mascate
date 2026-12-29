@@ -308,6 +308,40 @@ fn listings_to_link_leave_out_linked_and_closed_ones() {
 }
 
 #[test]
+fn linking_several_at_once_goes_on_past_one_that_fails() {
+    block_on(async {
+        let fx = Fixture::new().await;
+        fx.channel.has(vec![
+            listing("MLB1", "Fone Bluetooth TWS"),
+            listing("MLB2", "Luminária LED"),
+        ]);
+        fx.sync().await;
+        let (fone, luminaria) = (fx.find("MLB1", None).await, fx.find("MLB2", None).await);
+        let unknown = RecordId::from_u128(999);
+
+        let all = fx
+            .listings
+            .link_all(&[
+                (fone.id, RecordId::from_u128(500)),
+                (unknown, RecordId::from_u128(501)),
+                (luminaria.id, RecordId::from_u128(502)),
+            ])
+            .await;
+
+        assert_eq!(all.linked, 2);
+        assert!(matches!(
+            all.failed[..],
+            [(id, ListingError::UnknownListing(_))] if id == unknown
+        ));
+        assert_eq!(fx.listings.to_link(&[]).await.unwrap(), []);
+        assert_eq!(
+            fx.find("MLB2", None).await.product,
+            Some(RecordId::from_u128(502))
+        );
+    });
+}
+
+#[test]
 fn unlinking_puts_a_listing_back_to_link() {
     block_on(async {
         let fx = Fixture::new().await;

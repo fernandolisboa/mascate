@@ -27,6 +27,8 @@ pub struct LowStockArea {
     products: Vec<Product>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     error: Option<SharedString>,
 }
 
@@ -40,10 +42,16 @@ impl LowStockArea {
             low: Vec::new(),
             products: Vec::new(),
             reads: 0,
+            loaded: false,
             error: None,
         };
         area.refresh(cx);
         area
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     pub fn is_empty(&self) -> bool {
@@ -75,6 +83,7 @@ impl LowStockArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok((low, products)) => {
                         this.low = low;

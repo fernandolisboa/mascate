@@ -22,9 +22,11 @@ use mascate_marketing::{ChannelAds, QualitySource};
 
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::listings;
+use crate::settings::SettingsTab;
 use crate::work_context::WorkContext;
 
 /// One Sales Channel's adapter, port by port; a port the channel does not
@@ -206,6 +208,23 @@ pub fn is_connected(cx: &App, kind: SalesChannelKind) -> bool {
     of(cx, kind).is_some_and(|channel| {
         cx.global::<AppConnections>().0.state(channel.connection) == ConnectionState::Connected
     })
+}
+
+/// The way to a seller account, while no Sales Channel has one connected.
+pub fn connect_first(cx: &App) -> Vec<Button> {
+    let connected = reach(cx)
+        .states()
+        .iter()
+        .any(|(_, state)| *state == ConnectionState::Connected);
+    if connected {
+        Vec::new()
+    } else {
+        vec![destination::button(
+            "connect-seller",
+            "Conectar uma conta de vendedor",
+            Destination::Settings(SettingsTab::Connections),
+        )]
+    }
 }
 
 /// Why the channel's Connection is not usable, and what is shown meanwhile.

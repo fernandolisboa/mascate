@@ -226,6 +226,8 @@ pub struct CalendarSection {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     form: Option<Outcome>,
     outcome: Option<Outcome>,
 }
@@ -248,6 +250,7 @@ impl CalendarSection {
             deleting: None,
             busy: false,
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
         };
@@ -283,6 +286,7 @@ impl CalendarSection {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok(events) => {
@@ -750,7 +754,10 @@ impl Render for CalendarSection {
                 cx,
             )))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)))
-            .when(rows.is_empty(), |list| {
+            .when(!self.loaded, |list| {
+                list.child(kit::reading("o calendário", cx))
+            })
+            .when(self.loaded && rows.is_empty(), |list| {
                 list.child(
                     div()
                         .text_sm()

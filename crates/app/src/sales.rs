@@ -138,6 +138,8 @@ pub struct SalesScreen {
     ad_groups: Entity<AdGroupsPanel>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     filter: ListFilter<Self, SaleSituation>,
     /// What each sale is found by, in the order of `sold`.
@@ -166,6 +168,7 @@ impl SalesScreen {
             campaigns: cx.new(|cx| AdCampaignsPanel::new(window, cx)),
             ad_groups: cx.new(|cx| AdGroupsPanel::new(window, cx)),
             reads: 0,
+            loaded: false,
             outcome: None,
             filter: ListFilter::new(
                 "Produto, pedido ou comprador",
@@ -243,6 +246,7 @@ impl SalesScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(snapshot) => {
                         this.sold = snapshot.sold;
@@ -305,6 +309,7 @@ impl SalesScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 if let (SalesChannelKind::MercadoLivre, Ok(report)) = (kind, &report) {
                     let suggested = report
                         .products

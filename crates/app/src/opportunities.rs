@@ -111,6 +111,8 @@ pub struct OpportunitiesScreen {
     list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     /// The outcome of the last action on the whole screen.
     outcome: Option<Outcome>,
     /// The outcome of the last step on a row.
@@ -157,6 +159,7 @@ impl OpportunitiesScreen {
             syncing: false,
             list: LongList::new("opportunities"),
             reads: 0,
+            loaded: false,
             outcome: None,
             row_outcome: None,
             _subscriptions: subscriptions,
@@ -231,6 +234,7 @@ impl OpportunitiesScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     this.syncing = false;
                     match read_back {
@@ -919,6 +923,11 @@ impl OpportunitiesScreen {
                     )))
                 }),
         );
+        if !self.loaded {
+            return section
+                .child(kit::reading("os mais vendidos", cx))
+                .into_any_element();
+        }
         if self.best_sellers.is_empty() {
             let text = best_sellers_missing(self.followed.len(), self.last_sync.is_some());
             return section
@@ -1051,7 +1060,9 @@ impl Render for OpportunitiesScreen {
             1 => "1 oportunidade".to_owned(),
             count => format!("{count} oportunidades"),
         };
-        let empty = if self.filter == OpportunityFilter::default() {
+        let empty = if !self.loaded {
+            "Lendo as oportunidades…".to_owned()
+        } else if self.filter == OpportunityFilter::default() {
             no_opportunities(self.offers, self.last_sync.is_some())
         } else {
             "Nenhuma oportunidade passa nesses filtros.".to_owned()

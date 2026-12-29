@@ -43,6 +43,8 @@ pub struct OnOrderRiskArea {
     outcome: Option<(Action, OnOrderStatusChange)>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     error: Option<SharedString>,
     /// Why the last pause or reactivation did not run, until the next one.
     failure: Option<SharedString>,
@@ -62,6 +64,7 @@ impl OnOrderRiskArea {
             busy: false,
             outcome: None,
             reads: 0,
+            loaded: false,
             error: None,
             failure: None,
             _subscriptions: subscriptions,
@@ -77,6 +80,11 @@ impl OnOrderRiskArea {
         } else {
             self.at_risk.len()
         }
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     pub fn is_empty(&self) -> bool {
@@ -124,6 +132,7 @@ impl OnOrderRiskArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok((at_risk, on_order)) => {
                         this.at_risk = at_risk;

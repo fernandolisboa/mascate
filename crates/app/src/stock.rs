@@ -87,6 +87,8 @@ pub struct StockScreen {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     failure: Option<SharedString>,
     outcome: Option<Outcome>,
 }
@@ -111,6 +113,7 @@ impl StockScreen {
             filled: None,
             busy: false,
             reads: 0,
+            loaded: false,
             failure: None,
             outcome: None,
         };
@@ -193,6 +196,7 @@ impl StockScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match shown {
                     Ok(shown) => {
                         this.fill_reorder_point(&shown, window, cx);

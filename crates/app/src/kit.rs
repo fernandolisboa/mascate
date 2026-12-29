@@ -2,6 +2,7 @@
 //! the current [`look`], so every piece repaints with the theme.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, Hsla, SharedString, Stateful, div, px};
@@ -104,6 +105,32 @@ fn notice(icon: IconName, ink: Hsla, text: SharedString, cx: &App) -> Div {
                 .child(Icon::new(icon).size(px(14.)).text_color(ink)),
         )
         .child(div().min_w_0().child(destination::text(text, cx)))
+}
+
+/// What a screen says while its data is on the way, in place of saying it
+/// has none.
+pub fn reading(what: &str, cx: &App) -> Div {
+    div()
+        .text_sm()
+        .text_color(look(cx).tokens.text2)
+        .child(format!("Lendo {what}…"))
+}
+
+/// A list with nothing in it: why, and the buttons for the next step.
+#[track_caller]
+pub fn empty_state(text: impl Into<SharedString>, next: Vec<Button>, cx: &App) -> Div {
+    v_flex()
+        .gap_2()
+        .items_start()
+        .child(
+            div()
+                .text_sm()
+                .text_color(look(cx).tokens.text2)
+                .child(destination::text(text, cx)),
+        )
+        .when(!next.is_empty(), |empty| {
+            empty.child(h_flex().flex_wrap().gap_2().children(next))
+        })
 }
 
 /// A radio mark, filled when `on`.

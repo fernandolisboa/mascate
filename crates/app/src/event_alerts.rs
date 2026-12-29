@@ -21,6 +21,8 @@ pub struct EventAlertsArea {
     near: Vec<UpcomingEvent>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     error: Option<SharedString>,
     fold: Fold,
     _subscriptions: Vec<Subscription>,
@@ -34,12 +36,18 @@ impl EventAlertsArea {
         let mut area = Self {
             near: Vec::new(),
             reads: 0,
+            loaded: false,
             error: None,
             fold: Fold::default(),
             _subscriptions: subscriptions,
         };
         area.refresh(cx);
         area
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     pub fn is_empty(&self) -> bool {
@@ -67,6 +75,7 @@ impl EventAlertsArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(near) => {
                         this.near = near;

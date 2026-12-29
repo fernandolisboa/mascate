@@ -359,6 +359,8 @@ pub struct PromotionsScreen {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -401,6 +403,7 @@ impl PromotionsScreen {
             syncing: false,
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -485,6 +488,7 @@ impl PromotionsScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match snapshot {
                     Ok(snapshot) => this.show(snapshot, window, cx),
                     Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
@@ -606,6 +610,7 @@ impl PromotionsScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match margins {
                     Ok(margins) => this.margins = margins,
                     Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
@@ -1465,7 +1470,9 @@ impl PromotionsScreen {
             SalesChannelKind::Shopee => "Descontos da loja",
             _ => "Campanhas e cupons",
         };
-        let body = if shown.is_empty() {
+        let body = if !self.loaded {
+            kit::reading("as promoções", cx).into_any_element()
+        } else if shown.is_empty() {
             muted(
                 format!(
                     "Nenhuma promoção sua em andamento ou agendada. Crie acima; as que você criar \
@@ -1600,7 +1607,9 @@ impl PromotionsScreen {
                 None => by_listing.push((item, vec![(index, offer)])),
             }
         }
-        let body = if by_listing.is_empty() {
+        let body = if !self.loaded {
+            kit::reading("os anúncios em promoção", cx).into_any_element()
+        } else if by_listing.is_empty() {
             muted("Nenhum anúncio em promoção agora.", cx)
         } else {
             v_flex()

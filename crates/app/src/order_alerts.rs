@@ -179,6 +179,8 @@ pub struct OrderAlertsArea {
     alerts: OrderAlerts,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
@@ -193,11 +195,17 @@ impl OrderAlertsArea {
         let mut area = Self {
             alerts: OrderAlerts::default(),
             reads: 0,
+            loaded: false,
             error: None,
             _subscriptions: subscriptions,
         };
         area.refresh(cx);
         area
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     /// Whether nothing on a channel `context` shows asks for the owner.
@@ -230,6 +238,7 @@ impl OrderAlertsArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(alerts) => {
                         this.alerts = alerts;

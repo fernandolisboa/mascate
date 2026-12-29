@@ -174,6 +174,8 @@ pub struct PromotionScreen {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     form: Option<Outcome>,
     outcome: Option<Outcome>,
 }
@@ -202,6 +204,7 @@ impl PromotionScreen {
             checking: None,
             busy: false,
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
         };
@@ -527,6 +530,7 @@ impl PromotionScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok(channels) => {
@@ -1143,7 +1147,8 @@ impl Render for PromotionScreen {
                 .child(kit::section_heading("Canais de divulgação"))
                 .child(div().text_sm().text_color(t.text2).child(destination::text(
                     "Onde você divulga: canal do Telegram, grupo de WhatsApp, Instagram, TikTok, Pinterest, busca paga, anúncio pago na Meta. Cada canal tem uma marcação, que vai nos links de afiliado criados em Afiliação.", cx)))
-                .when(rows.is_empty(), |list| {
+                .when(!self.loaded, |list| list.child(kit::reading("os canais", cx)))
+                .when(self.loaded && rows.is_empty(), |list| {
                     list.child(
                         div()
                             .text_sm()

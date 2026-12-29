@@ -29,6 +29,8 @@ pub struct ReputationAlertsArea {
     names: BTreeMap<String, String>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
@@ -43,11 +45,17 @@ impl ReputationAlertsArea {
             low: Vec::new(),
             names: BTreeMap::new(),
             reads: 0,
+            loaded: false,
             error: None,
             _subscriptions: subscriptions,
         };
         area.refresh(cx);
         area
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     pub fn is_empty(&self) -> bool {
@@ -93,6 +101,7 @@ impl ReputationAlertsArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok((unlocked, low, names)) => {
                         this.unlocked = unlocked;

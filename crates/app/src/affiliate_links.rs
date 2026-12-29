@@ -205,8 +205,12 @@ pub struct AffiliateLinksSection {
     /// What the last Short Link breaks or may break.
     short_warnings: Vec<String>,
     busy: bool,
+    /// The link whose deletion waits for the owner's confirmation.
+    deleting: Option<RecordId>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     form: Option<Outcome>,
     outcome: Option<Outcome>,
     /// Set on the Passo a passo's section, which shows only what it focuses
@@ -243,7 +247,9 @@ impl AffiliateLinksSection {
             warnings: Vec::new(),
             short_warnings: Vec::new(),
             busy: false,
+            deleting: None,
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
             focused: None,
@@ -308,6 +314,7 @@ impl AffiliateLinksSection {
             let (changed, snapshot, channels) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read_number {
+                    this.loaded = true;
                     this.busy = false;
                     match snapshot {
                         Ok(snapshot) => {
@@ -558,6 +565,7 @@ impl AffiliateLinksSection {
     }
 
     fn delete(&mut self, link: RecordId, window: &mut Window, cx: &mut Context<Self>) {
+        self.deleting = None;
         self.run(
             window,
             cx,
@@ -696,14 +704,42 @@ impl AffiliateLinksSection {
                         })
                     })),
             )
-            .child(
-                Button::new(("delete-link", index))
-                    .label("Apagar")
-                    .ghost()
-                    .small()
-                    .disabled(self.busy)
-                    .on_click(cx.listener(move |this, _, window, cx| this.delete(id, window, cx))),
-            )
+            .map(|row| {
+                if self.deleting != Some(id) {
+                    return row.child(
+                        Button::new(("delete-link", index))
+                            .label("Apagar")
+                            .ghost()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.deleting = Some(id);
+                                cx.notify();
+                            })),
+                    );
+                }
+                row.child(div().text_xs().child("Apagar o link?"))
+                    .child(
+                        Button::new(("confirm-delete-link", index))
+                            .label("Apagar")
+                            .danger()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(
+                                cx.listener(move |this, _, window, cx| this.delete(id, window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new(("keep-link", index))
+                            .label("Manter")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.deleting = None;
+                                cx.notify();
+                            })),
+                    )
+            })
             .into_any_element()
     }
 
@@ -1168,7 +1204,10 @@ impl Render for AffiliateLinksSection {
                     .map(|warning| kit::info_notice(warning.clone(), cx).into_any_element()),
             )
             .when(self.adding, |section| section.child(self.render_adding(cx)))
-            .when(rows.is_empty(), |section| {
+            .when(!self.loaded, |section| {
+                section.child(kit::reading("os programas", cx))
+            })
+            .when(self.loaded && rows.is_empty(), |section| {
                 section.child(div().text_sm().text_color(t.text2).child(
                     "Nenhum programa da Hotmart, Kiwify, Monetizze, Eduzz ou Amazon ainda: eles \
                      aparecem aqui com a primeira comissão, ou antes dela em \"Nova afiliação\".",

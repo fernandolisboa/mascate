@@ -26,10 +26,10 @@ use gpui_kit::{
 };
 use mascate_catalog::{Catalog, Product};
 use mascate_commerce::{
-    CatalogProduct, Listing, ListingAvailability, ListingError, ListingStatus, ListingSync,
-    ListingToLink, Listings, MAX_AVAILABILITY_DAYS, MirroredStock, OnOrderListing, OnOrderTerms,
-    OrderSlots, PriceBreakdown, PriceScenario, PriceSuggestion, PricingError, SaleFee,
-    SalesChannel, SentPrice, SentPriceState, StockSend, SuggestedBy,
+    CatalogProduct, LinkedAll, Listing, ListingAvailability, ListingError, ListingStatus,
+    ListingSync, ListingToLink, Listings, MAX_AVAILABILITY_DAYS, MirroredStock, OnOrderListing,
+    OnOrderTerms, OrderSlots, PriceBreakdown, PriceScenario, PriceSuggestion, PricingError,
+    SaleFee, SalesChannel, SentPrice, SentPriceState, StockSend, SuggestedBy,
 };
 use mascate_integrations::ConnectionState;
 use mascate_kernel::{
@@ -274,6 +274,8 @@ pub struct ListingsScreen {
     ads: BTreeMap<String, String>,
     /// The listing to link whose row is open, and for what.
     step: Option<(RecordId, Step)>,
+    /// The owner asked to link every suggestion and has yet to confirm.
+    linking_all: bool,
     product_pick: Picker,
     product_name: Entity<InputState>,
     product_sku: Entity<InputState>,
@@ -281,6 +283,8 @@ pub struct ListingsScreen {
     syncing: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     /// The outcome of the last action on the whole screen.
     outcome: Option<Outcome>,
     /// The outcome of the last step on a row.
@@ -337,12 +341,14 @@ impl ListingsScreen {
             connections: Vec::new(),
             ads: BTreeMap::new(),
             step: None,
+            linking_all: false,
             product_pick: picker(window, cx),
             product_name: input("Nome do produto", window, cx),
             product_sku: input("SKU", window, cx),
             busy: false,
             syncing: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             row_outcome: None,
             price: None,
@@ -452,6 +458,7 @@ impl ListingsScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     this.syncing = false;
                     match read_back {
@@ -1029,6 +1036,114 @@ impl ListingsScreen {
                 this.outcome = Some(Outcome::Done(format!("Anúncio vinculado a {name}.").into()));
             },
         );
+    }
+
+    /// Links every suggestion in `links`, asked once and confirmed once.
+    fn link_suggested(
+        &mut self,
+        links: Vec<(RecordId, RecordId)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.linking_all = false;
+        self.row_outcome = None;
+        self.run(
+            window,
+            cx,
+            move |listings, _| async move { Ok(Some(listings.link_all(&links).await)) },
+            |this, all: LinkedAll, _, _| {
+                this.step = None;
+                this.outcome = Some(match all.failed.first() {
+                    None => Outcome::Done(linked_text(all.linked).into()),
+                    Some((_, error)) => Outcome::Failed(
+                        format!(
+                            "{}; {} não: {}",
+                            linked_text(all.linked),
+                            all.failed.len(),
+                            failure(error)
+                        )
+                        .into(),
+                    ),
+                });
+            },
+        );
+    }
+
+    /// "Vincular os 24 sugeridos", then its confirmation.
+    fn render_link_all(&self, shown: &[usize], cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = look(cx).tokens;
+        let suggested: Vec<(RecordId, RecordId, SuggestedBy)> = shown
+            .iter()
+            .filter_map(|at| {
+                let entry = &self.to_link[*at];
+                let suggestion = entry.suggestion?;
+                self.product(suggestion.product)?;
+                Some((entry.listing.id, suggestion.product, suggestion.by))
+            })
+            .collect();
+        // One alone has its own "Confirmar".
+        if suggested.len() < 2 {
+            return None;
+        }
+        let count = suggested.len();
+        if !self.linking_all {
+            return Some(
+                h_flex()
+                    .child(
+                        Button::new("link-all")
+                            .label(format!("Vincular os {count} sugeridos"))
+                            .icon(IconName::Check)
+                            .outline()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.linking_all = true;
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let by_sku = suggested
+            .iter()
+            .filter(|(.., by)| *by == SuggestedBy::SellerSku)
+            .count();
+        let links: Vec<(RecordId, RecordId)> = suggested
+            .into_iter()
+            .map(|(listing, product, _)| (listing, product))
+            .collect();
+        Some(
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .items_center()
+                .child(div().text_sm().text_color(t.text2).child(format!(
+                    "Vincular {count} anúncios ao produto sugerido? {by_sku} pelo SKU do \
+                     anúncio, {} pelo título.",
+                    count - by_sku
+                )))
+                .child(
+                    Button::new("confirm-link-all")
+                        .label("Vincular")
+                        .primary()
+                        .small()
+                        .disabled(self.busy)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.link_suggested(links.clone(), window, cx)
+                        })),
+                )
+                .child(
+                    Button::new("keep-unlinked")
+                        .label("Cancelar")
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.linking_all = false;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
     }
 
     fn link_picked(&mut self, listing: RecordId, window: &mut Window, cx: &mut Context<Self>) {
@@ -1924,7 +2039,6 @@ impl ListingsScreen {
 
 impl Render for ListingsScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = look(cx).tokens;
         let mut parts = ScreenParts::new("Anúncios");
         if listings(cx).is_none() || catalog::catalog(cx).is_none() {
             parts
@@ -1969,6 +2083,7 @@ impl Render for ListingsScreen {
                          um a partir do anúncio",
                         cx,
                     ))
+                    .children(self.render_link_all(&to_link, cx))
                     .child(
                         self.to_link_list
                             .rows(ids, px(12.), cx, move |this, at, cx| {
@@ -2017,16 +2132,23 @@ impl Render for ListingsScreen {
                 .child(kit::section_heading(heading))
                 .children(chips)
                 .map(|list| {
+                    if !self.loaded {
+                        return list.child(kit::reading("os anúncios", cx));
+                    }
                     if none_yet {
                         let on = filter
                             .only(&held)
                             .map(|kind| format!(" {}", sales_channels::on(kind)))
                             .unwrap_or_default();
-                        return list.child(div().text_sm().text_color(t.text2).child(format!(
-                            "Nenhum anúncio{on} ainda. Sincronize para trazer os anúncios \
-                             ativos e pausados da sua conta; cada variação vira um anúncio \
-                             próprio, vinculado ao produto que ela vende."
-                        )));
+                        return list.child(kit::empty_state(
+                            format!(
+                                "Nenhum anúncio{on} ainda. Sincronize para trazer os anúncios \
+                                 ativos e pausados da sua conta; cada variação vira um anúncio \
+                                 próprio, vinculado ao produto que ela vende."
+                            ),
+                            sales_channels::connect_first(cx),
+                            cx,
+                        ));
                     }
                     let list = list.child(self.filter.bar(&sifted, cx));
                     if sifted.rows.is_empty() {
@@ -2174,6 +2296,14 @@ fn orders(count: u32) -> String {
     match count {
         1 => "1 encomenda".into(),
         count => format!("{count} encomendas"),
+    }
+}
+
+/// "1 anúncio vinculado", "24 anúncios vinculados".
+fn linked_text(count: usize) -> String {
+    match count {
+        1 => "1 anúncio vinculado".to_owned(),
+        count => format!("{count} anúncios vinculados"),
     }
 }
 

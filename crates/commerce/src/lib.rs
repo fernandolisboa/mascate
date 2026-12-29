@@ -34,7 +34,7 @@ pub use fees::{
 };
 pub use freight::{freight_for_units, split_by_value};
 pub use listings::{
-    CatalogProduct, ChannelListing, ChannelStock, LinkSuggestion, Listing, ListingError,
+    CatalogProduct, ChannelListing, ChannelStock, LinkSuggestion, LinkedAll, Listing, ListingError,
     ListingStatus, ListingSync, ListingToLink, Listings, PRICE_APPLY_WINDOW, SalesChannel,
     SentPrice, SentPriceState, SuggestedBy, Variation,
 };

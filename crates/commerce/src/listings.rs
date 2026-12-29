@@ -215,6 +215,14 @@ pub struct ListingToLink {
     pub suggestion: Option<LinkSuggestion>,
 }
 
+/// What linking several Listings at once did.
+#[derive(Debug, Default)]
+pub struct LinkedAll {
+    pub linked: usize,
+    /// Each one that could not be linked, and why.
+    pub failed: Vec<(RecordId, ListingError)>,
+}
+
 /// What a Sync of listings did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ListingSync {
@@ -617,6 +625,19 @@ impl Listings {
         product: RecordId,
     ) -> Result<Listing, ListingError> {
         self.set_product(listing, Some(product)).await
+    }
+
+    /// Links each `(listing, product)` pair; one that fails does not stop
+    /// the others.
+    pub async fn link_all(&self, links: &[(RecordId, RecordId)]) -> LinkedAll {
+        let mut all = LinkedAll::default();
+        for &(listing, product) in links {
+            match self.link(listing, product).await {
+                Ok(_) => all.linked += 1,
+                Err(error) => all.failed.push((listing, error)),
+            }
+        }
+        all
     }
 
     /// Takes a Listing back to the ones still to link.

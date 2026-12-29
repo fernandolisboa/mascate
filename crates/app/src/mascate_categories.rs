@@ -65,6 +65,8 @@ pub struct MascateCategoriesSection {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
 }
 
@@ -82,6 +84,7 @@ impl MascateCategoriesSection {
             words: input("Ex.: moedor de café", window, cx),
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
         };
         section.refresh(window, cx);
@@ -121,6 +124,7 @@ impl MascateCategoriesSection {
             let (changed, categories, state) = working.await;
             let _ = this.update(cx, |this, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     this.connected = state == ConnectionState::Connected;
                     match categories {
@@ -295,7 +299,9 @@ impl MascateCategoriesSection {
     fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
         let mut list = v_flex().gap_2();
-        if self.categories.is_empty() {
+        if !self.loaded {
+            list = list.child(kit::reading("as categorias", cx));
+        } else if self.categories.is_empty() {
             list = list.child(div().text_sm().text_color(t.text2).child(
                 "Nenhuma categoria ainda. Crie uma para cada assunto que você quer garimpar, \
                  como Café ou Pets, e escolha as categorias do Mercado Livre que entram nela, \

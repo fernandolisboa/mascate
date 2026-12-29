@@ -496,6 +496,8 @@ pub struct AffiliateScreen {
     cancelled_list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     form: Option<Outcome>,
     outcome: Option<Outcome>,
     import: Entity<AmazonImportSection>,
@@ -609,6 +611,7 @@ impl AffiliateScreen {
             reversed_list: LongList::new("reversed-commissions"),
             cancelled_list: LongList::new("cancelled-commissions"),
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
             import,
@@ -756,6 +759,7 @@ impl AffiliateScreen {
             let (changed, snapshot) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match snapshot {
                         Ok(mut snapshot) => {
@@ -1566,7 +1570,8 @@ impl Render for AffiliateScreen {
                         .child(kit::section_heading(commissions_text(count)))
                         .child(self.render_filters(cx)),
                 )
-                .when(count == 0, |list| {
+                .when(!self.loaded, |list| list.child(kit::reading("as comissões", cx)))
+                .when(self.loaded && count == 0, |list| {
                     list.child(div().text_sm().text_color(t.text2).child(destination::text(
                         "Nenhuma comissão neste período. As da Hotmart, da Kiwify, da Eduzz, \
                          da Monetizze e da Shopee chegam sozinhas com a conexão em Configurações › Conexões; as da \
