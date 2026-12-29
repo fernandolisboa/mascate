@@ -114,6 +114,12 @@ pub struct Arrived {
     products: Vec<Product>,
 }
 
+/// One channel's answer about its Orders, or why there was none.
+pub struct Answer {
+    kind: SalesChannelKind,
+    orders: Result<Arrived, Failure>,
+}
+
 /// Why reading or saving the Orders failed, as the owner reads it.
 pub fn failure(error: &OrderError) -> String {
     match error {
@@ -272,28 +278,31 @@ pub fn sync_now(cx: &mut App) -> Option<Task<RoundOutcome>> {
     }))
 }
 
-/// Hands each channel's Orders to the owner as soon as they are in: the
-/// round goes on while the other channels answer.
-pub fn announcer(cx: &mut App) -> impl Fn(Arrived) + Send + Sync + 'static {
-    let (tell, mut told) = mpsc::unbounded::<Arrived>();
+/// Hands each channel's Orders, or why they failed, to the owner as soon as
+/// it answers: the round goes on while the others do.
+pub fn announcer(cx: &mut App) -> impl Fn(Answer) + Send + Sync + 'static {
+    let (tell, mut told) = mpsc::unbounded::<Answer>();
     cx.spawn(async move |cx| {
-        while let Some(arrived) = told.next().await {
+        while let Some(Answer { kind, orders }) = told.next().await {
             cx.update(|cx| {
-                notify(&arrived, cx);
+                if let Ok(arrived) = &orders {
+                    notify(arrived, cx);
+                }
+                background::answered(Job::Orders, kind.into(), orders.err(), cx);
                 cx.default_global::<OrderSyncs>().finished += 1;
             });
         }
     })
     .detach();
-    move |arrived| {
+    move |answer| {
         // Only fails once the app is closing.
-        let _ = tell.unbounded_send(arrived);
+        let _ = tell.unbounded_send(answer);
     }
 }
 
 /// An Order Sync of each of `channels`, all at once so a slow or failing
-/// one holds back no other (ADR 0042), each telling `arrived` when it goes
-/// through and then asking for the Fees and Money Releases. The stock still
+/// one holds back no other (ADR 0042), each telling `answered` how it went
+/// and then asking for the Fees and Money Releases. The stock still
 /// to send goes only after every channel answered about its Orders: a send
 /// before that could put back on sale a unit a buyer took since the last
 /// Sync (ADR 0017, ADR 0033), so every stock send goes through here.
@@ -302,12 +311,12 @@ pub async fn round(
     mirror: &StockMirror,
     catalog: &Catalog,
     channels: &[ChannelPorts],
-    arrived: impl Fn(Arrived) + Sync,
+    answered: impl Fn(Answer) + Sync,
 ) -> RoundOutcome {
     if channels.is_empty() {
         return None;
     }
-    let arrived = &arrived;
+    let answered = &answered;
     let (synced, stock) = thread::scope(|scope| {
         // Each channel drops its end once its Orders are in, or panics.
         let (answering, all_answered) = std::sync::mpsc::channel::<Infallible>();
@@ -316,7 +325,7 @@ pub async fn round(
             .map(|channel| {
                 let answering = answering.clone();
                 scope.spawn(move || {
-                    block_on(sync_channel(orders, catalog, channel, arrived, answering))
+                    block_on(sync_channel(orders, catalog, channel, answered, answering))
                 })
             })
             .collect();
@@ -342,7 +351,7 @@ async fn sync_channel(
     orders: &Orders,
     catalog: &Catalog,
     channel: &ChannelPorts,
-    arrived: &(impl Fn(Arrived) + Sync),
+    answered: &(impl Fn(Answer) + Sync),
     answering: std::sync::mpsc::Sender<Infallible>,
 ) -> ChannelRound {
     let kind = channel.kind();
@@ -355,16 +364,19 @@ async fn sync_channel(
         None => None,
     };
     drop(answering);
-    if let Some(Ok(synced)) = &synced {
-        let products = if synced.reached_reorder_point.is_empty() {
-            Vec::new()
-        } else {
-            catalog.products().await.unwrap_or_default()
+    if let Some(synced) = &synced {
+        let orders = match synced {
+            Ok(synced) => Ok(Arrived {
+                synced: synced.clone(),
+                products: if synced.reached_reorder_point.is_empty() {
+                    Vec::new()
+                } else {
+                    catalog.products().await.unwrap_or_default()
+                },
+            }),
+            Err(failure) => Err(failure.clone()),
         };
-        arrived(Arrived {
-            synced: synced.clone(),
-            products,
-        });
+        answered(Answer { kind, orders });
     }
     let fees = match &channel.billing {
         Some(billing) => orders.import_fees(billing.as_ref()).await.err(),
@@ -1919,7 +1931,7 @@ mod round_tests {
     }
 
     /// Two units on hand, each shop's listing linked to them, then a round.
-    async fn round_over(shops: Vec<Shop>, arrived: impl Fn(Arrived) + Sync) -> Round {
+    async fn round_over(shops: Vec<Shop>, answered: impl Fn(Answer) + Sync) -> Round {
         let store = Store::selling_and_promoting().await;
         let (database, clock, ids) = (&store.database, &store.clock, &store.ids);
         let purchases = PurchaseOrders::new(
@@ -1964,7 +1976,7 @@ mod round_tests {
             ids.clone(),
         );
         let catalog = Catalog::new(database.clone(), store.files(), clock.clone(), ids.clone());
-        round(&store.orders, &mirror, &catalog, &channels, arrived)
+        round(&store.orders, &mirror, &catalog, &channels, answered)
             .await
             .unwrap()
     }
@@ -1980,8 +1992,8 @@ mod round_tests {
         let quick = Shop::new(SalesChannelKind::MercadoLivre, &log);
 
         // Amazon answers only after Mercado Livre's Orders got to the owner.
-        let round = block_on(round_over(vec![slow, quick], |arrived| {
-            assert_eq!(arrived.synced.new, 1);
+        let round = block_on(round_over(vec![slow, quick], |answer| {
+            assert_eq!(answer.orders.ok().unwrap().synced.new, 1);
             let _ = tell.send(());
         }));
 
@@ -1996,6 +2008,34 @@ mod round_tests {
             kinds,
             [SalesChannelKind::Amazon, SalesChannelKind::MercadoLivre]
         );
+    }
+
+    #[test]
+    fn a_failing_channel_is_told_while_another_still_answers() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (tell, told) = channel();
+        let slow = Shop {
+            waits_for: Some(Mutex::new(told)),
+            ..Shop::new(SalesChannelKind::MercadoLivre, &log)
+        };
+        let refused = Shop {
+            orders: Err(PlatformError::Expired),
+            ..Shop::new(SalesChannelKind::Amazon, &log)
+        };
+        let failed = Mutex::new(Vec::new());
+
+        // Mercado Livre answers only after the refusal got to the owner.
+        block_on(round_over(vec![slow, refused], |answer| {
+            if let Err(failure) = answer.orders {
+                failed
+                    .lock()
+                    .unwrap()
+                    .push((answer.kind, failure.reconnect));
+                let _ = tell.send(());
+            }
+        }));
+
+        assert_eq!(*failed.lock().unwrap(), [(SalesChannelKind::Amazon, true)]);
     }
 
     #[test]

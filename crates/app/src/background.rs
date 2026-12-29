@@ -205,6 +205,20 @@ impl BackgroundFailures {
         self.0 = kept;
     }
 
+    /// Takes `failure` as all that is wrong with `job` on `party` now, and
+    /// leaves what is wrong with it elsewhere.
+    fn answered(&mut self, job: Job, party: Party, failure: Option<Failure>, now: Timestamp) {
+        let elsewhere = self
+            .0
+            .iter()
+            .filter(|entry| entry.job == job && entry.party != party)
+            .map(|entry| (entry.party, entry.failure.clone()));
+        let failures = elsewhere
+            .chain(failure.map(|failure| (party, failure)))
+            .collect();
+        self.ran(job, failures, now);
+    }
+
     fn refuses_login(&self, connection: Connection) -> bool {
         self.0
             .iter()
@@ -227,6 +241,17 @@ pub fn ran(job: Job, failures: Vec<(Party, Failure)>, cx: &mut App) {
     let before = current(cx);
     let mut now = before.clone();
     now.ran(job, failures, Utc::now());
+    if now != before {
+        cx.set_global(now);
+    }
+}
+
+/// Keeps how `job` went with `party` while the same run still waits for
+/// others.
+pub fn answered(job: Job, party: Party, failure: Option<Failure>, cx: &mut App) {
+    let before = current(cx);
+    let mut now = before.clone();
+    now.answered(job, party, failure, Utc::now());
     if now != before {
         cx.set_global(now);
     }
@@ -549,6 +574,29 @@ mod tests {
         assert_eq!(
             (shown[0].party, &shown[0].jobs[..]),
             (AMAZON, &[Job::Orders][..])
+        );
+    }
+
+    #[test]
+    fn an_answer_changes_only_what_it_is_about() {
+        let mut failures = BackgroundFailures::default();
+        failures.ran(Job::Orders, vec![(AMAZON, failed("fora do ar"))], at(0));
+        failures.ran(Job::Stock, vec![(MERCADO_LIVRE, failed("antigo"))], at(0));
+
+        failures.answered(Job::Orders, MERCADO_LIVRE, Some(refused()), at(5));
+        assert_eq!(in_all(&failures, &[]).len(), 3);
+
+        failures.answered(Job::Orders, MERCADO_LIVRE, None, at(6));
+        let left: Vec<(Party, Vec<Job>)> = in_all(&failures, &[])
+            .into_iter()
+            .map(|trouble| (trouble.party, trouble.jobs))
+            .collect();
+        assert_eq!(
+            left,
+            [
+                (MERCADO_LIVRE, vec![Job::Stock]),
+                (AMAZON, vec![Job::Orders])
+            ]
         );
     }
 
