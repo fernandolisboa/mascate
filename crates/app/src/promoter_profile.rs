@@ -19,6 +19,7 @@ use mascate_marketing::{
 };
 
 use crate::appearance::look;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
 use crate::kit;
@@ -251,10 +252,13 @@ pub(crate) fn coverage_view(coverage: &Coverage, cx: &App) -> AnyElement {
                 .min_w_0()
                 .text_sm()
                 .text_color(t.text2)
-                .child(detail)
+                .child(destination::text(detail, cx))
                 .children(
-                    check_again_text(channels_of(coverage), today())
-                        .map(|text| div().text_color(t.accent_text).child(text)),
+                    check_again_text(channels_of(coverage), today()).map(|text| {
+                        div()
+                            .text_color(t.accent_text)
+                            .child(destination::text(text, cx))
+                    }),
                 ),
         )
         .into_any_element()
@@ -689,7 +693,7 @@ impl PromoterProfileSection {
                             .text_color(t.text2)
                             .child(label),
                     )
-                    .child(div().flex_1().min_w_0().child(text))
+                    .child(div().flex_1().min_w_0().child(destination::text(text, cx)))
             }))
             .children(
                 check_again_text(&filled, today())
@@ -762,10 +766,11 @@ impl PromoterProfileSection {
             .child(area("Experiência", &self.experience))
             .child(area("Resultados que você pode provar", &self.results))
             .when(self.channels.is_empty(), |form| {
-                form.child(div().text_sm().text_color(t.text2).child(
+                form.child(div().text_sm().text_color(t.text2).child(destination::text(
                     "Sem canal de divulgação ainda. Crie um em Divulgação para dizer onde você \
                      publica e para quantas pessoas.",
-                ))
+                    cx,
+                )))
             })
             .children(channels)
             .child(

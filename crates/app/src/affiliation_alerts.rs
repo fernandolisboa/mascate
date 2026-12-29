@@ -62,6 +62,8 @@ pub struct AffiliationAlertsArea {
     stalled: Vec<Stalled>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     busy: bool,
     outcome: Option<Outcome>,
     fold: Fold,
@@ -74,12 +76,18 @@ impl AffiliationAlertsArea {
         let mut area = Self {
             stalled: Vec::new(),
             reads: 0,
+            loaded: false,
             busy: false,
             outcome: None,
             fold: Fold::default(),
         };
         area.refresh(cx);
         area
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     /// Whether no request on a Platform `context` shows waits for the owner.
@@ -113,6 +121,7 @@ impl AffiliationAlertsArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(stalled) => this.stalled = stalled,
                     Err(error) => {

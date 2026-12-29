@@ -13,8 +13,10 @@ use mascate_kernel::{Currency, RecordId};
 
 use super::{CHEVRON, LEAST_NAME, Shown, StockScreen, cost_text, product_label};
 use crate::appearance::look;
+use crate::destination::{self, Destination};
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
+use crate::parts::Place;
 use crate::table::{
     action_cell, count_cell, money_cell, row_name, table_heading, table_row, with_figures,
 };
@@ -93,15 +95,21 @@ pub(super) fn rows(stock: &Stock, low: &[LowStock], products: &[Product]) -> Vec
 impl StockScreen {
     pub(super) fn render_list(&self, shown: &Shown, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
+        if !self.loaded {
+            return kit::reading("o estoque", cx).into_any_element();
+        }
         if shown.rows.is_empty() {
-            return div()
-                .text_sm()
-                .text_color(t.text2)
-                .child(
-                    "Nada em estoque ainda. Registre uma ordem de compra em Compras e use \
-                     Receber quando ela chegar.",
-                )
-                .into_any_element();
+            return kit::empty_state(
+                "Nada em estoque ainda. Registre uma ordem de compra em Compras e use Receber \
+                 quando ela chegar.",
+                vec![destination::button(
+                    "go-purchases",
+                    "Registrar uma compra",
+                    Destination::Place(Place::Purchases),
+                )],
+                cx,
+            )
+            .into_any_element();
         }
         let sifted = self
             .filter

@@ -30,6 +30,7 @@ use crate::affiliate::{
 use crate::appearance::look;
 use crate::catalog::day;
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::forms::{Outcome, input, notice, parse_day};
 use crate::kit;
 use crate::preferences;
@@ -58,6 +59,8 @@ pub struct PayoutsSection {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     form: Option<Outcome>,
     outcome: Option<Outcome>,
     /// The Shopee Connection, once read.
@@ -87,6 +90,7 @@ impl PayoutsSection {
             deleting: None,
             busy: false,
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
             shopee: None,
@@ -155,6 +159,7 @@ impl PayoutsSection {
             let (changed, payouts) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match payouts {
                         Ok(payouts) => this.payouts = payouts,
@@ -495,7 +500,12 @@ impl PayoutsSection {
             };
             return v_flex()
                 .gap_2()
-                .child(div().text_sm().text_color(t.text2).child(why))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(why, cx)),
+                )
                 .children(confirm)
                 .children(proposal.of.is_some().then(|| discard_button(cx)))
                 .into_any_element();
@@ -599,8 +609,13 @@ impl PayoutsSection {
             .child(kit::section_heading("Repasse da Shopee"));
         if let Some(off) = shopee::validated_off(state) {
             return Some(
-                card.child(div().text_sm().text_color(t.text2).child(off))
-                    .into_any_element(),
+                card.child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(off, cx)),
+                )
+                .into_any_element(),
             );
         }
         let field = |label: &'static str, input: AnyElement| {
@@ -827,7 +842,10 @@ impl Render for PayoutsSection {
             ))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)))
             .children(self.covering.as_ref().map(|outcome| notice(outcome, cx)))
-            .when(payouts.is_empty(), |list| {
+            .when(!self.loaded, |list| {
+                list.child(kit::reading("os repasses", cx))
+            })
+            .when(self.loaded && payouts.is_empty(), |list| {
                 list.child(
                     div()
                         .text_sm()

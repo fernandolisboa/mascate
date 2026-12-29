@@ -7,19 +7,23 @@ use crate::appearance::{Tokens, look};
 use crate::attention::counted;
 use crate::background::BackgroundFailuresArea;
 use crate::backups;
-use crate::event_alerts::EventAlertsArea;
+use crate::connections::AppConnections;
+use crate::destination::{self, Destination};
+use crate::event_alerts::{EventAlertsArea, OpenCalendar};
 use crate::kit;
 use crate::layout;
-use crate::low_stock::LowStockArea;
+use crate::low_stock::{LowStockArea, OpenLowStock};
 use crate::on_order_risk::OnOrderRiskArea;
-use crate::order_alerts::OrderAlertsArea;
+use crate::order_alerts::{OpenOrders, OrderAlertsArea};
 use crate::parts::{Place, ScreenParts};
 use crate::preferences;
-use crate::question_alerts::QuestionAlertsArea;
+use crate::question_alerts::{OpenQuestions, QuestionAlertsArea};
 use crate::reminders::RemindersArea;
 use crate::reputation_alerts::ReputationAlertsArea;
+use crate::settings::SettingsTab;
 use crate::updates::UpdateNotice;
 use crate::work_context::WorkContext;
+use mascate_integrations::{Connection, ConnectionState};
 
 /// One part of Hoje that may need attention.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +114,8 @@ pub struct Home {
     pub affiliation_alerts: Entity<AffiliationAlertsArea>,
     pub event_alerts: Entity<EventAlertsArea>,
     reminders: Entity<RemindersArea>,
+    /// Whether no account was ever connected: the first run.
+    nothing_connected: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -134,7 +140,7 @@ impl Home {
             cx.observe(&affiliation_alerts, |_, _, cx| cx.notify()),
             cx.observe(&event_alerts, |_, _, cx| cx.notify()),
         ];
-        Self {
+        let mut home = Self {
             problem,
             update: cx.new(UpdateNotice::new),
             background,
@@ -146,12 +152,38 @@ impl Home {
             affiliation_alerts,
             event_alerts,
             reminders: cx.new(RemindersArea::new),
+            nothing_connected: false,
             _subscriptions: subscriptions,
-        }
+        };
+        home.read_connections(cx);
+        home
+    }
+
+    /// Sees whether any account is connected, off the UI thread: it asks the
+    /// credential store.
+    fn read_connections(&mut self, cx: &mut Context<Self>) {
+        let Some(connections) = cx.try_global::<AppConnections>() else {
+            return;
+        };
+        let connections = connections.0.clone();
+        let reading = cx.background_executor().spawn(async move {
+            Connection::ALL
+                .into_iter()
+                .all(|connection| never_connected(&connections.state(connection)))
+        });
+        cx.spawn(async move |this, cx| {
+            let nothing_connected = reading.await;
+            let _ = this.update(cx, |this, cx| {
+                this.nothing_connected = nothing_connected;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Reads what needs attention again, as when the screen comes into view.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.read_connections(cx);
         self.background.update(cx, BackgroundFailuresArea::refresh);
         self.order_alerts.update(cx, OrderAlertsArea::refresh);
         self.question_alerts.update(cx, QuestionAlertsArea::refresh);
@@ -168,6 +200,8 @@ impl Home {
 /// An [`Area`] in one frame.
 struct Shown {
     area: Area,
+    /// False until what it shows was read.
+    loaded: bool,
     empty: bool,
     /// How much in it waits for the owner; none when all it has to say is
     /// that it could not be read.
@@ -243,8 +277,19 @@ impl Home {
                 )
             }
         };
+        let loaded = match area {
+            Area::Background => true,
+            Area::Orders => self.order_alerts.read(cx).is_loaded(),
+            Area::Questions => self.question_alerts.read(cx).is_loaded(),
+            Area::OnOrderRisk => self.on_order_risk.read(cx).is_loaded(),
+            Area::LowStock => self.low_stock.read(cx).is_loaded(),
+            Area::Affiliations => self.affiliation_alerts.read(cx).is_loaded(),
+            Area::Reputation => self.reputation_alerts.read(cx).is_loaded(),
+            Area::SalesEvents => self.event_alerts.read(cx).is_loaded(),
+        };
         Shown {
             area,
+            loaded,
             empty,
             waiting,
             content,
@@ -252,9 +297,85 @@ impl Home {
     }
 }
 
+/// What the first run shows: nothing can need attention before an account
+/// is connected.
+fn invite(cx: &App) -> AnyElement {
+    let t = look(cx).tokens;
+    v_flex()
+        .gap_2()
+        .items_start()
+        .p_4()
+        .rounded(t.radius_lg)
+        .border(t.border_width)
+        .border_color(t.frame)
+        .bg(t.surface)
+        .child(div().text_lg().child("Conecte uma conta para começar"))
+        .child(div().text_color(t.text2).child(
+            "Com uma conta de vendedor ou de afiliado conectada, o Mascate traz os pedidos, \
+             as perguntas e as comissões, e mostra aqui o que pede a sua atenção.",
+        ))
+        .child(destination::button(
+            "first-connection",
+            "Conectar uma conta",
+            Destination::Settings(SettingsTab::Connections),
+        ))
+        .into_any_element()
+}
+
+/// Whether the owner never set this Connection up.
+fn never_connected(state: &ConnectionState) -> bool {
+    matches!(
+        state,
+        ConnectionState::NotConfigured | ConnectionState::AwaitingApproval
+    )
+}
+
+impl Home {
+    /// The count of one area, which takes the owner to its screen.
+    fn summary_tag(
+        &self,
+        area: Area,
+        waiting: usize,
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tag = kit::tag(area.summed(waiting), area.ink(t), cx);
+        if area == Area::Background {
+            // It is the area right below.
+            return tag.into_any_element();
+        }
+        div()
+            .id(("summary", area as usize))
+            .cursor_pointer()
+            .child(tag)
+            .on_click(cx.listener(move |home, _, window, cx| home.open(area, window, cx)))
+            .into_any_element()
+    }
+
+    /// Opens the screen of `area`, on the rows it counts.
+    fn open(&mut self, area: Area, window: &mut Window, cx: &mut Context<Self>) {
+        match area {
+            Area::Background => {}
+            Area::Orders => self.order_alerts.update(cx, |_, cx| cx.emit(OpenOrders)),
+            Area::Questions => self
+                .question_alerts
+                .update(cx, |_, cx| cx.emit(OpenQuestions)),
+            Area::OnOrderRisk | Area::Reputation => {
+                destination::go(Destination::Place(Place::Reputation), window, cx)
+            }
+            Area::LowStock => self.low_stock.update(cx, |_, cx| cx.emit(OpenLowStock)),
+            Area::Affiliations => {
+                destination::go(Destination::Place(Place::GuidedFlow), window, cx)
+            }
+            Area::SalesEvents => self.event_alerts.update(cx, |_, cx| cx.emit(OpenCalendar)),
+        }
+    }
+}
+
 impl Render for Home {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = look(cx).tokens;
+        let first_run = self.problem.is_none() && self.nothing_connected;
         let (title, detail) = match &self.problem {
             None => (
                 SharedString::from("Nada precisa da sua atenção agora"),
@@ -276,6 +397,10 @@ impl Render for Home {
             .map(|area| self.shown(area, context, cx))
             .collect();
         let attention = shown.iter().any(|shown| !shown.empty);
+        let reading = shown.iter().any(|shown| !shown.loaded);
+        if first_run {
+            parts.content.push(invite(cx));
+        }
         if self.problem.is_none() && attention {
             let waiting: Vec<(Area, usize)> = shown
                 .iter()
@@ -284,20 +409,30 @@ impl Render for Home {
                 .collect();
             // One area says how much waits in it by itself.
             if waiting.len() > 1 {
+                let tags: Vec<AnyElement> = waiting
+                    .into_iter()
+                    .map(|(area, waiting)| self.summary_tag(area, waiting, &t, cx))
+                    .collect();
                 parts.content.push(
                     h_flex()
                         .flex_wrap()
                         .gap_2()
-                        .children(waiting.into_iter().map(|(area, waiting)| {
-                            kit::tag(area.summed(waiting), area.ink(&t), cx)
-                        }))
+                        .children(tags)
                         .into_any_element(),
                 );
             }
+            // An empty area draws nothing, but would still take the gap between two.
+            parts.content.extend(
+                shown
+                    .into_iter()
+                    .filter(|shown| !shown.empty)
+                    .map(|shown| shown.content),
+            );
+        } else if self.problem.is_none() && reading {
             parts
                 .content
-                .extend(shown.into_iter().map(|shown| shown.content));
-        } else {
+                .push(kit::reading("o que pede a sua atenção", cx).into_any_element());
+        } else if !first_run {
             parts.content.push(
                 v_flex()
                     .flex_1()

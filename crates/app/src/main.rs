@@ -24,6 +24,7 @@ mod crawler_search;
 mod crawlers;
 mod credential_guides;
 mod dashboard;
+mod destination;
 mod drafts;
 mod eduzz;
 mod error_log;
@@ -49,6 +50,7 @@ mod mascate_categories;
 mod mercado_livre;
 mod merge_import;
 mod monetizze;
+mod notification;
 mod offer_posts;
 mod offers;
 mod on_order_risk;
@@ -596,9 +598,18 @@ fn main() {
             })
             .detach();
 
-            // Clicking a notification (a new Order, low stock) brings the window back.
+            // Clicking a notification (a new Order, low stock) brings the window back
+            // on what it is about.
             let problem = problem_text.clone();
-            cx.on_system_notification_response(move |_, cx| show_home(problem.clone(), cx));
+            cx.on_system_notification_response(move |response, cx| {
+                show_home(problem.clone(), cx);
+                let Some(about) = notification::destination(&response.tag) else {
+                    return;
+                };
+                if let Some(window) = cx.windows().into_iter().next() {
+                    let _ = window.update(cx, |_, window, cx| destination::go(about, window, cx));
+                }
+            });
 
             show_home(problem_text, cx);
         });

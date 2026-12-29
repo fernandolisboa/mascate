@@ -253,6 +253,8 @@ pub struct SpendsSection {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     /// Set on the Passo a passo's section: the channels it shows.
     focused: Option<Vec<RecordId>>,
@@ -270,6 +272,7 @@ impl SpendsSection {
             preview: None,
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             focused: None,
             _changes: cx.observe_global::<SpendChanges>(Self::refresh),
@@ -335,6 +338,7 @@ impl SpendsSection {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok((spent, list)) => {
                         this.recent = recent_by_channel(spent);
@@ -931,7 +935,7 @@ impl SpendsSection {
             .border(t.border_width)
             .border_color(t.border)
             .bg(t.raised)
-            .when(spends.is_empty(), |list| {
+            .when(self.loaded && spends.is_empty(), |list| {
                 list.child(
                     div()
                         .text_sm()

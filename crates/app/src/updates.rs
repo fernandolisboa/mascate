@@ -24,6 +24,7 @@ use mascate_platform::{
 
 use crate::appearance::look;
 use crate::background::{self, Job, Party};
+use crate::destination;
 use crate::failures;
 use crate::kit;
 use crate::ordered_saves::OrderedSaves;
@@ -604,7 +605,12 @@ impl Render for UpdatesSection {
                             .child(silent_hint),
                     ),
             )
-            .child(div().text_sm().text_color(t.text2).child(status))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(t.text2)
+                    .child(destination::text(status, cx)),
+            )
             .when_some(app.error.clone(), |section, error| {
                 section.child(kit::error_notice(error, cx))
             })

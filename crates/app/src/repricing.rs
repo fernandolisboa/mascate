@@ -28,6 +28,7 @@ use mascate_kernel::{Currency, Money, PlatformError, RecordId, SalesChannelKind,
 use crate::appearance::look;
 use crate::background::{self, Failure, Job};
 use crate::catalog;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, input, notice};
 use crate::kit;
@@ -573,7 +574,11 @@ impl RepricingPanel {
         let mut controls = v_flex().gap_2();
         if let Some(repriced) = &self.repriced {
             controls = controls
-                .child(div().text_sm().child(status_text(self.kind, repriced)))
+                .child(
+                    div()
+                        .text_sm()
+                        .child(destination::text(status_text(self.kind, repriced), cx)),
+                )
                 .child(div().text_xs().text_color(t.text2).child(format!(
                     "Entre {} e {}, desde {}.",
                     repriced.limits.minimum.to_pt_br(),
@@ -603,7 +608,12 @@ impl RepricingPanel {
                         .child("Venda no mínimo:"),
                 )
                 .child(breakdown_line(&check.breakdown, cx))
-                .children(lowest.map(|text| div().text_xs().text_color(t.text2).child(text)))
+                .children(lowest.map(|text| {
+                    div()
+                        .text_xs()
+                        .text_color(t.text2)
+                        .child(destination::text(text, cx))
+                }))
                 .child(
                     h_flex()
                         .gap_2()
@@ -675,10 +685,9 @@ impl RepricingPanel {
                             .on_click(cx.listener(|this, _, window, cx| this.turn_off(window, cx)))
                     })),
             )
-            .child(div().text_xs().text_color(t.text2).child(
+            .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "O mínimo precisa manter a margem mínima de Configurações › Vendas › Preços e margens \
-                 depois da tarifa, do frete, do imposto e do custo médio.",
-            ))
+                 depois da tarifa, do frete, do imposto e do custo médio.", cx)))
             .into_any_element()
     }
 

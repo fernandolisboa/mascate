@@ -39,6 +39,7 @@ use mascate_marketing::SellerTool;
 use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination;
 use crate::failures;
 use crate::forms::{
     Choice, Outcome, Picker, channel_report, day_text, input, notice, parse_day, picker, refill,
@@ -358,6 +359,8 @@ pub struct PromotionsScreen {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -400,6 +403,7 @@ impl PromotionsScreen {
             syncing: false,
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -484,6 +488,7 @@ impl PromotionsScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match snapshot {
                     Ok(snapshot) => this.show(snapshot, window, cx),
                     Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
@@ -605,6 +610,7 @@ impl PromotionsScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match margins {
                     Ok(margins) => this.margins = margins,
                     Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
@@ -1464,14 +1470,16 @@ impl PromotionsScreen {
             SalesChannelKind::Shopee => "Descontos da loja",
             _ => "Campanhas e cupons",
         };
-        let body = if shown.is_empty() {
+        let body = if !self.loaded {
+            kit::reading("as promoções", cx).into_any_element()
+        } else if shown.is_empty() {
             muted(
                 format!(
                     "Nenhuma promoção sua em andamento ou agendada. Crie acima; as que você criar \
                      {} aparecem depois de Atualizar.",
                     on(self.channel)
                 ),
-                &t,
+                cx,
             )
         } else {
             v_flex()
@@ -1599,8 +1607,10 @@ impl PromotionsScreen {
                 None => by_listing.push((item, vec![(index, offer)])),
             }
         }
-        let body = if by_listing.is_empty() {
-            muted("Nenhum anúncio em promoção agora.", &t)
+        let body = if !self.loaded {
+            kit::reading("os anúncios em promoção", cx).into_any_element()
+        } else if by_listing.is_empty() {
+            muted("Nenhum anúncio em promoção agora.", cx)
         } else {
             v_flex()
                 .gap_2()
@@ -1861,11 +1871,12 @@ fn section(title: &str, body: AnyElement, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-fn muted(text: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+#[track_caller]
+fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .text_sm()
-        .text_color(t.text2)
-        .child(text.into())
+        .text_color(look(cx).tokens.text2)
+        .child(destination::text(text, cx))
         .into_any_element()
 }
 

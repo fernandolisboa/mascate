@@ -24,6 +24,7 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, day, product_choice};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Choice, Outcome, Picker, input, notice, parse_day, picker, refill};
 use crate::kit;
@@ -129,6 +130,8 @@ pub struct PurchasesScreen {
     list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     form: Option<Outcome>,
     outcome: Option<Outcome>,
 }
@@ -156,6 +159,7 @@ impl PurchasesScreen {
             busy: false,
             list: LongList::new("purchases"),
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
         };
@@ -215,6 +219,7 @@ impl PurchasesScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok((suppliers, products, orders, lines)) => {
@@ -752,11 +757,11 @@ impl PurchasesScreen {
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Escolha o fornecedor")
-                                .empty(|_, _| {
-                                    div()
-                                        .p_2()
-                                        .text_sm()
-                                        .child("Cadastre fornecedores em Ofertas.")
+                                .empty(|_, cx| {
+                                    div().p_2().text_sm().child(destination::text(
+                                        "Cadastre fornecedores em Ofertas.",
+                                        cx,
+                                    ))
                                 })
                                 .into_any_element(),
                         )),
@@ -800,11 +805,11 @@ impl PurchasesScreen {
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Escolha o produto")
-                                .empty(|_, _| {
-                                    div()
-                                        .p_2()
-                                        .text_sm()
-                                        .child("Crie produtos a partir de ofertas em Ofertas.")
+                                .empty(|_, cx| {
+                                    div().p_2().text_sm().child(destination::text(
+                                        "Crie produtos a partir de ofertas em Ofertas.",
+                                        cx,
+                                    ))
                                 })
                                 .into_any_element(),
                         )),
@@ -1211,7 +1216,10 @@ impl Render for PurchasesScreen {
             v_flex()
                 .gap_3()
                 .child(kit::section_heading("Ordens de compra"))
-                .when(self.orders.is_empty(), |list| {
+                .when(!self.loaded, |list| {
+                    list.child(kit::reading("as compras", cx))
+                })
+                .when(self.loaded && self.orders.is_empty(), |list| {
                     list.child(div().text_sm().text_color(t.text2).child(
                         "Nenhuma ordem de compra ainda. Registre o que você comprou de um \
                          fornecedor; quando chegar, use Receber para dar entrada no estoque.",

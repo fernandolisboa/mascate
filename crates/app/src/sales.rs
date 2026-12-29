@@ -29,6 +29,7 @@ use crate::ad_groups::AdGroupsPanel;
 use crate::ads::{self, AdsSyncs};
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
@@ -137,6 +138,8 @@ pub struct SalesScreen {
     ad_groups: Entity<AdGroupsPanel>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     filter: ListFilter<Self, SaleSituation>,
     /// What each sale is found by, in the order of `sold`.
@@ -165,6 +168,7 @@ impl SalesScreen {
             campaigns: cx.new(|cx| AdCampaignsPanel::new(window, cx)),
             ad_groups: cx.new(|cx| AdGroupsPanel::new(window, cx)),
             reads: 0,
+            loaded: false,
             outcome: None,
             filter: ListFilter::new(
                 "Produto, pedido ou comprador",
@@ -242,6 +246,7 @@ impl SalesScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(snapshot) => {
                         this.sold = snapshot.sold;
@@ -304,6 +309,7 @@ impl SalesScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 if let (SalesChannelKind::MercadoLivre, Ok(report)) = (kind, &report) {
                     let suggested = report
                         .products
@@ -382,11 +388,12 @@ impl SalesScreen {
                     .child(figure("Custo", cost))
                     .child(figure("Margem realizada", margin)),
             )
-            .children(
-                caveats
-                    .into_iter()
-                    .map(|text| div().text_sm().text_color(t.text2).child(text)),
-            )
+            .children(caveats.into_iter().map(|text| {
+                div()
+                    .text_sm()
+                    .text_color(t.text2)
+                    .child(destination::text(text, cx))
+            }))
             .into_any_element()
     }
 }
@@ -398,7 +405,12 @@ impl SalesScreen {
     /// break-even, and each campaign.
     fn render_ads(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = look(cx).tokens;
-        let note = |text: String| div().text_sm().text_color(t.text2).child(text);
+        let note = |text: String, cx: &App| {
+            div()
+                .text_sm()
+                .text_color(t.text2)
+                .child(destination::text(text, cx))
+        };
         let context = preferences::work_context(cx);
         let shown: Vec<&(SalesChannelKind, AdsView)> = self
             .ads
@@ -411,17 +423,20 @@ impl SalesScreen {
         let mut section = v_flex().gap_3().child(kit::section_heading("Product Ads"));
         for (kind, view) in shown {
             let body = match view {
-                AdsView::Locked => note(format!(
-                    "O Product Ads libera com {}. Até lá esta parte fica oculta; quando a \
+                AdsView::Locked => note(
+                    format!(
+                        "O Product Ads libera com {}. Até lá esta parte fica oculta; quando a \
                      reputação chegar lá, ela mostra o custo, as vendas atribuídas e o ROAS de \
                      cada produto, e o custo entra na margem de cada venda. Acompanhe em \
                      Reputação.",
-                    SellerTool::ProductAds.requirement()
-                ))
+                        SellerTool::ProductAds.requirement()
+                    ),
+                    cx,
+                )
                 .into_any_element(),
-                AdsView::NoAccount(at) => note(no_account(*kind, *at)).into_any_element(),
+                AdsView::NoAccount(at) => note(no_account(*kind, *at), cx).into_any_element(),
                 AdsView::Reading => {
-                    note("Calculando o ROAS de cada produto…".into()).into_any_element()
+                    note("Calculando o ROAS de cada produto…".into(), cx).into_any_element()
                 }
                 AdsView::Failed(error) => kit::error_notice(error.clone(), cx).into_any_element(),
                 AdsView::Read { report, last_sync } => {
@@ -763,11 +778,12 @@ pub fn margin_detail(margin: &RealizedMargin, channel: SalesChannelKind, cx: &Ap
                 ),
         )
         .child(div().text_xs().text_color(t.text2).child(parts.join(" − ")))
-        .children(
-            notes
-                .into_iter()
-                .map(|note| div().text_xs().text_color(t.text2).child(note)),
-        )
+        .children(notes.into_iter().map(|note| {
+            div()
+                .text_xs()
+                .text_color(t.text2)
+                .child(destination::text(note, cx))
+        }))
         .into_any_element()
 }
 

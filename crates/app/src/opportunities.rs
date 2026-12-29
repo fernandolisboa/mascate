@@ -22,6 +22,7 @@ use mascate_kernel::{Currency, ListingType, Money, Percentage, RecordId, Timesta
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, failure};
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, input, notice, percent_text};
 use crate::kit;
@@ -110,6 +111,8 @@ pub struct OpportunitiesScreen {
     list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     /// The outcome of the last action on the whole screen.
     outcome: Option<Outcome>,
     /// The outcome of the last step on a row.
@@ -156,6 +159,7 @@ impl OpportunitiesScreen {
             syncing: false,
             list: LongList::new("opportunities"),
             reads: 0,
+            loaded: false,
             outcome: None,
             row_outcome: None,
             _subscriptions: subscriptions,
@@ -230,6 +234,7 @@ impl OpportunitiesScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     this.syncing = false;
                     match read_back {
@@ -542,12 +547,15 @@ impl OpportunitiesScreen {
             .border_color(t.frame)
             .bg(t.surface)
             .child(kit::section_heading("Premissas do cálculo"))
-            .child(div().text_sm().text_color(t.text2).child(format!(
-                "A tarifa vem do Mercado Livre para a categoria e o preço; sem ela, vale a \
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
+                format!(
+                    "A tarifa vem do Mercado Livre para a categoria e o preço; sem ela, vale a \
                  tarifa estimada. O frete estimado entra a partir de R$ 79,00, quando o frete \
                  grátis é obrigatório, e vale também para a sugestão de preço dos anúncios. O \
                  imposto ({}) vem de Configurações › Vendas › Preços e margens.",
-                self.tax.to_pt_br()
+                    self.tax.to_pt_br()
+                ),
+                cx,
             )))
             .child(
                 h_flex()
@@ -915,10 +923,20 @@ impl OpportunitiesScreen {
                     )))
                 }),
         );
+        if !self.loaded {
+            return section
+                .child(kit::reading("os mais vendidos", cx))
+                .into_any_element();
+        }
         if self.best_sellers.is_empty() {
             let text = best_sellers_missing(self.followed.len(), self.last_sync.is_some());
             return section
-                .child(div().text_sm().text_color(t.text2).child(text))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(text, cx)),
+                )
                 .into_any_element();
         }
         let chosen = self.best_seller_category;
@@ -1042,7 +1060,9 @@ impl Render for OpportunitiesScreen {
             1 => "1 oportunidade".to_owned(),
             count => format!("{count} oportunidades"),
         };
-        let empty = if self.filter == OpportunityFilter::default() {
+        let empty = if !self.loaded {
+            "Lendo as oportunidades…".to_owned()
+        } else if self.filter == OpportunityFilter::default() {
             no_opportunities(self.offers, self.last_sync.is_some())
         } else {
             "Nenhuma oportunidade passa nesses filtros.".to_owned()

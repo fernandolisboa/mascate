@@ -28,6 +28,8 @@ pub struct QuestionAlertsArea {
     now: Option<Timestamp>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
@@ -42,11 +44,17 @@ impl QuestionAlertsArea {
             names: BTreeMap::new(),
             now: None,
             reads: 0,
+            loaded: false,
             error: None,
             _subscriptions: subscriptions,
         };
         area.refresh(cx);
         area
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     pub fn is_empty(&self) -> bool {
@@ -83,6 +91,7 @@ impl QuestionAlertsArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok((waiting, names, now)) => {
                         this.waiting = waiting;

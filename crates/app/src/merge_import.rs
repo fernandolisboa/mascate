@@ -19,6 +19,7 @@ use mascate_platform::{
 
 use crate::appearance::look;
 use crate::connections::connection_name;
+use crate::destination;
 use crate::failures;
 use crate::kit;
 
@@ -226,16 +227,18 @@ pub fn report_view(report: &MergeReport, cx: &App) -> Div {
                         .child(div().text_sm().font_medium().child(records.noun.clone()))
                         .child(div().text_sm().text_color(t.text2).child(counts(records))),
                 )
-                .children(
-                    lines
-                        .into_iter()
-                        .map(|line| div().text_sm().text_color(t.text2).child(line)),
-                )
-                .children(
-                    left_out
-                        .into_iter()
-                        .map(|line| div().text_sm().text_color(t.danger).child(line)),
-                ),
+                .children(lines.into_iter().map(|line| {
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(line, cx))
+                }))
+                .children(left_out.into_iter().map(|line| {
+                    div()
+                        .text_sm()
+                        .text_color(t.danger)
+                        .child(destination::text(line, cx))
+                })),
         );
     }
     view

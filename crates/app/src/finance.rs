@@ -19,6 +19,7 @@ use mascate_marketing::ProductAds;
 
 use crate::ads;
 use crate::appearance::look;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, input, notice};
 use crate::orders;
@@ -195,11 +196,12 @@ impl Render for FinanceSection {
             .border(t.border_width)
             .border_color(t.frame)
             .bg(t.surface)
-            .child(div().text_sm().text_color(t.text2).child(
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "Quando as vendas dos últimos 12 meses passarem deste limite, a tela Hoje mostra \
                  um lembrete sobre formalizar o negócio. Ele não bloqueia nada; o Painel mostra \
                  quanto já foi vendido.",
-            ))
+                cx,
+            )))
             .child(
                 h_flex()
                     .flex_wrap()

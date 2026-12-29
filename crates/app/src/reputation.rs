@@ -31,12 +31,15 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::mercado_livre;
+use crate::notification;
+use crate::parts::Place;
 use crate::parts::ScreenParts;
 
 /// The app's Reputation; absent when the database did not open.
@@ -150,7 +153,7 @@ pub fn finished(outcome: &Result<Option<Round>, Failure>, cx: &mut App) {
 
 fn notify_unlocked(tool: SellerTool, cx: &App) {
     cx.show_system_notification(SystemNotification {
-        tag: format!("unlocked-{}", tool.name()).into(),
+        tag: notification::tag(&Destination::Place(Place::Reputation), tool.name()).into(),
         title: unlocked_title(tool).into(),
         body: format!(
             "Sua reputação chegou ao que o Mercado Livre pede: {}.",
@@ -177,7 +180,7 @@ fn notify_arrived(arrived: &[ArrivedReview], names: &BTreeMap<String, String>, c
         listed.sort();
         listed.dedup();
         cx.show_system_notification(SystemNotification {
-            tag: "low-reviews".into(),
+            tag: notification::tag(&Destination::Place(Place::Reputation), "reviews").into(),
             title: format!("{} avaliações baixas no Mercado Livre", arrived.len()).into(),
             body: format!("Em {}.", listed.join(", ")).into(),
             actions: Vec::new(),
@@ -186,7 +189,11 @@ fn notify_arrived(arrived: &[ArrivedReview], names: &BTreeMap<String, String>, c
     }
     for review in arrived {
         cx.show_system_notification(SystemNotification {
-            tag: format!("review-{}", review.review.id).into(),
+            tag: notification::tag(
+                &Destination::Place(Place::Reputation),
+                &review.review.id.to_string(),
+            )
+            .into(),
             title: format!(
                 "Avaliação de {} no Mercado Livre",
                 stars_text(review.review.rating)
@@ -299,6 +306,8 @@ pub struct ReputationScreen {
     syncing: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -314,6 +323,7 @@ impl ReputationScreen {
             connection: None,
             syncing: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -347,6 +357,7 @@ impl ReputationScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match snapshot {
                     Ok(snapshot) => {
                         this.standing = snapshot.standing;
@@ -439,15 +450,24 @@ impl ReputationScreen {
     fn render_reputation(&self, cx: &App) -> AnyElement {
         let t = look(cx).tokens;
         let Some(standing) = &self.standing else {
-            return section(
-                "Reputação",
-                muted(
+            let body = if self.loaded {
+                let connect = (!self.connected()).then(|| {
+                    destination::button(
+                        "connect-reputation",
+                        "Conectar o Mercado Livre",
+                        Destination::Connection(Connection::MercadoLivre),
+                    )
+                });
+                kit::empty_state(
                     "Ainda sem leitura. Conecte a conta do Mercado Livre e clique em Atualizar; \
                      depois o app lê a reputação a cada hora.",
-                    &t,
-                ),
-                &t,
-            );
+                    connect.into_iter().collect(),
+                    cx,
+                )
+            } else {
+                kit::reading("a reputação", cx)
+            };
+            return section("Reputação", body.into_any_element(), &t);
         };
         let reputation = &standing.reputation;
         let (color, ink) = match reputation.color {
@@ -468,7 +488,7 @@ impl ReputationScreen {
             lines.push(muted(
                 "O Mercado Livre dá a cor depois das primeiras vendas; até lá as métricas \
                  abaixo já mostram onde você está.",
-                &t,
+                cx,
             ));
         }
         if let Some(until) = reputation.protected_until {
@@ -487,7 +507,7 @@ impl ReputationScreen {
                      contam quando a proteção acaba.{real}",
                     catalog::day(until)
                 ),
-                &t,
+                cx,
             ));
         }
         let body = v_flex()
@@ -569,10 +589,11 @@ impl ReputationScreen {
             v_flex()
                 .gap_2()
                 .children(rows)
-                .child(div().text_xs().text_color(t.text2).child(
+                .child(div().text_xs().text_color(t.text2).child(destination::text(
                     "Quando uma delas é liberada, o app avisa uma vez, aqui, em Hoje e numa \
                      notificação.",
-                ))
+                    cx,
+                )))
                 .into_any_element(),
             &t,
         )
@@ -580,12 +601,20 @@ impl ReputationScreen {
 
     fn render_products(&self, cx: &App) -> AnyElement {
         let t = look(cx).tokens;
-        let body = if self.products.is_empty() {
-            muted(
+        let body = if !self.loaded {
+            kit::reading("as avaliações", cx).into_any_element()
+        } else if self.products.is_empty() {
+            kit::empty_state(
                 "Nenhum anúncio aberto. Sincronize em Anúncios; as avaliações de cada um são \
                  lidas junto com a reputação.",
-                &t,
+                vec![destination::button(
+                    "go-listings",
+                    "Ir para Anúncios",
+                    Destination::Place(Place::Listings),
+                )],
+                cx,
             )
+            .into_any_element()
         } else {
             v_flex()
                 .gap_2()
@@ -604,7 +633,7 @@ impl ReputationScreen {
         let body = if self.low.is_empty() {
             muted(
                 format!("Nenhuma avaliação de {} ou menos.", stars_text(LOW_RATING)),
-                &t,
+                cx,
             )
         } else {
             v_flex()
@@ -856,11 +885,12 @@ fn section(title: &str, body: AnyElement, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-fn muted(text: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+#[track_caller]
+fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .text_sm()
-        .text_color(t.text2)
-        .child(text.into())
+        .text_color(look(cx).tokens.text2)
+        .child(destination::text(text, cx))
         .into_any_element()
 }
 

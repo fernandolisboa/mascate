@@ -28,6 +28,7 @@ use mascate_marketing::{
 
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -173,6 +174,8 @@ pub struct PromotionScreen {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     form: Option<Outcome>,
     outcome: Option<Outcome>,
 }
@@ -201,6 +204,7 @@ impl PromotionScreen {
             checking: None,
             busy: false,
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
         };
@@ -526,6 +530,7 @@ impl PromotionScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok(channels) => {
@@ -1019,7 +1024,7 @@ impl PromotionScreen {
                     .child(div().text_sm().child("Tipo"))
                     .child(h_flex().flex_wrap().gap_1().children(kinds)),
             )
-            .child(div().text_xs().text_color(t.text2).child(kind_note(self.kind)))
+            .child(div().text_xs().text_color(t.text2).child(destination::text(kind_note(self.kind), cx)))
             .child(
                 field("Marcação", &self.tag).child(div().text_xs().text_color(t.text2).child(
                     "Letras minúsculas, números e _, até 20. Vai em cada link de afiliado deste canal e volta nas vendas, ligando cada comissão ao canal.",
@@ -1140,10 +1145,10 @@ impl Render for PromotionScreen {
             v_flex()
                 .gap_3()
                 .child(kit::section_heading("Canais de divulgação"))
-                .child(div().text_sm().text_color(t.text2).child(
-                    "Onde você divulga: canal do Telegram, grupo de WhatsApp, Instagram, TikTok, Pinterest, busca paga, anúncio pago na Meta. Cada canal tem uma marcação, que vai nos links de afiliado criados em Afiliação.",
-                ))
-                .when(rows.is_empty(), |list| {
+                .child(div().text_sm().text_color(t.text2).child(destination::text(
+                    "Onde você divulga: canal do Telegram, grupo de WhatsApp, Instagram, TikTok, Pinterest, busca paga, anúncio pago na Meta. Cada canal tem uma marcação, que vai nos links de afiliado criados em Afiliação.", cx)))
+                .when(!self.loaded, |list| list.child(kit::reading("os canais", cx)))
+                .when(self.loaded && rows.is_empty(), |list| {
                     list.child(
                         div()
                             .text_sm()

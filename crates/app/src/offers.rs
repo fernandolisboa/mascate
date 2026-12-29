@@ -20,6 +20,7 @@ use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day, failure, price_and_shipping, product_choice};
 use crate::crawler_search::CrawlerSearch;
 use crate::crawlers::crawlers;
+use crate::destination;
 use crate::forms::{Choice, Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
 use crate::layout;
@@ -62,6 +63,8 @@ pub struct OffersScreen {
     list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     /// The outcome of the registration form.
     form: Option<Outcome>,
     /// The outcome of the last step on an offer.
@@ -128,6 +131,7 @@ impl OffersScreen {
             busy: false,
             list: LongList::new("offers"),
             reads: 0,
+            loaded: false,
             form: None,
             outcome: None,
             _subscriptions: subscriptions,
@@ -185,6 +189,7 @@ impl OffersScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok((suppliers, histories, products)) => {
@@ -741,7 +746,7 @@ impl Render for OffersScreen {
             div()
                 .text_sm()
                 .text_color(t.text2)
-                .child(suppliers_text(context))
+                .child(destination::text(suppliers_text(context), cx))
                 .into_any_element(),
         );
         if selling_on != Some(SalesChannelKind::Shopee) {
@@ -769,7 +774,10 @@ impl Render for OffersScreen {
             v_flex()
                 .gap_3()
                 .child(kit::section_heading("Ofertas registradas"))
-                .when(self.histories.is_empty(), |list| {
+                .when(!self.loaded, |list| {
+                    list.child(kit::reading("as ofertas", cx))
+                })
+                .when(self.loaded && self.histories.is_empty(), |list| {
                     list.child(div().text_sm().text_color(t.text2).child(
                         "Nenhuma oferta ainda. Guarde uma das buscas acima ou cole o link de um \
                          produto que você achou, com preço e frete; registrar o mesmo link de \

@@ -120,6 +120,14 @@ impl<V: 'static, S: Situation> ListFilter<V, S> {
         self.set(Some(situation), window, cx);
     }
 
+    /// Shows every row `text` finds.
+    pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<V>) {
+        self.set(None, window, cx);
+        self.words = folded_words(text);
+        self.typed
+            .update(cx, |typed, cx| typed.set_value(text.to_owned(), window, cx));
+    }
+
     fn set(&mut self, situation: Option<S>, window: &mut Window, cx: &mut Context<V>) {
         self.situation = situation;
         self.words.clear();

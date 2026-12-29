@@ -26,6 +26,7 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{ChannelLine, Outcome, channel_report, notice};
 use crate::kit;
@@ -33,6 +34,7 @@ use crate::layout;
 use crate::listings::{self, listings};
 use crate::long_list::LongList;
 use crate::orders::{self, orders};
+use crate::parts::Place;
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::sales_channels::{self, ChannelFilter, ChannelPorts, Reach};
@@ -232,6 +234,8 @@ pub struct QualityScreen {
     list: LongList<(SalesChannelKind, String)>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
 }
 
@@ -246,6 +250,7 @@ impl QualityScreen {
             syncing: false,
             list: LongList::new("rated-listings"),
             reads: 0,
+            loaded: false,
             outcome: None,
         };
         screen.refresh(cx);
@@ -302,6 +307,7 @@ impl QualityScreen {
             let (rated, snapshot) = working.await;
             let _ = this.update(cx, |this, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.syncing = false;
                     match snapshot {
                         Ok(snapshot) => {
@@ -385,21 +391,21 @@ impl QualityScreen {
         let body = match &row.rating {
             Rating::NotChecked => muted(
                 "Ainda sem leitura de qualidade: clique em Atualizar ou sincronize em Anúncios.",
-                &t,
+                cx,
             ),
             Rating::NotRated => muted(
                 format!(
                     "{} ainda não avaliou a qualidade deste anúncio.",
                     sales_channels::opening(kind)
                 ),
-                &t,
+                cx,
             ),
             Rating::Rated(quality) if quality.pending.is_empty() => muted(
                 format!(
                     "Nada pendente: {} não pede mais nada.",
                     sales_channels::the(kind)
                 ),
-                &t,
+                cx,
             ),
             Rating::Rated(quality) => v_flex()
                 .gap_2()
@@ -603,11 +609,19 @@ impl Render for QualityScreen {
                              são feitas no canal, pelo link de cada ação."
                     )),
                 ))
-                .when(self.rows.is_empty(), |list| {
-                    list.child(muted(
+                .when(!self.loaded, |list| {
+                    list.child(kit::reading("os anúncios", cx))
+                })
+                .when(self.loaded && self.rows.is_empty(), |list| {
+                    list.child(kit::empty_state(
                         "Nenhum anúncio aberto. Sincronize em Anúncios para trazer os seus dos \
                          canais conectados; a qualidade de cada um é lida no mesmo Sync.",
-                        &t,
+                        vec![destination::button(
+                            "go-listings",
+                            "Ir para Anúncios",
+                            Destination::Place(Place::Listings),
+                        )],
+                        cx,
                     ))
                 })
                 .child(rows)
@@ -734,11 +748,12 @@ fn performance_ink(rating: PerformanceRating, t: &Tokens) -> Hsla {
     }
 }
 
-fn muted(text: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+#[track_caller]
+fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .text_sm()
-        .text_color(t.text2)
-        .child(text.into())
+        .text_color(look(cx).tokens.text2)
+        .child(destination::text(text, cx))
         .into_any_element()
 }
 

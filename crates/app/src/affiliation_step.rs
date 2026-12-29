@@ -33,6 +33,7 @@ use mascate_marketing::{ProducerAsk, compare, follow_up_message, template_messag
 use crate::affiliate::{affiliate, failure};
 use crate::affiliate_markets::{Market, affiliation_link, market};
 use crate::appearance::look;
+use crate::destination;
 use crate::forms::{Outcome, day_text, input, notice};
 use crate::kit;
 use crate::listing_copy::{anthropic_state, listing_copy, writing_off};
@@ -988,7 +989,12 @@ impl AffiliationSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = look(cx).tokens;
-        let note = |text: &'static str| div().text_sm().text_color(t.text2).child(text);
+        let note = |text: &'static str, cx: &App| {
+            div()
+                .text_sm()
+                .text_color(t.text2)
+                .child(destination::text(text, cx))
+        };
         let refused = shown
             .affiliation
             .earlier
@@ -1023,6 +1029,7 @@ impl AffiliationSection {
                     .child(note(
                         "Junte aqui o que ele pede e prepare os textos. Tudo fica guardado \
                          enquanto você digita; quem envia o pedido é você, na plataforma.",
+                        cx,
                     )),
             )
             .child(
@@ -1040,7 +1047,7 @@ impl AffiliationSection {
                 v_flex()
                     .gap_2()
                     .child(div().font_medium().child("4. Faça o pedido"))
-                    .child(note(market.affiliating))
+                    .child(note(market.affiliating, cx))
                     .child(
                         h_flex()
                             .flex_wrap()
@@ -1086,7 +1093,12 @@ impl AffiliationSection {
                         ),
                 ),
             )
-            .child(div().text_xs().text_color(t.text2).child(hint))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.text2)
+                    .child(destination::text(hint, cx)),
+            )
             .children(
                 self.reading_outcome
                     .as_ref()
@@ -1221,7 +1233,12 @@ impl AffiliationSection {
     /// The texts of the request, with the buttons that write them.
     fn render_texts(&self, program: &Program, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
-        let note = |text: String| div().text_sm().text_color(t.text2).child(text);
+        let note = |text: String, cx: &App| {
+            div()
+                .text_sm()
+                .text_color(t.text2)
+                .child(destination::text(text, cx))
+        };
         let texts = self.texts.typed(cx);
         let off = writing_off(&anthropic_state(cx), "escrever os textos");
         let has_key = off.is_none();
@@ -1291,7 +1308,12 @@ impl AffiliationSection {
                                     }))
                             })),
                     )
-                    .child(div().text_xs().text_color(t.text2).child(hint))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(t.text2)
+                            .child(destination::text(hint, cx)),
+                    )
                     .children(
                         self.writing_outcome
                             .as_ref()
@@ -1311,6 +1333,7 @@ impl AffiliationSection {
                     "Se a página não tiver campo de mensagem, use o texto num contato direto com \
                      o produtor."
                         .into(),
+                    cx,
                 )),
             )
             .child({
@@ -1469,7 +1492,7 @@ impl AffiliationSection {
                      produtor por um contato direto e marque \"Já cobrei\": o app volta a \
                      lembrar em {FOLLOW_UP_AFTER_DAYS} dias.",
                 )))
-                .child(div().text_sm().child(text))
+                .child(div().text_sm().child(destination::text(text, cx)))
                 .child(
                     h_flex()
                         .flex_wrap()

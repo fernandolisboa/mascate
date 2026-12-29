@@ -49,6 +49,7 @@ use crate::affiliate::{affiliate, failure};
 use crate::affiliate_links::{promotion, warning_text};
 use crate::appearance::look;
 use crate::catalog::{self, day_and_time};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice};
 use crate::kit;
@@ -539,6 +540,8 @@ pub struct OfferPostsSection {
     list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     /// Set on the Passo a passo's section: the Affiliate Links whose posts
     /// it shows, with no queue and no picker.
@@ -565,6 +568,7 @@ impl OfferPostsSection {
             busy: false,
             list: LongList::new("offer-posts"),
             reads: 0,
+            loaded: false,
             outcome: None,
             focused: None,
             _subscriptions: subscriptions,
@@ -624,6 +628,7 @@ impl OfferPostsSection {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 let read = (|| Ok::<_, String>((posts?, links?, channels?)))();
                 match read {
                     Ok(((posts, queue), links, channels)) => {
@@ -2086,10 +2091,11 @@ impl OfferPostsSection {
             .bg(t.raised)
             .child(div().font_medium().child("De qual link é o post?"))
             .when(rows.is_empty(), |picker| {
-                picker.child(div().text_sm().text_color(t.text2).child(
+                picker.child(div().text_sm().text_color(t.text2).child(destination::text(
                     "Nenhum link de afiliado ainda: crie um em Afiliação › Links de afiliado ou em \
                      Ofertas › Buscar na Shopee.",
-                ))
+                    cx,
+                )))
             })
             .children(rows)
             .child(
@@ -2135,7 +2141,12 @@ impl OfferPostsSection {
                         .on_click(cx.listener(|this, _, window, cx| this.write_pitch(window, cx))),
                 ),
             )
-            .child(div().text_xs().text_color(t.text2).child(hint))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.text2)
+                    .child(destination::text(hint, cx)),
+            )
             .children(editor.pitching.as_ref().map(|outcome| notice(outcome, cx)))
             .into_any_element()
     }
@@ -2276,7 +2287,7 @@ impl OfferPostsSection {
                 ),
                 None => None,
             })
-            .child(div().text_sm().child(text));
+            .child(div().text_sm().child(destination::text(text, cx)));
         let editing = v_flex()
             .flex_1()
             .min_w(px(360.))
@@ -2635,7 +2646,7 @@ impl Render for OfferPostsSection {
                         .iter()
                         .map(|limit| kit::info_notice(limit_text(limit), cx)),
                 )
-                .when(groups.is_empty(), |block| {
+                .when(self.loaded && groups.is_empty(), |block| {
                     block.child(div().text_sm().text_color(t.text2).child(
                         "Nada na fila: use Agendar num post de canal do Telegram, do Instagram ou \
                          do Pinterest.",
@@ -2673,7 +2684,8 @@ impl Render for OfferPostsSection {
             ))
             .children(self.picking.then(|| self.render_picker(cx)))
             .children(editing)
-            .when(none, |section| {
+            .when(!self.loaded, |section| section.child(kit::reading("os posts", cx)))
+            .when(self.loaded && none, |section| {
                 section.child(
                     div()
                         .text_sm()

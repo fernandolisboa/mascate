@@ -31,6 +31,7 @@ use mascate_marketing::{BriefAttribute, CopyBrief, GeneratedCopy};
 
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, Picker, amount_text, input, notice, picker, refill};
 use crate::kit;
@@ -1498,9 +1499,8 @@ impl DraftsSection {
                 "Marque pelo menos {MIN_PICTURES}, em JPG ou PNG de até 10 MB; a primeira marcada é a capa."
             )))
             .when(editor.folder.is_empty(), |list| {
-                list.child(div().text_xs().text_color(t.text2).child(
-                    "Nenhuma foto na pasta do produto. Arraste fotos para a ficha dele em Produtos.",
-                ))
+                list.child(div().text_xs().text_color(t.text2).child(destination::text(
+                    "Nenhuma foto na pasta do produto. Arraste fotos para a ficha dele em Produtos.", cx)))
             })
             .children(editor.folder.iter().enumerate().map(|(index, path)| {
                 let position = editor.pictures.iter().position(|chosen| chosen == path);
@@ -1951,7 +1951,12 @@ impl DraftsSection {
                         .on_click(cx.listener(|this, _, window, cx| this.write_copy(window, cx))),
                 ),
             )
-            .child(div().text_xs().text_color(t.text2).child(hint))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.text2)
+                    .child(destination::text(hint, cx)),
+            )
             .children(editor.writing.as_ref().map(|outcome| notice(outcome, cx)))
             .into_any_element()
     }

@@ -16,6 +16,7 @@ use mascate_kernel::SalesChannelKind;
 use super::{OrdersScreen, asks_to_buy, due_tag, on_order_text, sold_text};
 use crate::appearance::{Tokens, look};
 use crate::catalog;
+use crate::destination;
 use crate::kit;
 use crate::purchases::{BuyForSale, units_text};
 use crate::sales;
@@ -84,6 +85,9 @@ impl OrdersScreen {
         });
         h_flex()
             .id(("order", index))
+            // Out to the card's edges and back, so its padding opens it too.
+            .m_neg_3()
+            .p_3()
             .gap_3()
             .items_center()
             .cursor_pointer()
@@ -362,7 +366,12 @@ impl OrdersScreen {
                     .when(named, |line| {
                         line.child(div().text_sm().truncate().child(title))
                     })
-                    .child(div().text_xs().text_color(ink).child(stock))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(ink)
+                            .child(destination::text(stock, cx)),
+                    )
                     .children(buy.map(|button| h_flex().pt_1().child(button))),
             )
             .when(named, |line| {

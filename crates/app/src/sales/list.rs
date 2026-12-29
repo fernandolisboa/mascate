@@ -13,9 +13,11 @@ use super::{
 };
 use crate::appearance::look;
 use crate::catalog;
+use crate::destination::{self, Destination};
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::orders::{self, sold_text};
+use crate::parts::Place;
 use crate::table::{margin_cell, money_cell, row_name, table_heading, table_row, with_figures};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,13 +80,22 @@ impl SalesScreen {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = look(cx).tokens;
+        if !self.loaded {
+            return kit::reading("as vendas", cx).into_any_element();
+        }
         if among.is_empty() {
             return v_flex()
                 .gap_3()
                 .child(kit::section_heading(format!("0 vendas{channel}")))
-                .child(div().text_sm().text_color(t.text2).child(
+                .child(kit::empty_state(
                     "Nenhuma venda neste período. Os pedidos chegam pelo Sync de pedidos, e as \
                      tarifas, pelo faturamento do canal de venda logo depois.",
+                    vec![destination::button(
+                        "go-orders",
+                        "Ver pedidos",
+                        Destination::Place(Place::Orders),
+                    )],
+                    cx,
                 ))
                 .into_any_element();
         }

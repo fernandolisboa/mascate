@@ -31,6 +31,7 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::destination::Destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -38,6 +39,8 @@ use crate::layout;
 use crate::listings::{self, listings};
 use crate::long_list::LongList;
 use crate::mercado_livre;
+use crate::notification;
+use crate::parts::Place;
 use crate::parts::ScreenParts;
 
 /// The app's questions and reply templates; absent when the database did
@@ -195,7 +198,7 @@ fn notify_arrived(arrived: &[ChannelQuestion], names: &BTreeMap<String, String>,
         let mut listed: Vec<String> = arrived.iter().map(name).collect();
         listed.dedup();
         cx.show_system_notification(SystemNotification {
-            tag: "new-questions".into(),
+            tag: notification::tag(&Destination::Place(Place::Questions), "new").into(),
             title: format!("{} perguntas novas no Mercado Livre", arrived.len()).into(),
             body: format!("Em {}.", listed.join(", ")).into(),
             actions: Vec::new(),
@@ -204,7 +207,11 @@ fn notify_arrived(arrived: &[ChannelQuestion], names: &BTreeMap<String, String>,
     }
     for question in arrived {
         cx.show_system_notification(SystemNotification {
-            tag: format!("question-{}", question.id).into(),
+            tag: notification::tag(
+                &Destination::Place(Place::Questions),
+                &question.id.to_string(),
+            )
+            .into(),
             title: "Pergunta nova no Mercado Livre".into(),
             body: format!("{}: “{}”", name(question), question.text).into(),
             actions: Vec::new(),
@@ -290,6 +297,10 @@ pub struct QuestionsScreen {
     settled_list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// The reply template whose deletion waits for the owner's confirmation.
+    deleting: Option<RecordId>,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     answering: Option<Answering>,
     form: TemplateForm,
@@ -314,6 +325,8 @@ impl QuestionsScreen {
             waiting_list: LongList::new("waiting-questions"),
             settled_list: LongList::new("settled-questions"),
             reads: 0,
+            deleting: None,
+            loaded: false,
             outcome: None,
             answering: None,
             form: TemplateForm {
@@ -366,6 +379,7 @@ impl QuestionsScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 this.syncing = false;
                 match read_back {
                     Ok(snapshot) => {
@@ -616,6 +630,7 @@ impl QuestionsScreen {
         let Some(templates) = templates(cx) else {
             return;
         };
+        self.deleting = None;
         if self.form.editing == Some(id) {
             self.clear_form(window, cx);
         }
@@ -945,16 +960,42 @@ impl QuestionsScreen {
                             this.edit_template(id, window, cx)
                         })),
                 )
-                .child(
-                    Button::new(("delete-template", at))
-                        .label("Apagar")
-                        .ghost()
-                        .small()
-                        .disabled(self.saving)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.delete_template(id, window, cx)
-                        })),
-                )
+                .map(|row| {
+                    if self.deleting != Some(id) {
+                        return row.child(
+                            Button::new(("delete-template", at))
+                                .label("Apagar")
+                                .ghost()
+                                .small()
+                                .disabled(self.saving)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.deleting = Some(id);
+                                    cx.notify();
+                                })),
+                        );
+                    }
+                    row.child(div().text_xs().child("Apagar o modelo?"))
+                        .child(
+                            Button::new(("confirm-delete-template", at))
+                                .label("Apagar")
+                                .danger()
+                                .small()
+                                .disabled(self.saving)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.delete_template(id, window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new(("keep-template", at))
+                                .label("Manter")
+                                .ghost()
+                                .small()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.deleting = None;
+                                    cx.notify();
+                                })),
+                        )
+                })
         });
         let editing = self.form.editing.is_some();
         v_flex()
@@ -1071,6 +1112,7 @@ impl Render for QuestionsScreen {
         let (waiting, settled): (Vec<usize>, Vec<usize>) =
             (0..self.inbox.len()).partition(|at| self.inbox[*at].is_unanswered());
         let heading = match waiting.len() {
+            0 if !self.loaded => "Lendo as perguntas…".to_owned(),
             0 => "Nenhuma pergunta esperando resposta".to_owned(),
             1 => "1 pergunta esperando resposta".to_owned(),
             count => format!("{count} perguntas esperando resposta"),

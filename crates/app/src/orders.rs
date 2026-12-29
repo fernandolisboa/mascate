@@ -31,8 +31,8 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, EventEmitter, Global, Hsla, Subscription, SystemNotification, Task,
-    Window, div, px,
+    AnyElement, App, Entity, EventEmitter, Global, Hsla, SharedString, Subscription,
+    SystemNotification, Task, Window, div, px,
 };
 use mascate_catalog::{Catalog, Product};
 use mascate_commerce::{
@@ -48,6 +48,7 @@ use crate::ads;
 use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job, Party};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{ChannelLine, Outcome, channel_report, input, notice};
 use crate::kit;
@@ -56,6 +57,8 @@ use crate::list_filter::{Findable, ListFilter, Situation as _};
 use crate::long_list::LongList;
 use crate::low_stock;
 use crate::mercado_livre;
+use crate::notification;
+use crate::parts::Place;
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::pricing;
@@ -453,7 +456,7 @@ fn notify_arrived(arrived: &[Order], cx: &App) {
             .collect::<Vec<_>>()
             .join("; ");
         cx.show_system_notification(SystemNotification {
-            tag: "new-orders".into(),
+            tag: notification::tag(&Destination::Place(Place::Orders), "new").into(),
             title: arrived_title(arrived).into(),
             body: format!("{body} e outros.").into(),
             actions: Vec::new(),
@@ -466,7 +469,7 @@ fn notify_arrived(arrived: &[Order], cx: &App) {
             body.push_str(&format!(". Despachar até {}", catalog::day_and_time(by)));
         }
         cx.show_system_notification(SystemNotification {
-            tag: format!("order-{}", order.sold.id).into(),
+            tag: notification::tag(&Destination::Order(order.sold.id.clone().into()), "new").into(),
             title: format!("Pedido novo {}", sales_channels::on(order.channel)).into(),
             body: format!("{body}.").into(),
             actions: Vec::new(),
@@ -478,7 +481,11 @@ fn notify_arrived(arrived: &[Order], cx: &App) {
 /// cover (ADR 0033): the owner buys the units or cancels the sale.
 fn notify_sold_without_stock(sold: &SoldWithoutStock, cx: &App) {
     cx.show_system_notification(SystemNotification {
-        tag: format!("sold-without-stock-{}", sold.line.id).into(),
+        tag: notification::tag(
+            &Destination::Order(sold.order.sold.id.clone().into()),
+            &format!("without-stock-{}", sold.line.id),
+        )
+        .into(),
         title: "Vendido sem estoque".into(),
         body: format!(
             "{} {}, pedido {}. O app não tem essas unidades: compre-as ou cancele a venda.",
@@ -505,7 +512,11 @@ fn notify_sold_on_order(sold: &SoldOnOrder, cx: &App) {
         body.push_str(&format!(" Despachar até {}.", catalog::day_and_time(by)));
     }
     cx.show_system_notification(SystemNotification {
-        tag: format!("sold-on-order-{}", sold.line.id).into(),
+        tag: notification::tag(
+            &Destination::Order(sold.order.sold.id.clone().into()),
+            &format!("on-order-{}", sold.line.id),
+        )
+        .into(),
         title: "Comprar para este pedido".into(),
         body: body.into(),
         actions: Vec::new(),
@@ -734,6 +745,8 @@ pub struct OrdersScreen {
     shipping: Option<ShipmentForm>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     channel_filter: ChannelFilter,
     filter: ListFilter<Self, OrderSituation>,
@@ -741,6 +754,8 @@ pub struct OrdersScreen {
     findable: Vec<Findable>,
     /// The Orders open in full.
     open: BTreeSet<RecordId>,
+    /// The Order a notification named, to open once it is read.
+    wanted: Option<SharedString>,
     list: LongList,
     _subscriptions: Vec<Subscription>,
 }
@@ -765,6 +780,7 @@ impl OrdersScreen {
             working_on: None,
             shipping: None,
             reads: 0,
+            loaded: false,
             outcome: None,
             channel_filter: ChannelFilter::default(),
             filter: ListFilter::new(
@@ -775,6 +791,7 @@ impl OrdersScreen {
             ),
             findable: Vec::new(),
             open: BTreeSet::new(),
+            wanted: None,
             list: LongList::new("orders"),
             _subscriptions: subscriptions,
         };
@@ -787,6 +804,13 @@ impl OrdersScreen {
         self.channel_filter = ChannelFilter::default();
         self.filter
             .show_only(OrderSituation::AsksForAction, window, cx);
+    }
+
+    /// Shows the one Order the Platform knows by `id`, open.
+    pub fn show_order(&mut self, id: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.channel_filter = ChannelFilter::default();
+        self.filter.search_for(&id, window, cx);
+        self.wanted = Some(id);
     }
 
     /// Reads the Orders again, as when the screen comes into view.
@@ -827,6 +851,7 @@ impl OrdersScreen {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok(snapshot) => {
                         this.margins = snapshot
@@ -841,6 +866,14 @@ impl OrdersScreen {
                         this.last_sync = snapshot.last_sync;
                         this.settings = snapshot.settings;
                         this.states = snapshot.states;
+                        if let Some(wanted) = this.wanted.take()
+                            && let Some(order) = this
+                                .orders
+                                .iter()
+                                .find(|order| order.sold.id == wanted.as_ref())
+                        {
+                            this.open.insert(order.id);
+                        }
                     }
                     Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
                 }
@@ -1060,7 +1093,6 @@ impl EventEmitter<BuyForSale> for OrdersScreen {}
 
 impl Render for OrdersScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = look(cx).tokens;
         let mut parts = ScreenParts::new("Pedidos");
         if orders(cx).is_none() {
             parts
@@ -1134,14 +1166,21 @@ impl Render for OrdersScreen {
                 .child(kit::section_heading(heading))
                 .children(chips)
                 .map(|list| {
+                    if !self.loaded {
+                        return list.child(kit::reading("os pedidos", cx));
+                    }
                     if self.orders.is_empty() {
-                        return list.child(div().text_sm().text_color(t.text2).child(format!(
-                            "Nenhum pedido ainda. Com um canal de venda conectado em \
-                             Configurações › Conexões, o app busca os pedidos ao abrir e a cada \
-                             {} minutos, também na bandeja; cada pedido novo dá baixa no estoque \
-                             e chega como notificação.",
-                            self.settings.sync_every_minutes
-                        )));
+                        return list.child(kit::empty_state(
+                            format!(
+                                "Nenhum pedido ainda. Com um canal de venda conectado em \
+                                 Configurações › Conexões, o app busca os pedidos ao abrir e a \
+                                 cada {} minutos, também na bandeja; cada pedido novo dá baixa \
+                                 no estoque e chega como notificação.",
+                                self.settings.sync_every_minutes
+                            ),
+                            sales_channels::connect_first(cx),
+                            cx,
+                        ));
                     }
                     let list = list.child(self.filter.bar(&sifted, cx));
                     if sifted.rows.is_empty() {
@@ -1282,13 +1321,12 @@ impl Render for OrderSettingsSection {
             .border(t.border_width)
             .border_color(t.frame)
             .bg(t.surface)
-            .child(div().text_sm().text_color(t.text2).child(
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "Com o app aberto ou na bandeja, os pedidos de cada canal de venda conectado chegam \
                  por Sync: ao abrir o app (cobrindo o tempo em que ficou fechado) e depois a cada \
                  intervalo. Do comprador o app guarda só apelido, nome de quem recebe e endereço de entrega, \
                  e apaga esses dados dos pedidos mais antigos que o prazo. Pedidos a despachar \
-                 aparecem em Hoje quando o prazo chega perto, e atrasados quando passa.",
-            ))
+                 aparecem em Hoje quando o prazo chega perto, e atrasados quando passa.", cx)))
             .child(
                 h_flex()
                     .flex_wrap()

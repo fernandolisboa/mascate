@@ -27,6 +27,7 @@ use crate::affiliate_links::{
 use crate::appearance::look;
 use crate::catalog;
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::found_offers;
@@ -411,7 +412,10 @@ impl ShopeeSearch {
                     div()
                         .text_sm()
                         .text_color(t.text2)
-                        .child("Nenhum canal ainda: crie um em Divulgação.")
+                        .child(destination::text(
+                            "Nenhum canal ainda: crie um em Divulgação.",
+                            cx,
+                        ))
                         .into_any_element()
                 } else {
                     h_flex()

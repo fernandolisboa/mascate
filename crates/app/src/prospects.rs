@@ -36,6 +36,7 @@ use crate::affiliate_panels::{MarketTexts, panels};
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
 use crate::crawlers::{self, crawlers};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day, percent_text};
 use crate::kit;
@@ -347,6 +348,8 @@ pub struct ProspectsScreen {
     list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     /// The same, for the reads of the readers' flags.
     flag_reads: u64,
     outcome: Option<Outcome>,
@@ -371,6 +374,7 @@ impl ProspectsScreen {
             busy: false,
             list: LongList::new("prospects"),
             reads: 0,
+            loaded: false,
             flag_reads: 0,
             outcome: None,
             row_outcome: None,
@@ -644,6 +648,7 @@ impl ProspectsScreen {
             let (changed, read_back) = working.await;
             let _ = this.update(cx, |this, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok((prospects, dismissed)) => {
@@ -984,10 +989,13 @@ impl ProspectsScreen {
         let Some(market) = self.market(platform) else {
             return card
                 .child(div().font_medium().child(title))
-                .child(div().text_sm().child(format!(
-                    "Ligando \"{}\" em Configurações › Funcionalidades restritas, o Mascate lê \
+                .child(div().text_sm().child(destination::text(
+                    format!(
+                        "Ligando \"{}\" em Configurações › Funcionalidades restritas, o Mascate lê \
                      {} da {name}, com o seu login, quando você clica: {}.",
-                    site.flag.name, site.called, site.reads
+                        site.flag.name, site.called, site.reads
+                    ),
+                    cx,
                 )))
                 .child(div().text_xs().text_color(t.text2).child(format!(
                     "Fica desligado porque: {} {}",
@@ -1096,13 +1104,13 @@ impl ProspectsScreen {
         let Some(source) = self.vitrine.clone() else {
             return Some(
                 card.child(div().font_medium().child("Garimpar na vitrine da Hotmart"))
-                    .child(div().text_sm().child(format!(
+                    .child(div().text_sm().child(destination::text(format!(
                         "Ligando \"{}\" em Configurações › Funcionalidades restritas, o Mascate \
                          lê a vitrine pública da Hotmart quando você clica em Garimpar: nota, \
                          avaliações, quando o produto entrou, aulas, horas, certificado e o \
                          produtor, e dá a nota de cada um.",
                         HOTMART_CRAWLER.name
-                    )))
+                    ), cx)))
                     .child(div().text_xs().text_color(t.text2).child(format!(
                         "Fica desligado porque: {} {}",
                         HOTMART_CRAWLER.reason, HOTMART_CRAWLER.risk
@@ -1698,7 +1706,9 @@ impl Render for ProspectsScreen {
                     cx.notify();
                 }))
         };
-        let empty = if self.only_bets {
+        let empty = if !self.loaded {
+            "Lendo o garimpo…"
+        } else if self.only_bets {
             "Nenhuma aposta ainda: produto que entrou há até 90 dias, com Blueprint de 80% ou \
              nota 4,5 com 10 avaliações, e temperatura até 40°."
         } else if (self.vitrine.is_some() && self.shows_vitrine(cx))

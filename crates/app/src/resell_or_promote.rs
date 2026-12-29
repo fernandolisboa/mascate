@@ -20,6 +20,7 @@ use crate::ads::AdsSyncs;
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::{Tokens, look};
 use crate::dashboard::{SaleSources, SoldPeriod};
+use crate::destination;
 use crate::failures;
 use crate::kit;
 use crate::orders::OrderSyncs;
@@ -157,7 +158,12 @@ pub(crate) fn painel_section(compared: &Compared, cx: &App) -> Option<AnyElement
     let section = v_flex()
         .gap_3()
         .child(kit::section_heading("Revender ou divulgar"));
-    let note = |text: &'static str| div().text_sm().text_color(t.text2).child(text);
+    let note = |text: &'static str| {
+        div()
+            .text_sm()
+            .text_color(t.text2)
+            .child(destination::text(text, cx))
+    };
     if compared.linked == 0 {
         return Some(
             section
@@ -214,11 +220,12 @@ pub(crate) fn painel_section(compared: &Compared, cx: &App) -> Option<AnyElement
     Some(
         section
             .child(v_flex().gap_2().child(header).children(rows))
-            .child(div().text_xs().text_color(t.text2).child(
+            .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "A margem é a realizada nas vendas do produto; as comissões são as aprovadas e \
                  pagas dos produtos divulgados ligados a ele em Afiliação, na moeda da \
                  plataforma e sem conversão. O detalhe fica na ficha de cada produto.",
-            ))
+                cx,
+            )))
             .into_any_element(),
     )
 }
@@ -432,7 +439,12 @@ fn comparison(compared: &ResellOrPromote, several: bool, cx: &App) -> AnyElement
 impl Render for ResellOrPromoteCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = look(cx).tokens;
-        let note = |text: String| div().text_sm().text_color(t.text2).child(text);
+        let note = |text: String| {
+            div()
+                .text_sm()
+                .text_color(t.text2)
+                .child(destination::text(text, cx))
+        };
         let mut card = v_flex()
             .gap_3()
             .p_4()

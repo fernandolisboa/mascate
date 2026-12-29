@@ -12,7 +12,9 @@ use mascate_kernel::RecordId;
 use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
+use crate::destination::Destination;
 use crate::kit;
+use crate::notification;
 use crate::purchases::units_text;
 use crate::stock::{self, inventory_failure, product_label};
 
@@ -27,6 +29,8 @@ pub struct LowStockArea {
     products: Vec<Product>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     error: Option<SharedString>,
 }
 
@@ -40,10 +44,16 @@ impl LowStockArea {
             low: Vec::new(),
             products: Vec::new(),
             reads: 0,
+            loaded: false,
             error: None,
         };
         area.refresh(cx);
         area
+    }
+
+    /// Whether its first read has landed.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 
     pub fn is_empty(&self) -> bool {
@@ -75,6 +85,7 @@ impl LowStockArea {
                 if this.reads != read {
                     return;
                 }
+                this.loaded = true;
                 match read_back {
                     Ok((low, products)) => {
                         this.low = low;
@@ -141,7 +152,7 @@ pub fn notify(low: LowStock, products: &[Product], cx: &App) {
     let (sku, name) = product_label(products, low.product);
     cx.show_system_notification(SystemNotification {
         // One per Product: a newer alert replaces the older.
-        tag: format!("low-stock-{}", low.product).into(),
+        tag: notification::tag(&Destination::Product(low.product), "low-stock").into(),
         title: format!("Estoque baixo: {name}").into(),
         body: format!(
             "{sku}: {}. Hora de comprar mais.",

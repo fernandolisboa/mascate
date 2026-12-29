@@ -24,6 +24,7 @@ use mascate_kernel::RecordId;
 
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day, failure};
+use crate::destination;
 use crate::drafts::StartDraft;
 use crate::failures;
 use crate::forms::{Outcome, notice, percent_text};
@@ -73,6 +74,8 @@ pub struct ProductsScreen {
     busy: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    /// Whether a read has landed: until then nothing is known to be empty.
+    loaded: bool,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
@@ -109,6 +112,7 @@ impl ProductsScreen {
             resell_or_promote: cx.new(|cx| ResellOrPromoteCard::new(window, cx)),
             busy: false,
             reads: 0,
+            loaded: false,
             outcome: None,
             _subscriptions: subscriptions,
         };
@@ -211,6 +215,7 @@ impl ProductsScreen {
             let (changed, read_back) = working.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.reads == read {
+                    this.loaded = true;
                     this.busy = false;
                     match read_back {
                         Ok(Snapshot {
@@ -475,12 +480,10 @@ impl ProductsScreen {
         let offers = card()
             .child(kit::section_heading("Ofertas e histórico de preço"))
             .when(sheet.offers.is_empty(), |card| {
-                card.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhuma oferta ligada. Ligue ofertas a este produto em Ofertas."),
-                )
+                card.child(div().text_sm().text_color(t.text2).child(destination::text(
+                    "Nenhuma oferta ligada. Ligue ofertas a este produto em Ofertas.",
+                    cx,
+                )))
             })
             .children(
                 sheet
@@ -491,19 +494,22 @@ impl ProductsScreen {
 
         let target = card()
             .child(kit::section_heading("Margem alvo"))
-            .child(div().text_sm().text_color(t.text2).child(match &sheet.target {
-                Ok(target) if target.own => format!(
-                    "Este produto tem margem alvo própria de {}. A sugestão de preço dos \
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
+                match &sheet.target {
+                    Ok(target) if target.own => format!(
+                        "Este produto tem margem alvo própria de {}. A sugestão de preço dos \
                      anúncios dele parte dela.",
-                    target.margin.to_pt_br()
-                ),
-                Ok(target) => format!(
-                    "Sem margem alvo própria: vale a padrão, {}, de Configurações › Vendas › \
+                        target.margin.to_pt_br()
+                    ),
+                    Ok(target) => format!(
+                        "Sem margem alvo própria: vale a padrão, {}, de Configurações › Vendas › \
                      Preços e margens. Digite uma para este produto.",
-                    target.margin.to_pt_br()
-                ),
-                Err(error) => error.clone(),
-            }))
+                        target.margin.to_pt_br()
+                    ),
+                    Err(error) => error.clone(),
+                },
+                cx,
+            )))
             .child(
                 h_flex()
                     .flex_wrap()
