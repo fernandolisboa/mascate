@@ -348,26 +348,7 @@ impl SalesScreen {
         } else {
             summary.cost.to_pt_br()
         };
-        let mut caveats = Vec::new();
-        if summary.provisional > 0 {
-            caveats.push(format!(
-                "{} com margem provisória: o canal de venda ainda não faturou as tarifas.",
-                orders_text(summary.provisional)
-            ));
-        }
-        if summary.without_cost > 0 {
-            caveats.push(format!(
-                "{} fora da margem por não ter custo: as unidades não saíram do estoque do app.",
-                orders_text(summary.without_cost)
-            ));
-        }
-        if !summary.unplaced_ads.amount().is_zero() {
-            caveats.push(format!(
-                "{} de Product Ads em anúncios que não venderam no mês: entram na margem do \
-                 período, fora dos pedidos.",
-                summary.unplaced_ads.to_pt_br()
-            ));
-        }
+        let caveats = margin_caveats(&summary);
         let shows_ads = !summary.ads.amount().is_zero();
         v_flex()
             .gap_2()
@@ -873,6 +854,33 @@ pub fn margin_detail(margin: &RealizedMargin, channel: SalesChannelKind, cx: &Ap
         .into_any_element()
 }
 
+/// What to know before reading a period's margin: what is still an
+/// estimate, what stayed out of it and what came out of it besides the
+/// sales.
+pub(crate) fn margin_caveats(summary: &SalesSummary) -> Vec<String> {
+    let mut caveats = Vec::new();
+    if summary.provisional > 0 {
+        caveats.push(format!(
+            "{} com margem provisória: o canal de venda ainda não faturou as tarifas.",
+            orders_text(summary.provisional)
+        ));
+    }
+    if summary.without_cost > 0 {
+        caveats.push(format!(
+            "{} fora da margem por não ter custo: as unidades não saíram do estoque do app.",
+            orders_text(summary.without_cost)
+        ));
+    }
+    if !summary.unplaced_ads.amount().is_zero() {
+        caveats.push(format!(
+            "{} de Product Ads em anúncios que não venderam no mês: entram na margem do \
+             período, fora dos pedidos.",
+            summary.unplaced_ads.to_pt_br()
+        ));
+    }
+    caveats
+}
+
 /// A margin summed over several sales: "sem custo" when sales without one
 /// are why there is none, a dash when there is nothing to sum.
 pub(crate) fn summed_margin_text(margin: Option<&Margin>, lacks_cost: bool) -> String {
@@ -883,12 +891,9 @@ pub(crate) fn summed_margin_text(margin: Option<&Margin>, lacks_cost: bool) -> S
     }
 }
 
-/// "R$ 32,10 (17,9%)"; a dash without a cost.
+/// "R$ 32,10 (17,9%)", or "sem custo".
 fn margin_text(margin: &RealizedMargin) -> String {
-    margin
-        .margin
-        .as_ref()
-        .map_or_else(|| "–".into(), amount_text)
+    summed_margin_text(margin.margin.as_ref(), margin.cost.is_none())
 }
 
 /// "R$ 32,10 (17,9%)", or the value alone when nothing was received to
