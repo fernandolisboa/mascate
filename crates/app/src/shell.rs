@@ -17,7 +17,7 @@ use crate::guided_flow::{GuidedFlowScreen, OpenProspects};
 use crate::home::Home;
 use crate::layout;
 use crate::listings::ListingsScreen;
-use crate::low_stock::OpenStock;
+use crate::low_stock::{OpenLowStock, OpenStock};
 use crate::offer_posts::StartPost;
 use crate::offers::{OffersScreen, OpenProduct};
 use crate::opportunities::OpportunitiesScreen;
@@ -157,6 +157,17 @@ impl Shell {
                 },
             ),
             cx.subscribe_in(
+                &home.read(cx).low_stock.clone(),
+                window,
+                |shell, _, _: &OpenLowStock, window, cx| {
+                    shell
+                        .stock
+                        .update(cx, |stock, cx| stock.show_low(window, cx));
+                    shell.go(Place::Stock, window, cx);
+                    cx.notify();
+                },
+            ),
+            cx.subscribe_in(
                 &home.read(cx).background.clone(),
                 window,
                 |shell, _, fix: &OpenFix, window, cx| shell.open_fix(*fix, window, cx),
@@ -183,7 +194,10 @@ impl Shell {
                 &home.read(cx).order_alerts.clone(),
                 window,
                 |shell, _, _: &OpenOrders, window, cx| {
-                    shell.orders.update(cx, OrdersScreen::refresh);
+                    shell.orders.update(cx, |orders, cx| {
+                        orders.show_asking(window, cx);
+                        orders.refresh(cx);
+                    });
                     shell.go(Place::Orders, window, cx);
                     cx.notify();
                 },

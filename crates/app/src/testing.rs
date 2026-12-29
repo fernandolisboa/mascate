@@ -7,12 +7,13 @@ use std::sync::Arc;
 
 use chrono::{TimeDelta, TimeZone, Utc};
 use mascate_affiliate::{Affiliate, AffiliatePlatform, CommissionStatus, ManualCommission};
+use mascate_catalog::{Product, Sku};
 use mascate_commerce::{
-    ChannelOrder, ChannelOrderLine, ChannelOrders, FulfillmentMode, LineStock, OnOrderSale,
-    OnSalesChannel, Order, OrderLine, OrderStatus, OrderSync, Orders, Shipment, ShipmentStatus,
-    StockShort, UnitsBack,
+    ChannelListing, ChannelOrder, ChannelOrderLine, ChannelOrders, FulfillmentMode, LineStock,
+    Listing, ListingStatus, OnOrderSale, OnSalesChannel, Order, OrderLine, OrderStatus, OrderSync,
+    Orders, Shipment, ShipmentStatus, StockShort, UnitsBack,
 };
-use mascate_inventory::Inventory;
+use mascate_inventory::{Inventory, ProductStock, Valuation};
 use mascate_kernel::testing::{ManualClock, SequentialIds};
 use mascate_kernel::{
     Clock, Currency, IdGenerator, ListingType, Money, PlatformError, RecordId, SalesChannelKind,
@@ -118,6 +119,49 @@ pub fn sold_on_order(id: u128) -> OnOrderSale {
         product: RecordId::from_u128(99),
         missing: 1,
         purchase: None,
+    }
+}
+
+pub fn product(id: u128, sku: &str, name: &str) -> Product {
+    Product {
+        id: RecordId::from_u128(id),
+        sku: Sku::parse(sku).unwrap(),
+        name: name.into(),
+    }
+}
+
+/// `units` of a Product on hand, bought at R$ 10 each.
+pub fn stock_of(product: u128, units: u32, reorder_point: Option<u32>) -> ProductStock {
+    ProductStock {
+        product: RecordId::from_u128(product),
+        by_location: Vec::new(),
+        valuation: Valuation::empty(Currency::Brl)
+            .enter(units, brl(10 * i64::from(units)))
+            .unwrap(),
+        reorder_point,
+    }
+}
+
+/// An active Listing on Mercado Livre, sold for `price` reais.
+pub fn listing(id: u128, product: Option<u128>, price: i64) -> Listing {
+    Listing {
+        id: RecordId::from_u128(id),
+        channel: SalesChannelKind::MercadoLivre,
+        listed: ChannelListing {
+            id: format!("MLB{id}"),
+            variation: None,
+            title: format!("Anúncio {id}"),
+            price: brl(price),
+            available_quantity: 5,
+            status: ListingStatus::Active,
+            link: None,
+            listing_type: None,
+            category: None,
+            seller_sku: None,
+        },
+        product: product.map(RecordId::from_u128),
+        synced_at: now(),
+        sent_price: None,
     }
 }
 

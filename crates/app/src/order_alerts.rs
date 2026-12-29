@@ -10,6 +10,7 @@ use gpui_kit::{AnyElement, EventEmitter, SharedString, Subscription, Window, div
 use mascate_commerce::{DispatchAlert, DispatchDue, OnOrderSale, Order, Orders};
 
 use crate::appearance::look;
+use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::kit;
 use crate::orders::{OrderSyncs, asks_to_buy, due_tag, failure, on_order_text, orders, sold_text};
@@ -62,33 +63,92 @@ impl OrderAlerts {
         })
     }
 
-    /// Those of the Orders on a channel `context` shows.
-    pub(crate) fn in_context(&self, context: WorkContext) -> Self {
-        Self {
-            on_order: self
-                .on_order
-                .iter()
-                .filter(|alert| context.shows_channel(alert.sale.order.channel))
-                .cloned()
-                .collect(),
-            dispatch: self
-                .dispatch
-                .iter()
-                .filter(|alert| context.shows_channel(alert.order.channel))
-                .cloned()
-                .collect(),
-            returning: self
-                .returning
-                .iter()
-                .filter(|order| context.shows_channel(order.channel))
-                .cloned()
-                .collect(),
+    /// What the Orders on a channel `context` shows ask, the most urgent
+    /// first and among those the soonest to dispatch.
+    fn asks(&self, context: WorkContext) -> Vec<Ask<'_>> {
+        let mut asks: Vec<Ask> = self
+            .on_order
+            .iter()
+            .map(Ask::OnOrder)
+            .chain(self.dispatch.iter().map(Ask::Dispatch))
+            .chain(self.returning.iter().map(Ask::Returning))
+            .filter(|ask| context.shows_channel(ask.order().channel))
+            .collect();
+        asks.sort_by_key(Ask::urgency);
+        asks
+    }
+}
+
+/// One thing an Order asks of the owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask<'a> {
+    OnOrder(&'a OnOrderAlert),
+    Dispatch(&'a DispatchAlert),
+    Returning(&'a Order),
+}
+
+/// How soon an Order needs the owner, the most urgent first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Urgency {
+    Late,
+    ToBuy,
+    Soon,
+    Returning,
+    /// Sold on order and bought, or with its units here: nothing to do now.
+    OnTrack,
+}
+
+impl Urgency {
+    const ALL: [Urgency; 5] = [
+        Urgency::Late,
+        Urgency::ToBuy,
+        Urgency::Soon,
+        Urgency::Returning,
+        Urgency::OnTrack,
+    ];
+
+    /// How it reads after one Order and after more.
+    fn words(self) -> [&'static str; 2] {
+        match self {
+            Urgency::Late => ["atrasado", "atrasados"],
+            Urgency::ToBuy => ["a comprar"; 2],
+            Urgency::Soon => ["com prazo perto"; 2],
+            Urgency::Returning => ["devolução", "devoluções"],
+            Urgency::OnTrack => ["sob encomenda em dia"; 2],
+        }
+    }
+}
+
+impl<'a> Ask<'a> {
+    fn order(&self) -> &'a Order {
+        match self {
+            Ask::OnOrder(alert) => &alert.sale.order,
+            Ask::Dispatch(alert) => &alert.order,
+            Ask::Returning(order) => order,
         }
     }
 
-    fn is_empty(&self) -> bool {
-        self.on_order.is_empty() && self.dispatch.is_empty() && self.returning.is_empty()
+    fn urgency(&self) -> Urgency {
+        let due = match self {
+            Ask::OnOrder(alert) => alert.due,
+            Ask::Dispatch(alert) => Some(alert.due),
+            Ask::Returning(_) => return Urgency::Returning,
+        };
+        match (self, due) {
+            (_, Some(DispatchDue::Late)) => Urgency::Late,
+            (Ask::OnOrder(alert), _) if asks_to_buy(&alert.sale) => Urgency::ToBuy,
+            (_, Some(DispatchDue::Soon)) => Urgency::Soon,
+            (_, None) => Urgency::OnTrack,
+        }
     }
+}
+
+/// "12 atrasados · 2 a comprar · 1 devolução".
+fn summary(asks: &[Ask]) -> String {
+    counted(Urgency::ALL.map(|urgency| {
+        let count = asks.iter().filter(|ask| ask.urgency() == urgency).count();
+        (count, urgency.words())
+    }))
 }
 
 /// Each sale on order with how close its Order is to its time, and the
@@ -142,7 +202,16 @@ impl OrderAlertsArea {
 
     /// Whether nothing on a channel `context` shows asks for the owner.
     pub fn is_empty_in(&self, context: WorkContext) -> bool {
-        self.alerts.in_context(context).is_empty() && self.error.is_none()
+        self.alerts.asks(context).is_empty() && self.error.is_none()
+    }
+
+    /// How many Orders on a channel `context` shows ask for the owner.
+    pub fn waiting_in(&self, context: WorkContext) -> usize {
+        self.alerts
+            .asks(context)
+            .iter()
+            .filter(|ask| ask.urgency() != Urgency::OnTrack)
+            .count()
     }
 
     /// Reads the Orders again, as when the home screen comes into view.
@@ -176,15 +245,41 @@ impl OrderAlertsArea {
         .detach();
     }
 
-    fn render_row(
-        &self,
-        tag: (SharedString, gpui_kit::Hsla),
-        title: String,
-        detail: String,
-        action: Option<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_ask(&self, index: usize, ask: Ask, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
+        let order = ask.order();
+        let ((tag, ink), detail, action) = match ask {
+            Ask::OnOrder(OnOrderAlert { sale, due }) => (
+                due.map_or(("Sob encomenda", t.accent_text), |due| due_tag(due, &t)),
+                on_order_text(sale),
+                asks_to_buy(sale).then(|| {
+                    let sale = sale.clone();
+                    Button::new(("buy-for-sale", index))
+                        .label("Comprar para este pedido")
+                        .primary()
+                        .small()
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(BuyForSale(sale.clone()))))
+                }),
+            ),
+            Ask::Dispatch(alert) => {
+                let by = order
+                    .sold
+                    .shipment
+                    .as_ref()
+                    .and_then(|shipment| shipment.dispatch_by)
+                    .map(catalog::day_and_time)
+                    .unwrap_or_default();
+                (due_tag(alert.due, &t), format!("despachar até {by}"), None)
+            }
+            Ask::Returning(order) => (
+                ("Devolução", t.accent_text),
+                format!(
+                    "{} voltando; confirme quando chegar",
+                    units_text(order.units_awaiting_return())
+                ),
+                None,
+            ),
+        };
         h_flex()
             .gap_3()
             .items_center()
@@ -193,14 +288,18 @@ impl OrderAlertsArea {
             .border(t.border_width)
             .border_color(t.frame)
             .bg(t.surface)
-            .child(kit::tag(tag.0, tag.1, cx))
+            .child(kit::tag(tag, ink, cx))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .text_sm()
-                    .child(div().truncate().font_medium().child(title))
-                    .child(div().text_color(t.text2).child(detail)),
+                    .child(div().truncate().font_medium().child(sold_text(order)))
+                    .child(
+                        div()
+                            .text_color(t.text2)
+                            .child(format!("Pedido {} · {detail}", order.sold.id)),
+                    ),
             )
             .children(action)
             .into_any_element()
@@ -214,77 +313,32 @@ impl Render for OrderAlertsArea {
             return div().into_any_element();
         }
         let t = look(cx).tokens;
-        let OrderAlerts {
-            on_order,
-            dispatch,
-            returning,
-        } = self.alerts.in_context(context);
-        let mut rows = Vec::new();
-        for (index, OnOrderAlert { sale, due }) in on_order.into_iter().enumerate() {
-            let (text, ink) = due.map_or(("Sob encomenda", t.accent_text), |due| due_tag(due, &t));
-            let title = sold_text(&sale.order);
-            let detail = format!("Pedido {} · {}", sale.order.sold.id, on_order_text(&sale));
-            let action = asks_to_buy(&sale).then(|| {
-                Button::new(("buy-for-sale", index))
-                    .label("Comprar para este pedido")
-                    .primary()
-                    .small()
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(BuyForSale(sale.clone()))))
-                    .into_any_element()
-            });
-            rows.push(self.render_row((text.into(), ink), title, detail, action, cx));
-        }
-        for alert in dispatch {
-            let (text, ink) = due_tag(alert.due, &t);
-            let by = alert
-                .order
-                .sold
-                .shipment
-                .as_ref()
-                .and_then(|shipment| shipment.dispatch_by)
-                .map(catalog::day_and_time)
-                .unwrap_or_default();
-            rows.push(self.render_row(
-                (text.into(), ink),
-                sold_text(&alert.order),
-                format!("Pedido {} · despachar até {by}", alert.order.sold.id),
-                None,
-                cx,
-            ));
-        }
-        for order in returning {
-            rows.push(self.render_row(
-                ("Devolução".into(), t.accent_text),
-                sold_text(&order),
-                format!(
-                    "Pedido {} · {} voltando; confirme quando chegar",
-                    order.sold.id,
-                    units_text(order.units_awaiting_return())
-                ),
-                None,
-                cx,
-            ));
-        }
+        let asks = self.alerts.asks(context);
+        let rows: Vec<AnyElement> = asks
+            .iter()
+            .take(SHOWN)
+            .enumerate()
+            .map(|(index, ask)| self.render_ask(index, *ask, cx))
+            .collect();
+        let more = asks.len() - rows.len();
+        let open = Button::new("open-orders")
+            .label("Ver pedidos")
+            .ghost()
+            .small()
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenOrders)));
         v_flex()
             .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(kit::section_heading("Pedidos"))
-                    .child(
-                        Button::new("open-orders")
-                            .label("Ver pedidos")
-                            .ghost()
-                            .small()
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenOrders))),
-                    ),
-            )
+            .child(heading("Pedidos", summary(&asks), Some(open), cx))
             .when_some(self.error.clone(), |area, error| {
                 area.child(kit::error_notice(error, cx))
             })
             .children(rows)
+            .when(more > 0, |area| {
+                area.child(div().text_sm().text_color(t.text2).child(format!(
+                    "E mais {}.",
+                    counted([(more, ["pedido", "pedidos"])])
+                )))
+            })
             .into_any_element()
     }
 }
@@ -297,12 +351,8 @@ mod tests {
     use super::*;
     use crate::testing::{Store, sold_on_order};
 
-    fn channels(alerts: &OrderAlerts) -> Vec<SalesChannelKind> {
-        alerts
-            .dispatch
-            .iter()
-            .map(|alert| alert.order.channel)
-            .collect()
+    fn channels(asks: &[Ask]) -> Vec<SalesChannelKind> {
+        asks.iter().map(|ask| ask.order().channel).collect()
     }
 
     #[test]
@@ -341,6 +391,45 @@ mod tests {
     }
 
     #[test]
+    fn hoje_starts_with_what_is_late_and_ends_with_what_is_on_track() {
+        let on_order = |id, due, bought: bool| {
+            let mut sale = sold_on_order(id);
+            if bought {
+                sale.missing = 0;
+            }
+            OnOrderAlert { sale, due }
+        };
+        let dispatch = |id, due| DispatchAlert {
+            order: sold_on_order(id).order,
+            due,
+        };
+        let alerts = OrderAlerts {
+            on_order: vec![
+                on_order(10, Some(DispatchDue::Late), false),
+                on_order(20, None, true),
+                on_order(30, None, false),
+            ],
+            dispatch: vec![
+                dispatch(40, DispatchDue::Late),
+                dispatch(50, DispatchDue::Soon),
+            ],
+            returning: vec![sold_on_order(60).order],
+        };
+
+        let asks = alerts.asks(WorkContext::All);
+
+        let ids: Vec<&str> = asks
+            .iter()
+            .map(|ask| ask.order().sold.id.as_str())
+            .collect();
+        assert_eq!(ids, ["10", "40", "30", "50", "60", "20"]);
+        assert_eq!(
+            summary(&asks),
+            "2 atrasados · 1 a comprar · 1 com prazo perto · 1 devolução · 1 sob encomenda em dia"
+        );
+    }
+
+    #[test]
     fn hoje_in_a_channel_s_context_asks_only_for_that_channel_s_orders() {
         block_on(async {
             let store = Store::selling_and_promoting().await;
@@ -348,20 +437,19 @@ mod tests {
             let alerts = OrderAlerts::read(&store.orders).await.unwrap();
 
             assert_eq!(
-                channels(&alerts.in_context(WorkContext::All)),
+                channels(&alerts.asks(WorkContext::All)),
                 [SalesChannelKind::MercadoLivre, SalesChannelKind::Shopee]
             );
-            assert_eq!(alerts.in_context(WorkContext::All), alerts);
             assert_eq!(
-                channels(&alerts.in_context(WorkContext::MercadoLivre)),
+                channels(&alerts.asks(WorkContext::MercadoLivre)),
                 [SalesChannelKind::MercadoLivre]
             );
             assert_eq!(
-                channels(&alerts.in_context(WorkContext::Shopee)),
+                channels(&alerts.asks(WorkContext::Shopee)),
                 [SalesChannelKind::Shopee]
             );
             for context in [WorkContext::Amazon, WorkContext::Hotmart] {
-                assert!(alerts.in_context(context).is_empty(), "{}", context.name());
+                assert!(alerts.asks(context).is_empty(), "{}", context.name());
             }
         });
     }

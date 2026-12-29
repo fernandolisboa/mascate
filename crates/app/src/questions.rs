@@ -36,6 +36,7 @@ use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
 use crate::listings::{self, listings};
+use crate::long_list::LongList;
 use crate::mercado_livre;
 use crate::parts::ScreenParts;
 
@@ -285,6 +286,8 @@ pub struct QuestionsScreen {
     connection: Option<ConnectionState>,
     now: Option<Timestamp>,
     syncing: bool,
+    waiting_list: LongList,
+    settled_list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     outcome: Option<Outcome>,
@@ -308,6 +311,8 @@ impl QuestionsScreen {
             connection: None,
             now: None,
             syncing: false,
+            waiting_list: LongList::new("waiting-questions"),
+            settled_list: LongList::new("settled-questions"),
             reads: 0,
             outcome: None,
             answering: None,
@@ -1063,15 +1068,19 @@ impl Render for QuestionsScreen {
         parts
             .notices
             .extend(self.outcome.as_ref().map(|outcome| notice(outcome, cx)));
-        let inbox = self.inbox.clone();
-        let (waiting, settled): (Vec<_>, Vec<_>) = inbox
-            .iter()
-            .enumerate()
-            .partition(|(_, question)| question.is_unanswered());
+        let (waiting, settled): (Vec<usize>, Vec<usize>) =
+            (0..self.inbox.len()).partition(|at| self.inbox[*at].is_unanswered());
         let heading = match waiting.len() {
             0 => "Nenhuma pergunta esperando resposta".to_owned(),
             1 => "1 pergunta esperando resposta".to_owned(),
             count => format!("{count} perguntas esperando resposta"),
+        };
+        let rows = |list: &LongList, shown: Vec<usize>, cx: &mut Context<Self>| {
+            let ids = shown.iter().map(|at| self.inbox[*at].id).collect();
+            list.rows(ids, px(12.), cx, move |this, row, cx| {
+                let at = shown[row];
+                this.render_question(at, &this.inbox[at], cx)
+            })
         };
         parts.content.push(
             v_flex()
@@ -1083,11 +1092,7 @@ impl Render for QuestionsScreen {
                          confirmação.",
                     ),
                 ))
-                .children(
-                    waiting
-                        .iter()
-                        .map(|(index, question)| self.render_question(*index, question, cx)),
-                )
+                .child(rows(&self.waiting_list, waiting, cx))
                 .into_any_element(),
         );
         if !settled.is_empty() {
@@ -1095,11 +1100,7 @@ impl Render for QuestionsScreen {
                 v_flex()
                     .gap_3()
                     .child(kit::section_heading("Respondidas e encerradas"))
-                    .children(
-                        settled
-                            .iter()
-                            .map(|(index, question)| self.render_question(*index, question, cx)),
-                    )
+                    .child(rows(&self.settled_list, settled, cx))
                     .into_any_element(),
             );
         }

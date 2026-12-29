@@ -13,6 +13,7 @@ use mascate_kernel::RecordId;
 use crate::affiliate::{affiliate, failure};
 use crate::affiliation_step::{asked_text, follow_up_text};
 use crate::appearance::look;
+use crate::attention::{Fold, counted, heading};
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::preferences;
@@ -63,6 +64,7 @@ pub struct AffiliationAlertsArea {
     reads: u64,
     busy: bool,
     outcome: Option<Outcome>,
+    fold: Fold,
 }
 
 impl EventEmitter<OpenGuidedFlow> for AffiliationAlertsArea {}
@@ -74,6 +76,7 @@ impl AffiliationAlertsArea {
             reads: 0,
             busy: false,
             outcome: None,
+            fold: Fold::default(),
         };
         area.refresh(cx);
         area
@@ -83,6 +86,10 @@ impl AffiliationAlertsArea {
     pub fn is_empty_in(&self, context: WorkContext) -> bool {
         in_context(&self.stalled, context).is_empty()
             && !matches!(self.outcome, Some(Outcome::Failed(_)))
+    }
+
+    pub fn waiting_in(&self, context: WorkContext) -> usize {
+        in_context(&self.stalled, context).len()
     }
 
     /// Reads the requests again, as when the home screen comes into view.
@@ -222,16 +229,30 @@ impl Render for AffiliationAlertsArea {
         if self.is_empty_in(context) {
             return div().into_any_element();
         }
-        let rows: Vec<AnyElement> = in_context(&self.stalled, context)
+        let stalled = in_context(&self.stalled, context);
+        let count = stalled.len();
+        let rows: Vec<AnyElement> = stalled
             .into_iter()
+            .take(self.fold.shown(count))
             .enumerate()
             .map(|(index, stalled)| self.render_row(index, stalled, cx))
             .collect();
         v_flex()
             .gap_2()
-            .child(kit::section_heading("Afiliações sem resposta"))
+            .child(heading(
+                "Afiliações sem resposta",
+                counted([(count, ["para cobrar"; 2])]),
+                None,
+                cx,
+            ))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)))
             .children(rows)
+            .children(self.fold.button(
+                "more-requests",
+                count,
+                |area: &mut Self| &mut area.fold,
+                cx,
+            ))
             .into_any_element()
     }
 }

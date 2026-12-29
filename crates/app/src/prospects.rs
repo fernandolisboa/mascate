@@ -40,6 +40,7 @@ use crate::failures;
 use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day, percent_text};
 use crate::kit;
 use crate::layout;
+use crate::long_list::LongList;
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::restricted::AppFlags;
@@ -343,6 +344,7 @@ pub struct ProspectsScreen {
     /// sellers.
     category: Option<ProspectCategory>,
     busy: bool,
+    list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     /// The same, for the reads of the readers' flags.
@@ -367,6 +369,7 @@ impl ProspectsScreen {
             markets: Vec::new(),
             category: None,
             busy: false,
+            list: LongList::new("prospects"),
             reads: 0,
             flag_reads: 0,
             outcome: None,
@@ -1745,11 +1748,10 @@ impl Render for ProspectsScreen {
         if shown.is_empty() {
             list = list.child(div().text_sm().text_color(t.text2).child(empty));
         }
-        list = list.children(
-            shown
-                .into_iter()
-                .map(|index| self.render_prospect(index, cx)),
-        );
+        let ids = shown.iter().map(|at| self.prospects[*at].id).collect();
+        list = list.child(self.list.rows(ids, px(12.), cx, move |this, row, cx| {
+            this.render_prospect(shown[row], cx)
+        }));
         if self.dismissed > 0 {
             list = list.child(
                 div()

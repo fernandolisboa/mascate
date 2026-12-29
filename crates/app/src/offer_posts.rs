@@ -53,6 +53,7 @@ use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice};
 use crate::kit;
 use crate::listing_copy::{anthropic_state, listing_copy, writer_failure, writing_off};
+use crate::long_list::LongList;
 use crate::post_destinations;
 use crate::post_queue::{post_time, typed_moment};
 use crate::preferences;
@@ -535,6 +536,7 @@ pub struct OfferPostsSection {
     /// The day and time typed to schedule a post.
     when: Entity<InputState>,
     busy: bool,
+    list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     outcome: Option<Outcome>,
@@ -561,6 +563,7 @@ impl OfferPostsSection {
             confirming: None,
             when: input("16/10 19:30", window, cx),
             busy: false,
+            list: LongList::new("offer-posts"),
             reads: 0,
             outcome: None,
             focused: None,
@@ -2572,17 +2575,17 @@ impl Render for OfferPostsSection {
                 index += 1;
             }
         }
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let unqueued: Vec<OfferPost> = self
-            .posts
-            .iter()
-            .filter(|post| !queue.holds(post.id) && self.shown(post, cx))
-            .cloned()
+        let unqueued: Vec<usize> = (0..self.posts.len())
+            .filter(|at| {
+                let post = &self.posts[*at];
+                !queue.holds(post.id) && self.shown(post, cx)
+            })
             .collect();
-        for post in &unqueued {
-            rows.push(self.render_post(index, post, cx));
-            index += 1;
-        }
+        let ids: Vec<RecordId> = unqueued.iter().map(|at| self.posts[*at].id).collect();
+        let none = ids.is_empty();
+        let rows = self.list.rows(ids, px(12.), cx, move |this, row, cx| {
+            this.render_post(row, &this.posts[unqueued[row]], cx)
+        });
         // A deleted channel's posts still show where they stand.
         let queues = !groups.is_empty()
             || self
@@ -2670,7 +2673,7 @@ impl Render for OfferPostsSection {
             ))
             .children(self.picking.then(|| self.render_picker(cx)))
             .children(editing)
-            .when(rows.is_empty(), |section| {
+            .when(none, |section| {
                 section.child(
                     div()
                         .text_sm()
@@ -2678,7 +2681,7 @@ impl Render for OfferPostsSection {
                         .child("Nenhum post ainda."),
                 )
             })
-            .children(rows)
+            .child(rows)
     }
 }
 

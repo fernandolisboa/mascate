@@ -13,6 +13,9 @@
 //! long the buyer's data stays and how early the warning comes. The rules
 //! live in Commerce.
 
+mod card;
+mod situation;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -28,14 +31,14 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, EventEmitter, Global, Hsla, SharedString, Subscription,
-    SystemNotification, Task, Window, div, px,
+    AnyElement, App, Entity, EventEmitter, Global, Hsla, Subscription, SystemNotification, Task,
+    Window, div, px,
 };
 use mascate_catalog::{Catalog, Product};
 use mascate_commerce::{
-    DispatchDue, LineStock, OnOrderSale, Order, OrderError, OrderLine, OrderSettings, OrderStatus,
-    OrderSync, Orders, RealizedMargin, Receiver, ReturnReceipt, Sale, ShipmentStatus,
-    ShippingLabel, SoldOnOrder, SoldWithoutStock, StockMirror, StockSend, StockShort,
+    DispatchDue, LineStock, OnOrderSale, Order, OrderError, OrderLine, OrderSettings, OrderSync,
+    Orders, RealizedMargin, ReturnReceipt, Sale, ShippingLabel, SoldOnOrder, SoldWithoutStock,
+    StockMirror, StockSend, StockShort,
 };
 use mascate_integrations::ConnectionState;
 use mascate_kernel::{RecordId, SalesChannelKind, Timestamp};
@@ -49,6 +52,8 @@ use crate::failures;
 use crate::forms::{ChannelLine, Outcome, channel_report, input, notice};
 use crate::kit;
 use crate::layout;
+use crate::list_filter::{Findable, ListFilter, Situation as _};
+use crate::long_list::LongList;
 use crate::low_stock;
 use crate::mercado_livre;
 use crate::parts::ScreenParts;
@@ -61,11 +66,12 @@ use crate::repricing;
 use crate::reputation;
 use crate::sales;
 use crate::sales_channels::{self, ChannelFilter, ChannelPorts};
-use crate::shopee_seller;
 use crate::side_by_side::joined;
-use crate::stock::product_label;
 use crate::stock_mirror;
 use crate::work_context;
+
+use situation::OrderSituation;
+pub(crate) use situation::findable;
 
 /// The app's Orders; absent when the database did not open.
 pub struct AppOrders(pub Arc<Orders>);
@@ -692,6 +698,8 @@ fn items_text(count: usize) -> String {
 /// Everything the screen shows, read in one go off the UI thread.
 struct Snapshot {
     sales: Vec<Sale>,
+    /// What each sale's Order is found by.
+    findable: Vec<Findable>,
     on_order: Vec<OnOrderSale>,
     products: Vec<Product>,
     last_sync: Option<Timestamp>,
@@ -728,11 +736,17 @@ pub struct OrdersScreen {
     reads: u64,
     outcome: Option<Outcome>,
     channel_filter: ChannelFilter,
+    filter: ListFilter<Self, OrderSituation>,
+    /// What each Order is found by, in their order.
+    findable: Vec<Findable>,
+    /// The Orders open in full.
+    open: BTreeSet<RecordId>,
+    list: LongList,
     _subscriptions: Vec<Subscription>,
 }
 
 impl OrdersScreen {
-    pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // A Sync in the background brings Orders this screen has not read,
         // and one of Product Ads their share of what the ads cost.
         let subscriptions = vec![
@@ -753,10 +767,26 @@ impl OrdersScreen {
             reads: 0,
             outcome: None,
             channel_filter: ChannelFilter::default(),
+            filter: ListFilter::new(
+                "Produto, pedido ou comprador",
+                |this: &mut Self| &mut this.filter,
+                window,
+                cx,
+            ),
+            findable: Vec::new(),
+            open: BTreeSet::new(),
+            list: LongList::new("orders"),
             _subscriptions: subscriptions,
         };
         screen.refresh(cx);
         screen
+    }
+
+    /// Shows the Orders Hoje asks for, on every channel.
+    pub fn show_asking(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.channel_filter = ChannelFilter::default();
+        self.filter
+            .show_only(OrderSituation::AsksForAction, window, cx);
     }
 
     /// Reads the Orders again, as when the screen comes into view.
@@ -776,12 +806,14 @@ impl OrdersScreen {
                 .await
                 .map_err(|e| failures::technical("Não consegui ler a alíquota de imposto", &e))?;
             let ad_costs = ads::costs(product_ads.as_deref()).await?;
+            let sales = orders
+                .sales(tax, sales::ever(), &ad_costs)
+                .await
+                .map_err(|e| failure(&e))?
+                .sales;
             Ok::<_, String>(Snapshot {
-                sales: orders
-                    .sales(tax, sales::ever(), &ad_costs)
-                    .await
-                    .map_err(|e| failure(&e))?
-                    .sales,
+                findable: sales.iter().map(|sale| findable(&sale.order)).collect(),
+                sales,
                 on_order: orders.on_order_sales().await.map_err(|e| failure(&e))?,
                 products: catalog.products().await.map_err(|e| catalog::failure(&e))?,
                 last_sync: orders.last_sync().await.map_err(|e| failure(&e))?,
@@ -803,6 +835,7 @@ impl OrdersScreen {
                             .map(|sale| (sale.order.id, sale.margin.clone()))
                             .collect();
                         this.orders = snapshot.sales.into_iter().map(|sale| sale.order).collect();
+                        this.findable = snapshot.findable;
                         this.on_order = snapshot.on_order;
                         this.products = snapshot.products;
                         this.last_sync = snapshot.last_sync;
@@ -1021,414 +1054,6 @@ impl OrdersScreen {
             )
             .into_any_element()
     }
-
-    fn render_order(&self, index: usize, order: &Order, cx: &mut Context<Self>) -> AnyElement {
-        let t = look(cx).tokens;
-        let sold = &order.sold;
-        let ships_itself = ships_itself(order.channel, cx);
-        let mut facts = vec![catalog::day_and_time(sold.ordered_at)];
-        facts.extend(sold.pack.as_ref().map(|pack| format!("carrinho {pack}")));
-        let buyer = match (&sold.buyer, order.buyer_data_erased_at) {
-            (_, Some(at)) => format!(
-                "Dados do comprador apagados em {} (prazo de {} dias)",
-                catalog::day_and_time(at),
-                self.settings_days()
-            ),
-            (Some(buyer), None) => {
-                let mut parts: Vec<String> = buyer.nickname.iter().cloned().collect();
-                if let Some(receiver) = &buyer.receiver {
-                    parts.push(format!("para {}", receiver_text(receiver, ships_itself)));
-                }
-                parts.join(" · ")
-            }
-            // Amazon tells the address only to a seller with the role to
-            // ship to its buyers.
-            (None, None) if ships_itself => format!(
-                "Endereço de entrega só no painel {}",
-                sales_channels::of_channel(order.channel)
-            ),
-            (None, None) => "Comprador sem dados".into(),
-        };
-        let shipment = sold.shipment.as_ref().map(|shipment| {
-            let mut text = shipment_name(shipment.status).to_owned();
-            if let Some(by) = shipment
-                .dispatch_by
-                .filter(|_| shipment.status.awaits_dispatch())
-            {
-                text.push_str(&format!(" até {}", catalog::day_and_time(by)));
-            }
-            (text, shipment_ink(shipment.status, &t))
-        });
-        let due = order
-            .dispatch_due(chrono::Utc::now(), self.settings.dispatch_warning())
-            .map(|due| due_tag(due, &t));
-        let actions = self.render_actions(index, order, cx);
-        let lines: Vec<AnyElement> = order
-            .lines
-            .iter()
-            .map(|line| self.render_line(line, cx))
-            .collect();
-        v_flex()
-            .gap_2()
-            .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        // The number is what the owner looks an Order up by, so
-                        // the tags go to a second line before it gets cut.
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .flex_wrap()
-                            .gap_x_2()
-                            .gap_y_1()
-                            .items_center()
-                            .child(div().font_medium().child(format!("Pedido {}", sold.id)))
-                            .child(kit::tag(order.channel.name(), t.text2, cx))
-                            .child(kit::tag(
-                                status_name(sold.status),
-                                status_ink(sold.status, &t),
-                                cx,
-                            ))
-                            .children(shipment.map(|(text, ink)| kit::tag(text, ink, cx)))
-                            .children(due.map(|(text, ink)| kit::tag(text, ink, cx))),
-                    )
-                    .child(div().flex_none().font_medium().child(sold.total.to_pt_br())),
-            )
-            .child(div().text_xs().text_color(t.text2).child(facts.join(" · ")))
-            .child(div().text_sm().child(buyer))
-            .children(lines)
-            .children(
-                self.margins
-                    .get(&order.id)
-                    .map(|margin| sales::margin_detail(margin, order.channel, cx)),
-            )
-            .children(actions)
-            .into_any_element()
-    }
-
-    /// The label to print, or the shipment to confirm, while the Order
-    /// waits for dispatch, and the owner's word on units on their way back.
-    fn render_actions(
-        &self,
-        index: usize,
-        order: &Order,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let t = look(cx).tokens;
-        let id = order.id;
-        let channel = order.channel;
-        let busy = self.working_on.is_some();
-        let shipment = order
-            .sold
-            .shipment
-            .as_ref()
-            .filter(|_| order.sold.status != OrderStatus::Cancelled)
-            .map(|shipment| shipment.status);
-        let waiting = shipment == Some(ShipmentStatus::ReadyToShip);
-        let invoice_first = shipment == Some(ShipmentStatus::AwaitingInvoice)
-            && channel == SalesChannelKind::Shopee;
-        let awaiting = order.units_awaiting_return();
-        if !waiting && !invoice_first && awaiting == 0 {
-            return None;
-        }
-        let ports = sales_channels::of(cx, channel);
-        let prints_label = ports.as_ref().is_some_and(|ports| ports.labels.is_some());
-        let confirms = ports
-            .as_ref()
-            .is_some_and(|ports| ports.shipments.is_some());
-        let connected = self.connected_on(channel);
-        let form = self
-            .shipping
-            .as_ref()
-            .filter(|form| form.order == id && waiting && confirms);
-        let key = |name: &'static str| (name, index);
-        Some(
-            h_flex()
-                .flex_wrap()
-                .gap_2()
-                .items_center()
-                .when(waiting && confirms && form.is_none(), |row| {
-                    row.child(
-                        Button::new(key("open-shipment"))
-                            .label("Confirmar envio")
-                            .icon(IconName::Check)
-                            .outline()
-                            .small()
-                            .disabled(busy || !connected)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_shipment(id, window, cx)
-                            })),
-                    )
-                })
-                .children(form.map(|form| {
-                    h_flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .items_center()
-                        .child(div().w(px(160.)).child(Input::new(&form.carrier).small()))
-                        .child(div().w(px(220.)).child(Input::new(&form.tracking).small()))
-                        .child(
-                            Button::new(key("confirm-shipment"))
-                                .label(format!("Confirmar {}", sales_channels::on(channel)))
-                                .primary()
-                                .small()
-                                .loading(self.working_on == Some(id))
-                                .disabled(busy || !connected)
-                                .on_click(cx.listener(|this, _, _, cx| this.confirm_shipment(cx))),
-                        )
-                        .child(
-                            Button::new(key("cancel-shipment"))
-                                .label("Cancelar")
-                                .ghost()
-                                .small()
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.shipping = None;
-                                    cx.notify();
-                                })),
-                        )
-                }))
-                .when(waiting && prints_label, |row| {
-                    row.child(
-                        Button::new(key("print-label"))
-                            .label("Baixar etiqueta")
-                            .icon(IconName::ArrowDown)
-                            .outline()
-                            .small()
-                            .loading(self.working_on == Some(id))
-                            .disabled(busy || !connected)
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.print_label(id, channel, cx)
-                                }),
-                            ),
-                    )
-                })
-                .when(invoice_first, |row| {
-                    row.child(div().text_sm().text_color(t.accent_text).child(
-                        "A Shopee pede a NF-e antes do envio; a etiqueta sai depois que a nota \
-                         for enviada.",
-                    ))
-                    .child(kit::external_link(
-                        format!("seller-center-{index}"),
-                        "Abrir a Central do Vendedor",
-                        shopee_seller::SELLER_CENTER,
-                        cx,
-                    ))
-                })
-                .when(awaiting > 0, |row| {
-                    row.child(div().text_sm().text_color(t.accent_text).child(format!(
-                        "{} voltando. Quando chegar, confirme:",
-                        units_text(awaiting)
-                    )))
-                    .child(
-                        Button::new(key("return-in-stock"))
-                            .label("Chegou, volta ao estoque")
-                            .primary()
-                            .small()
-                            .loading(self.working_on == Some(id))
-                            .disabled(busy)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.receive_return(id, ReturnReceipt::BackInStock, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new(key("return-unsellable"))
-                            .label("Chegou sem condição de venda")
-                            .ghost()
-                            .small()
-                            .disabled(busy)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.receive_return(id, ReturnReceipt::Unsellable, cx)
-                            })),
-                    )
-                })
-                .into_any_element(),
-        )
-    }
-
-    fn settings_days(&self) -> u32 {
-        self.settings.keep_buyer_data_days
-    }
-
-    fn render_line(&self, line: &OrderLine, cx: &mut Context<Self>) -> AnyElement {
-        let t = look(cx).tokens;
-        let sold = &line.sold;
-        let mut title = format!("{}× {}", sold.quantity, sold.title);
-        if let Some(variation) = &sold.variation_name {
-            title.push_str(&format!(" ({variation})"));
-        }
-        let on_order = self
-            .on_order
-            .iter()
-            .find(|sale| sale.line.id == line.id)
-            .filter(|_| line.stock == LineStock::Short(StockShort::OnOrder));
-        let (stock, ink) = match on_order {
-            Some(sale) => (on_order_text(sale), t.accent_text),
-            None => self.stock_text(line, &t),
-        };
-        let buy = on_order.filter(|sale| asks_to_buy(sale)).map(|sale| {
-            let sale = sale.clone();
-            Button::new(SharedString::from(format!("buy-for-sale-{}", line.id)))
-                .label("Comprar para este pedido")
-                .icon(IconName::Plus)
-                .primary()
-                .small()
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(BuyForSale(sale.clone()))))
-        });
-        h_flex()
-            .gap_3()
-            .items_start()
-            .justify_between()
-            .pl_3()
-            .border_l_2()
-            .border_color(t.border)
-            .child(
-                v_flex()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(div().text_sm().truncate().child(title))
-                    .child(div().text_xs().text_color(ink).child(stock))
-                    .children(buy.map(|button| h_flex().pt_1().child(button))),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_sm()
-                    .text_color(t.text2)
-                    .child(format!("{} cada", sold.unit_price.to_pt_br())),
-            )
-            .into_any_element()
-    }
-
-    fn stock_text(&self, line: &OrderLine, t: &Tokens) -> (String, Hsla) {
-        match line.stock {
-            LineStock::Taken { product, .. } => {
-                let (sku, _) = product_label(&self.products, product);
-                let mut text = match line.sold.quantity {
-                    1 => format!("1 unidade saiu do estoque de {sku}"),
-                    units => format!("{units} unidades saíram do estoque de {sku}"),
-                };
-                let back = line.back;
-                if back.restocked > 0 {
-                    text.push_str(&format!("; {} de volta", units_text(back.restocked)));
-                }
-                if back.unsellable > 0 {
-                    text.push_str(&format!(
-                        "; {} sem condição de venda",
-                        units_text(back.unsellable)
-                    ));
-                }
-                if back.awaiting > 0 {
-                    text.push_str(&format!("; {} voltando", units_text(back.awaiting)));
-                    return (text, t.accent_text);
-                }
-                (text, t.success)
-            }
-            LineStock::Short(StockShort::NoListing) => (
-                "Sem baixa: o anúncio ainda não está em Anúncios. Sincronize os anúncios e \
-                 vincule-o a um produto; a baixa sai no próximo Sync."
-                    .into(),
-                t.danger,
-            ),
-            LineStock::Short(StockShort::NoProduct) => (
-                "Sem baixa: o anúncio não está vinculado a um produto. Vincule em Anúncios; a \
-                 baixa sai no próximo Sync."
-                    .into(),
-                t.danger,
-            ),
-            LineStock::Short(StockShort::NotEnoughStock) => (
-                "Sem baixa: o estoque do app tem menos unidades do que as vendidas. Registre a \
-                 entrada ou a contagem em Estoque; a baixa sai no próximo Sync."
-                    .into(),
-                t.danger,
-            ),
-            LineStock::Short(StockShort::OnOrder) => (
-                "Sob encomenda: a baixa sai quando as unidades compradas entrarem no estoque."
-                    .into(),
-                t.accent_text,
-            ),
-            LineStock::BeforeFirstSync => (
-                "Vendido antes do primeiro Sync de pedidos: o estoque já não tinha estas \
-                 unidades."
-                    .into(),
-                t.text2,
-            ),
-            LineStock::Cancelled => ("Cancelado antes da baixa.".into(), t.text2),
-            LineStock::Dropship => ("Enviado pelo fornecedor.".into(), t.text2),
-        }
-    }
-}
-
-/// Whether the owner ships the channel's Orders through a carrier of their
-/// own, confirming each shipment in the app.
-fn ships_itself(kind: SalesChannelKind, cx: &App) -> bool {
-    sales_channels::of(cx, kind).is_some_and(|ports| ports.shipments.is_some())
-}
-
-/// "Ana Souza, São Paulo / SP", with the street and the CEP when the owner
-/// ships the package themselves.
-fn receiver_text(receiver: &Receiver, ships_itself: bool) -> String {
-    let mut parts = vec![receiver.name.clone()];
-    if ships_itself {
-        parts.extend(receiver.address.clone());
-    }
-    let place: Vec<&str> = [receiver.city.as_deref(), receiver.state.as_deref()]
-        .into_iter()
-        .flatten()
-        .collect();
-    if !place.is_empty() {
-        parts.push(place.join(" / "));
-    }
-    if ships_itself && let Some(zip_code) = &receiver.zip_code {
-        parts.push(format!("CEP {zip_code}"));
-    }
-    parts.join(", ")
-}
-
-fn status_name(status: OrderStatus) -> &'static str {
-    match status {
-        OrderStatus::AwaitingPayment => "Aguardando pagamento",
-        OrderStatus::Paid => "Pago",
-        OrderStatus::Cancelled => "Cancelado",
-    }
-}
-
-fn status_ink(status: OrderStatus, t: &Tokens) -> Hsla {
-    match status {
-        OrderStatus::Paid => t.success,
-        OrderStatus::AwaitingPayment => t.accent_text,
-        OrderStatus::Cancelled => t.text2,
-    }
-}
-
-fn shipment_name(status: ShipmentStatus) -> &'static str {
-    match status {
-        ShipmentStatus::Pending => "Envio pendente",
-        ShipmentStatus::ReadyToShip => "Despachar",
-        ShipmentStatus::AwaitingInvoice => "Aguardando NF-e",
-        ShipmentStatus::Shipped => "Enviado",
-        ShipmentStatus::Delivered => "Entregue",
-        ShipmentStatus::NotDelivered => "Não entregue",
-        ShipmentStatus::Cancelled => "Envio cancelado",
-    }
-}
-
-fn shipment_ink(status: ShipmentStatus, t: &Tokens) -> Hsla {
-    match status {
-        ShipmentStatus::ReadyToShip | ShipmentStatus::AwaitingInvoice => t.accent_text,
-        ShipmentStatus::Delivered => t.success,
-        ShipmentStatus::NotDelivered => t.danger,
-        ShipmentStatus::Pending | ShipmentStatus::Shipped | ShipmentStatus::Cancelled => t.text2,
-    }
 }
 
 impl EventEmitter<BuyForSale> for OrdersScreen {}
@@ -1448,11 +1073,8 @@ impl Render for OrdersScreen {
         let filter = self.channel_filter.in_context(context);
         let held: BTreeSet<SalesChannelKind> =
             self.orders.iter().map(|order| order.channel).collect();
-        let shown: Vec<(usize, &Order)> = self
-            .orders
-            .iter()
-            .enumerate()
-            .filter(|(_, order)| filter.shows(order.channel, &held))
+        let on_channel: Vec<usize> = (0..self.orders.len())
+            .filter(|index| filter.shows(self.orders[*index].channel, &held))
             .collect();
         let states = sales_channels::shown_states(&self.states, context);
         for notice_text in sales_channels::connection_notices(&states) {
@@ -1473,9 +1095,9 @@ impl Render for OrdersScreen {
         }
         // A sale on order waits for its purchase by design; its line says
         // so.
-        let short = shown
+        let short = on_channel
             .iter()
-            .flat_map(|(_, order)| &order.lines)
+            .flat_map(|index| &self.orders[*index].lines)
             .filter(|line| {
                 matches!(line.stock, LineStock::Short(short) if short != StockShort::OnOrder)
             })
@@ -1484,22 +1106,20 @@ impl Render for OrdersScreen {
             parts.notices.push(
                 kit::error_notice(
                     format!(
-                        "{} ainda sem baixa no estoque; o motivo está em cada pedido.",
-                        items_text(short)
+                        "{} ainda sem baixa no estoque. Filtre por \"{}\" para ver o motivo em cada \
+                         pedido.",
+                        items_text(short),
+                        OrderSituation::NotTaken.name()
                     ),
                     cx,
                 )
                 .into_any_element(),
             );
         }
-        let cards: Vec<AnyElement> = shown
-            .into_iter()
-            .map(|(index, order)| self.render_order(index, order, cx))
-            .collect();
-        let mut heading = match cards.len() {
+        let sifted = self.sift(on_channel, chrono::Utc::now());
+        let mut heading = match sifted.rows.len() {
             0 => "Pedidos".to_owned(),
-            1 => "1 pedido".to_owned(),
-            count => format!("{count} pedidos"),
+            count => sales::orders_text(count),
         };
         if let Some(only) = filter.only(&held) {
             heading = format!("{heading} {}", sales_channels::on(only));
@@ -1513,15 +1133,26 @@ impl Render for OrdersScreen {
                 .gap_3()
                 .child(kit::section_heading(heading))
                 .children(chips)
-                .when(self.orders.is_empty(), |list| {
-                    list.child(div().text_sm().text_color(t.text2).child(format!(
-                        "Nenhum pedido ainda. Com um canal de venda conectado em Configurações › \
-                         Conexões, o app busca os pedidos ao abrir e a cada {} minutos, também na \
-                         bandeja; cada pedido novo dá baixa no estoque e chega como notificação.",
-                        self.settings.sync_every_minutes
-                    )))
+                .map(|list| {
+                    if self.orders.is_empty() {
+                        return list.child(div().text_sm().text_color(t.text2).child(format!(
+                            "Nenhum pedido ainda. Com um canal de venda conectado em \
+                             Configurações › Conexões, o app busca os pedidos ao abrir e a cada \
+                             {} minutos, também na bandeja; cada pedido novo dá baixa no estoque \
+                             e chega como notificação.",
+                            self.settings.sync_every_minutes
+                        )));
+                    }
+                    let list = list.child(self.filter.bar(&sifted, cx));
+                    if sifted.rows.is_empty() {
+                        return list.child(self.filter.nothing_left("Nenhum pedido", cx));
+                    }
+                    let ids = sifted.rows.iter().map(|at| self.orders[*at].id).collect();
+                    let shown = sifted.rows;
+                    list.child(self.list.rows(ids, px(8.), cx, move |this, at, cx| {
+                        this.render_order(shown[at], cx)
+                    }))
                 })
-                .children(cards)
                 .into_any_element(),
         );
         layout::screen(parts, cx)
@@ -1748,23 +1379,6 @@ mod tests {
             }),
             "1 pedido alterado. 1 pedido cancelado antes do envio devolveu as unidades ao \
              estoque."
-        );
-    }
-
-    #[test]
-    fn the_receiver_shows_the_whole_address_when_the_owner_ships_the_package() {
-        let receiver = Receiver {
-            name: "Ana Souza".into(),
-            address: Some("Rua das Flores, 123, apto 4".into()),
-            city: Some("São Paulo".into()),
-            state: Some("SP".into()),
-            zip_code: Some("01310-100".into()),
-        };
-
-        assert_eq!(receiver_text(&receiver, false), "Ana Souza, São Paulo / SP");
-        assert_eq!(
-            receiver_text(&receiver, true),
-            "Ana Souza, Rua das Flores, 123, apto 4, São Paulo / SP, CEP 01310-100"
         );
     }
 

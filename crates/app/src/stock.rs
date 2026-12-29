@@ -3,19 +3,21 @@
 //! Product's Stock Movements, Stock Adjustments and Reorder Point. Every
 //! number here is read back from the ledger.
 
+mod list;
+
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Global, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Div, Entity, Global, SharedString, Window, div, px};
 use mascate_catalog::{Product, Supplier};
 use mascate_commerce::{Order, PurchaseOrder};
 use mascate_inventory::{
     Adjusted, AdjustmentKind, HOME_LOCATION, HistoryLine, Inventory, InventoryError,
-    MovementReason, ProductStock, Stock, StockAdjustment, StockLocation, StockMovement,
+    MovementReason, Stock, StockAdjustment, StockLocation, StockMovement,
 };
 use mascate_kernel::{Money, RecordId};
 
@@ -25,13 +27,15 @@ use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
+use crate::list_filter::{Findable, ListFilter};
+use crate::long_list::LongList;
 use crate::low_stock;
 use crate::parts::ScreenParts;
 use crate::purchases::{self, units_text};
 use crate::stock_mirror;
-use crate::table::{
-    action_cell, count_cell, money_cell, row_name, table_heading, table_row, with_figures,
-};
+use crate::table::{count_cell, money_cell, table_heading, table_row, with_figures};
+
+use list::{StockRow, StockSituation};
 
 /// The app's Inventory; absent when the database did not open.
 pub struct AppInventory(pub Arc<Inventory>);
@@ -45,6 +49,10 @@ pub fn inventory(cx: &App) -> Option<Arc<Inventory>> {
 /// What the screen shows, as last read.
 struct Shown {
     stock: Stock,
+    /// The Products of `stock`, by SKU, as the list shows them.
+    rows: Vec<StockRow>,
+    /// What each row is found by.
+    findable: Vec<Findable>,
     locations: Vec<StockLocation>,
     products: Vec<Product>,
     suppliers: Vec<Supplier>,
@@ -63,6 +71,9 @@ const ADJUSTMENT_KINDS: [AdjustmentKind; 3] = [
 
 pub struct StockScreen {
     shown: Option<Shown>,
+    filter: ListFilter<Self, StockSituation>,
+    list: LongList,
+    history_list: LongList,
     /// The Product whose movements are open.
     open: Option<RecordId>,
     /// The adjustment's reason; the owner always picks one.
@@ -83,6 +94,14 @@ impl StockScreen {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut screen = Self {
             shown: None,
+            filter: ListFilter::new(
+                "Nome ou SKU",
+                |this: &mut Self| &mut this.filter,
+                window,
+                cx,
+            ),
+            list: LongList::new("stock"),
+            history_list: LongList::new("stock-history"),
             open: None,
             kind: None,
             units: input("Quantidade", window, cx),
@@ -112,6 +131,12 @@ impl StockScreen {
         self.refresh(window, cx);
     }
 
+    /// Shows the Products low on stock.
+    pub fn show_low(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter.show_only(StockSituation::Low, window, cx);
+        self.open(None, window, cx);
+    }
+
     /// Reads the ledger again, as when the screen comes into view.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(inventory), Some(catalog), Some(orders)) = (
@@ -127,10 +152,16 @@ impl StockScreen {
         let sales = crate::orders::orders(cx);
         let working = cx.background_executor().spawn(async move {
             let stock_failure = |error: InventoryError| inventory_failure(&error);
+            let stock = inventory.stock().await.map_err(stock_failure)?;
+            let low = inventory.low_stock().await.map_err(stock_failure)?;
+            let products = catalog.products().await.map_err(|e| catalog::failure(&e))?;
+            let rows = list::rows(&stock, &low, &products);
             Ok::<_, String>(Shown {
-                stock: inventory.stock().await.map_err(stock_failure)?,
+                findable: rows.iter().map(StockRow::findable).collect(),
+                rows,
+                stock,
                 locations: inventory.locations().await.map_err(stock_failure)?,
-                products: catalog.products().await.map_err(|e| catalog::failure(&e))?,
+                products,
                 suppliers: catalog
                     .suppliers()
                     .await
@@ -464,98 +495,7 @@ impl StockScreen {
             .into_any_element()
     }
 
-    fn render_table(&self, shown: &Shown, cx: &mut Context<Self>) -> AnyElement {
-        let t = look(cx).tokens;
-        if shown.stock.products.is_empty() {
-            return div()
-                .text_sm()
-                .text_color(t.text2)
-                .child(
-                    "Nada em estoque ainda. Registre uma ordem de compra em Compras e use \
-                     Receber quando ela chegar.",
-                )
-                .into_any_element();
-        }
-        let mut rows: Vec<(String, String, &ProductStock)> = shown
-            .stock
-            .products
-            .iter()
-            .map(|stock| {
-                let (sku, name) = product_label(&shown.products, stock.product);
-                (sku, name, stock)
-            })
-            .collect();
-        rows.sort_by(|a, b| a.0.cmp(&b.0));
-        let locations = &shown.locations;
-        let header = with_figures(
-            table_heading(&t),
-            LEAST_NAME,
-            "Produto",
-            locations
-                .iter()
-                .map(|location| count_cell(location.name.clone()))
-                .chain([
-                    count_cell("Total"),
-                    money_cell("Custo médio"),
-                    money_cell("Valor"),
-                    // Over the rows' chevron.
-                    action_cell(CHEVRON),
-                ]),
-        );
-        v_flex()
-            .gap_2()
-            .child(header)
-            .children(
-                rows.into_iter()
-                    .enumerate()
-                    .map(|(index, (sku, name, stock))| {
-                        let product = stock.product;
-                        let valuation = stock.valuation;
-                        let what = v_flex().gap_1().child(row_name(name)).child(
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1()
-                                .child(kit::tag(sku, t.accent_text, cx))
-                                .when(stock.is_low(), |tags| {
-                                    tags.child(kit::tag("estoque baixo", t.danger, cx))
-                                }),
-                        );
-                        let balances = locations.iter().map(|location| {
-                            let quantity = stock
-                                .by_location
-                                .iter()
-                                .find(|balance| balance.location == location.id)
-                                .map_or(0, |balance| balance.quantity);
-                            count_cell(quantity.to_string())
-                        });
-                        with_figures(
-                            table_row(&t),
-                            LEAST_NAME,
-                            what,
-                            balances.chain([
-                                count_cell(valuation.quantity().to_string()).font_semibold(),
-                                money_cell(cost_text(valuation.average_cost())),
-                                money_cell(valuation.value().to_pt_br()),
-                                action_cell(CHEVRON).child(
-                                    Icon::new(IconName::ChevronRight)
-                                        .size(px(CHEVRON))
-                                        .text_color(t.text2),
-                                ),
-                            ]),
-                        )
-                        .id(("stock-row", index))
-                        .cursor_pointer()
-                        .hover(|row| row.border_color(t.accent_edge))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open(Some(product), window, cx)
-                        }))
-                        .into_any_element()
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn render_history(&self, shown: &Shown, history: &[HistoryLine], cx: &App) -> Vec<AnyElement> {
+    fn render_history(&self, history: &[HistoryLine], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = look(cx).tokens;
         let now = history.first().map(|line| line.after);
         let summary = div().text_sm().text_color(t.text2).child(match now {
@@ -567,7 +507,6 @@ impl StockScreen {
             ),
             None => "Este produto ainda não teve movimentos de estoque.".to_owned(),
         });
-        let day_cell = || div().w(px(90.)).flex_none();
         let header = with_figures(
             table_heading(&t),
             LEAST_MOVEMENT,
@@ -582,58 +521,76 @@ impl StockScreen {
                 money_cell("Custo médio"),
             ],
         );
-        let rows = history.iter().map(|line| {
-            let movement = &line.movement;
-            let location = shown
-                .locations
-                .iter()
-                .find(|location| location.id == movement.location)
-                .map_or("Local removido", |location| location.name.as_str());
-            let (what, source) = reason_text(shown, movement);
-            let detail = match source {
-                Some(source) => format!("{source} · {location}"),
-                None => location.to_owned(),
-            };
-            with_figures(
-                table_row(&t),
-                LEAST_MOVEMENT,
-                h_flex()
-                    .gap_3()
-                    .child(day_cell().child(day(movement.at)))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_medium().child(what))
-                            .child(div().text_xs().text_color(t.text2).child(detail)),
-                    ),
-                [
-                    count_cell(format!("{:+}", movement.quantity)).text_color(
-                        if movement.quantity >= 0 {
-                            t.success
-                        } else {
-                            t.danger
-                        },
-                    ),
-                    money_cell(movement.cost.to_pt_br()),
-                    count_cell(line.after.quantity().to_string()),
-                    money_cell(cost_text(line.after.average_cost())),
-                ],
-            )
-            .into_any_element()
-        });
         let mut elements = vec![summary.into_any_element()];
         if !history.is_empty() {
+            let ids = history.iter().map(|line| line.movement.id).collect();
+            let rows = self
+                .history_list
+                .rows(ids, px(8.), cx, |this, at, cx| this.render_movement(at, cx));
             elements.push(
                 v_flex()
                     .gap_2()
                     .child(header)
-                    .children(rows)
+                    .child(rows)
                     .into_any_element(),
             );
         }
         elements
     }
+
+    /// The Stock Movement at `at` of the open Product's history.
+    fn render_movement(&self, at: usize, cx: &App) -> AnyElement {
+        let t = look(cx).tokens;
+        let Some((shown, line)) = self.shown.as_ref().and_then(|shown| {
+            let (_, history) = shown.history.as_ref()?;
+            Some((shown, history.get(at)?))
+        }) else {
+            return div().into_any_element();
+        };
+        let movement = &line.movement;
+        let location = shown
+            .locations
+            .iter()
+            .find(|location| location.id == movement.location)
+            .map_or("Local removido", |location| location.name.as_str());
+        let (what, source) = reason_text(shown, movement);
+        let detail = match source {
+            Some(source) => format!("{source} · {location}"),
+            None => location.to_owned(),
+        };
+        with_figures(
+            table_row(&t),
+            LEAST_MOVEMENT,
+            h_flex()
+                .gap_3()
+                .child(day_cell().child(day(movement.at)))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().font_medium().child(what))
+                        .child(div().text_xs().text_color(t.text2).child(detail)),
+                ),
+            [
+                count_cell(format!("{:+}", movement.quantity)).text_color(
+                    if movement.quantity >= 0 {
+                        t.success
+                    } else {
+                        t.danger
+                    },
+                ),
+                money_cell(movement.cost.to_pt_br()),
+                count_cell(line.after.quantity().to_string()),
+                money_cell(cost_text(line.after.average_cost())),
+            ],
+        )
+        .into_any_element()
+    }
+}
+
+/// The column of a movement's day.
+fn day_cell() -> Div {
+    div().w(px(90.)).flex_none()
 }
 
 /// The least room for a Product's name beside its balances.
@@ -811,7 +768,7 @@ impl Render for StockScreen {
         };
         match (self.open, &shown.history) {
             (Some(open), Some((product, history))) if open == *product => {
-                let mut history = self.render_history(shown, history, cx).into_iter();
+                let mut history = self.render_history(history, cx).into_iter();
                 parts.content.extend(history.next());
                 parts.content.push(self.render_controls(cx));
                 parts.content.extend(history);
@@ -819,7 +776,7 @@ impl Render for StockScreen {
             (Some(_), _) => {}
             (None, _) => {
                 parts.content.push(self.render_summary(shown, cx));
-                parts.content.push(self.render_table(shown, cx));
+                parts.content.push(self.render_list(shown, cx));
             }
         }
         layout::screen(parts, cx)

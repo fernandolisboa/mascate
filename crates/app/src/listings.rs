@@ -10,6 +10,8 @@
 //! how many orders it takes at once, and its stock becomes the orders that
 //! still fit.
 
+mod card;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -47,6 +49,8 @@ use crate::forms::{
 };
 use crate::kit;
 use crate::layout;
+use crate::list_filter::{Findable, ListFilter};
+use crate::long_list::LongList;
 use crate::offers::OpenProduct;
 use crate::orders;
 use crate::parts::ScreenParts;
@@ -58,6 +62,8 @@ use crate::sales_channels::{self, ChannelFilter};
 use crate::side_by_side::side_by_side;
 use crate::stock_mirror;
 use crate::work_context;
+
+use card::ListingSituation;
 
 /// The app's Listings; absent when the database did not open.
 pub struct AppListings(pub Arc<Listings>);
@@ -240,6 +246,8 @@ impl Simulator {
 /// Everything the screen shows, read in one go off the UI thread.
 struct Snapshot {
     listings: Vec<Listing>,
+    /// What each listing is found by.
+    findable: Vec<Findable>,
     mirrored: Vec<MirroredStock>,
     on_order: Vec<OnOrderListing>,
     to_link: Vec<ListingToLink>,
@@ -284,6 +292,13 @@ pub struct ListingsScreen {
     simulator: Simulator,
     drafts: Entity<DraftsSection>,
     channel_filter: ChannelFilter,
+    filter: ListFilter<Self, ListingSituation>,
+    /// What each listing is found by, in their order.
+    findable: Vec<Findable>,
+    /// The listings open in full.
+    open: BTreeSet<RecordId>,
+    list: LongList,
+    to_link_list: LongList,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -336,6 +351,16 @@ impl ListingsScreen {
             simulator,
             drafts,
             channel_filter: ChannelFilter::default(),
+            filter: ListFilter::new(
+                "Título, código ou SKU",
+                |this: &mut Self| &mut this.filter,
+                window,
+                cx,
+            ),
+            findable: Vec::new(),
+            open: BTreeSet::new(),
+            list: LongList::new("listings"),
+            to_link_list: LongList::new("listings-to-link"),
             _subscriptions: subscriptions,
         };
         screen.refresh(window, cx);
@@ -406,8 +431,10 @@ impl ListingsScreen {
             let read = async {
                 let products = catalog.products().await.map_err(|e| catalog::failure(&e))?;
                 let known: Vec<CatalogProduct> = products.iter().map(catalog_product).collect();
+                let all = listings.listings().await.map_err(|e| failure(&e))?;
                 Ok::<_, String>(Snapshot {
-                    listings: listings.listings().await.map_err(|e| failure(&e))?,
+                    findable: card::findable(&all, &products),
+                    listings: all,
                     mirrored: mirror.mirrored().await.map_err(|e| failure(&e))?,
                     on_order: listings.on_order().await.map_err(|e| failure(&e))?,
                     to_link: listings.to_link(&known).await.map_err(|e| failure(&e))?,
@@ -485,6 +512,7 @@ impl ListingsScreen {
             self.on_order_form = None;
         }
         self.listings = snapshot.listings;
+        self.findable = snapshot.findable;
         self.mirrored = snapshot.mirrored;
         self.on_order = snapshot.on_order;
         self.to_link = snapshot.to_link;
@@ -1615,21 +1643,6 @@ impl ListingsScreen {
     fn summary(&self, id: &str, listing: &Listing, cx: &App) -> gpui_kit::Div {
         let t = look(cx).tokens;
         let listed = &listing.listed;
-        let mut facts = vec![
-            listed.id.clone(),
-            listed.price.to_pt_br(),
-            stock_text(listed.available_quantity, listing.channel),
-        ];
-        // Classic and Premium are Mercado Livre's own listing types.
-        if listing.channel == SalesChannelKind::MercadoLivre {
-            facts.extend(listed.listing_type.map(|kind| kind.name().to_owned()));
-        }
-        facts.extend(
-            listed
-                .seller_sku
-                .as_ref()
-                .map(|sku| format!("SKU {}: {sku}", sales_channels::on(listing.channel))),
-        );
         v_flex()
             .min_w_0()
             .flex_1()
@@ -1665,6 +1678,33 @@ impl ListingsScreen {
                     .as_ref()
                     .map(|variation| div().text_sm().child(variation.name.clone())),
             )
+            .child(self.codes(id, listing, cx))
+            .children(self.sent_price_note(listing, cx))
+    }
+
+    /// The codes, price and units the channel reports, with the link and
+    /// where its ad stands.
+    fn codes(&self, id: &str, listing: &Listing, cx: &App) -> gpui_kit::Div {
+        let t = look(cx).tokens;
+        let listed = &listing.listed;
+        let mut facts = vec![
+            listed.id.clone(),
+            listed.price.to_pt_br(),
+            stock_text(listed.available_quantity, listing.channel),
+        ];
+        // Classic and Premium are Mercado Livre's own listing types.
+        if listing.channel == SalesChannelKind::MercadoLivre {
+            facts.extend(listed.listing_type.map(|kind| kind.name().to_owned()));
+        }
+        facts.extend(
+            listed
+                .seller_sku
+                .as_ref()
+                .map(|sku| format!("SKU {}: {sku}", sales_channels::on(listing.channel))),
+        );
+        v_flex()
+            .min_w_0()
+            .gap_0p5()
             .child(
                 h_flex()
                     .flex_wrap()
@@ -1694,16 +1734,23 @@ impl ListingsScreen {
                     .flatten()
                     .map(|line| div().text_xs().text_color(t.text2).child(line.clone())),
             )
-            .children(listing.sent_price.as_ref().map(|sent| {
-                let ink = match sent.state {
-                    SentPriceState::Waiting => t.text2,
-                    SentPriceState::NotApplied => t.danger,
-                };
-                div()
-                    .text_xs()
-                    .text_color(ink)
-                    .child(sent_price_text(sent, listing))
-            }))
+    }
+
+    /// Where a price the channel applies later stands, when one is on its
+    /// way.
+    fn sent_price_note(&self, listing: &Listing, cx: &App) -> Option<gpui_kit::Div> {
+        let t = look(cx).tokens;
+        let sent = listing.sent_price.as_ref()?;
+        let ink = match sent.state {
+            SentPriceState::Waiting => t.text2,
+            SentPriceState::NotApplied => t.danger,
+        };
+        Some(
+            div()
+                .text_xs()
+                .text_color(ink)
+                .child(sent_price_text(sent, listing)),
+        )
     }
 
     fn render_to_link(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -1867,158 +1914,6 @@ impl ListingsScreen {
             })
             .into_any_element()
     }
-
-    fn render_listing(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
-        let t = look(cx).tokens;
-        let listing = &self.listings[index];
-        let id = listing.id;
-        let product = listing.product.map(|id| (id, self.product(id)));
-        let linked = h_flex()
-            .flex_none()
-            .gap_2()
-            .items_center()
-            .map(|row| match product {
-                Some((product_id, found)) => row
-                    .child(kit::tag(
-                        found
-                            .map(|product| product.sku.to_string())
-                            .unwrap_or_else(|| "produto removido".into()),
-                        t.accent_text,
-                        cx,
-                    ))
-                    .when(found.is_some(), |row| {
-                        row.child(
-                            Button::new(("open-product", index))
-                                .label("Abrir ficha")
-                                .icon(IconName::ChevronRight)
-                                .ghost()
-                                .small()
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.emit(OpenProduct(product_id));
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new(("unlink", index))
-                            .label("Desvincular")
-                            .ghost()
-                            .small()
-                            .disabled(self.busy)
-                            .on_click(
-                                cx.listener(move |this, _, window, cx| this.unlink(id, window, cx)),
-                            ),
-                    )
-                    .when(listing.listed.status != ListingStatus::Closed, |row| {
-                        row.child(
-                            Button::new(("price", index))
-                                .label("Preço")
-                                .outline()
-                                .small()
-                                .disabled(self.busy || !self.connected())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open_price(id, window, cx)
-                                })),
-                        )
-                    }),
-                None => row.child(kit::tag("sem produto", t.text2, cx)),
-            });
-        let status = match listing.listed.status {
-            ListingStatus::Active => Some(("Pausar", true)),
-            ListingStatus::Paused => Some(("Reativar", false)),
-            _ => None,
-        };
-        let follows = matches!(
-            listing.listed.status,
-            ListingStatus::Active | ListingStatus::Paused | ListingStatus::OutOfStock
-        );
-        let status_button =
-            status.map(|(label, pause)| {
-                Button::new(("status", index))
-                    .label(label)
-                    .outline()
-                    .small()
-                    .disabled(self.busy || !self.connected())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.change_status(id, pause, window, cx)
-                    }))
-            });
-        let on_order = self.on_order_of(id);
-        let stock_line = match (on_order, self.stock_of(id)) {
-            (Some(mark), Some(stock)) if follows => Some(on_order_line(listing, mark, stock)),
-            _ => listing
-                .product
-                .filter(|_| follows)
-                .map(|_| stock_line(listing, self.stock_of(id))),
-        }
-        .map(|text| div().text_xs().text_color(t.text2).child(text));
-        let on_order_actions = (listing.listed.status != ListingStatus::Closed).then(|| {
-            let sells_on_order = self.availability_of(id, cx).is_some();
-            h_flex().gap_2().flex_wrap().map(|row| match on_order {
-                Some(_) => row
-                    .child(
-                        Button::new(("change-on-order", index))
-                            .label("Mudar prazo ou encomendas")
-                            .ghost()
-                            .small()
-                            .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_on_order(id, window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new(("unmark-on-order", index))
-                            .label("Deixar de vender sob encomenda")
-                            .ghost()
-                            .small()
-                            .disabled(self.busy || !self.connected())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.unmark_on_order(id, window, cx)
-                            })),
-                    ),
-                None => row.child(
-                    Button::new(("open-on-order", index))
-                        .label("Vender sob encomenda")
-                        .ghost()
-                        .small()
-                        .disabled(self.busy || (sells_on_order && !self.connected()))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_on_order(id, window, cx)
-                        })),
-                ),
-            })
-        });
-        let on_order_form =
-            (self.on_order_form == Some(id)).then(|| self.render_on_order(listing, cx));
-        let panel = self
-            .price
-            .as_ref()
-            .filter(|panel| panel.listing == id)
-            .map(|panel| self.render_price(panel, cx));
-        v_flex()
-            .gap_3()
-            .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(if panel.is_some() || on_order_form.is_some() {
-                t.accent_edge
-            } else {
-                t.frame
-            })
-            .bg(t.surface)
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(self.summary(&format!("listing-{index}"), listing, cx))
-                    .child(linked)
-                    .children(status_button),
-            )
-            .children(stock_line)
-            .children(on_order_actions)
-            .children(on_order_form)
-            .children(panel)
-            .into_any_element()
-    }
 }
 
 impl Render for ListingsScreen {
@@ -2055,6 +1950,10 @@ impl Render for ListingsScreen {
             .filter(|index| context.shows_channel(self.to_link[*index].listing.channel))
             .collect();
         if !to_link.is_empty() {
+            let ids = to_link
+                .iter()
+                .map(|index| self.to_link[*index].listing.id)
+                .collect();
             parts.content.push(
                 v_flex()
                     .gap_3()
@@ -2064,10 +1963,11 @@ impl Render for ListingsScreen {
                          um a partir do anúncio",
                         cx,
                     ))
-                    .children(
-                        to_link
-                            .into_iter()
-                            .map(|index| self.render_to_link(index, cx)),
+                    .child(
+                        self.to_link_list
+                            .rows(ids, px(12.), cx, move |this, at, cx| {
+                                this.render_to_link(to_link[at], cx)
+                            }),
                     )
                     .into_any_element(),
             );
@@ -2079,10 +1979,12 @@ impl Render for ListingsScreen {
             .map(|listing| listing.channel)
             .collect();
         let filter = self.channel_filter.in_context(context);
-        let shown: Vec<usize> = (0..self.listings.len())
+        let on_channel: Vec<usize> = (0..self.listings.len())
             .filter(|index| filter.shows(self.listings[*index].channel, &held))
             .collect();
-        let mut heading = match shown.len() {
+        let none_yet = on_channel.is_empty();
+        let sifted = self.sift(on_channel);
+        let mut heading = match sifted.rows.len() {
             0 => "Anúncios".to_owned(),
             1 => "1 anúncio".to_owned(),
             count => format!("{count} anúncios"),
@@ -2108,22 +2010,28 @@ impl Render for ListingsScreen {
                 .gap_3()
                 .child(kit::section_heading(heading))
                 .children(chips)
-                .when(shown.is_empty(), |list| {
-                    let on = filter
-                        .only(&held)
-                        .map(|kind| format!(" {}", sales_channels::on(kind)))
-                        .unwrap_or_default();
-                    list.child(div().text_sm().text_color(t.text2).child(format!(
-                        "Nenhum anúncio{on} ainda. Sincronize para trazer os anúncios ativos e \
-                         pausados da sua conta; cada variação vira um anúncio próprio, vinculado \
-                         ao produto que ela vende."
-                    )))
+                .map(|list| {
+                    if none_yet {
+                        let on = filter
+                            .only(&held)
+                            .map(|kind| format!(" {}", sales_channels::on(kind)))
+                            .unwrap_or_default();
+                        return list.child(div().text_sm().text_color(t.text2).child(format!(
+                            "Nenhum anúncio{on} ainda. Sincronize para trazer os anúncios \
+                             ativos e pausados da sua conta; cada variação vira um anúncio \
+                             próprio, vinculado ao produto que ela vende."
+                        )));
+                    }
+                    let list = list.child(self.filter.bar(&sifted, cx));
+                    if sifted.rows.is_empty() {
+                        return list.child(self.filter.nothing_left("Nenhum anúncio", cx));
+                    }
+                    let ids = sifted.rows.iter().map(|at| self.listings[*at].id).collect();
+                    let shown = sifted.rows;
+                    list.child(self.list.rows(ids, px(8.), cx, move |this, at, cx| {
+                        this.render_listing(shown[at], cx)
+                    }))
                 })
-                .children(
-                    shown
-                        .into_iter()
-                        .map(|index| self.render_listing(index, cx)),
-                )
                 .into_any_element(),
         );
         layout::screen(parts, cx)

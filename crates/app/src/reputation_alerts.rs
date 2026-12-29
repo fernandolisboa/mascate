@@ -12,15 +12,13 @@ use gpui_kit::{AnyElement, EventEmitter, SharedString, Subscription, Window, div
 use mascate_marketing::{LowReview, SellerTool};
 
 use crate::appearance::look;
+use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::kit;
 use crate::listings::{self, listings};
 use crate::reputation::{
     ReputationSyncs, failure, reputation, review_line, stars_text, unlocked_title,
 };
-
-/// The low Reviews shown one by one; the rest are counted.
-const SHOWN: usize = 5;
 
 /// The owner asked to see the Reputation.
 pub struct OpenReputation;
@@ -54,6 +52,10 @@ impl ReputationAlertsArea {
 
     pub fn is_empty(&self) -> bool {
         self.unlocked.is_empty() && self.low.is_empty() && self.error.is_none()
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.unlocked.len() + self.low.len()
     }
 
     /// Reads the notices again, as when the home screen comes into view.
@@ -203,33 +205,32 @@ impl Render for ReputationAlertsArea {
                     .into_any_element()
             })
             .collect();
-        let more = self.low.len().saturating_sub(SHOWN);
+        let more = self.low.len() - low.len();
+        let summary = counted([
+            (
+                self.unlocked.len(),
+                ["ferramenta liberada", "ferramentas liberadas"],
+            ),
+            (self.low.len(), ["avaliação baixa", "avaliações baixas"]),
+        ]);
+        let open = Button::new("open-reputation")
+            .label("Ver reputação")
+            .ghost()
+            .small()
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenReputation)));
         v_flex()
             .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(kit::section_heading("Reputação e avaliações"))
-                    .child(
-                        Button::new("open-reputation")
-                            .label("Ver reputação")
-                            .ghost()
-                            .small()
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenReputation))),
-                    ),
-            )
+            .child(heading("Reputação e avaliações", summary, Some(open), cx))
             .when_some(self.error.clone(), |area, error| {
                 area.child(kit::error_notice(error, cx))
             })
             .children(unlocked)
             .children(low)
             .when(more > 0, |area| {
-                area.child(div().text_sm().text_color(t.text2).child(match more {
-                    1 => "E mais 1 avaliação baixa.".to_owned(),
-                    more => format!("E mais {more} avaliações baixas."),
-                }))
+                area.child(div().text_sm().text_color(t.text2).child(format!(
+                    "E mais {}.",
+                    counted([(more, ["avaliação baixa", "avaliações baixas"])])
+                )))
             })
             .into_any_element()
     }

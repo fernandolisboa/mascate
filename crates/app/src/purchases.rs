@@ -28,6 +28,7 @@ use crate::failures;
 use crate::forms::{Choice, Outcome, Picker, input, notice, parse_day, picker, refill};
 use crate::kit;
 use crate::layout;
+use crate::long_list::LongList;
 use crate::orders;
 use crate::parts::ScreenParts;
 use crate::sales_channels;
@@ -125,6 +126,7 @@ pub struct PurchasesScreen {
     products: Vec<Product>,
     step: Option<(RecordId, Step)>,
     busy: bool,
+    list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     form: Option<Outcome>,
@@ -152,6 +154,7 @@ impl PurchasesScreen {
             products: Vec::new(),
             step: None,
             busy: false,
+            list: LongList::new("purchases"),
             reads: 0,
             form: None,
             outcome: None,
@@ -1200,6 +1203,10 @@ impl Render for PurchasesScreen {
                 .extend(self.outcome.as_ref().map(|outcome| notice(outcome, cx)));
         }
         parts.content.push(self.render_form(cx));
+        let ids = self.orders.iter().map(|order| order.id).collect();
+        let rows = self
+            .list
+            .rows(ids, px(12.), cx, |this, at, cx| this.render_order(at, cx));
         parts.content.push(
             v_flex()
                 .gap_3()
@@ -1210,7 +1217,7 @@ impl Render for PurchasesScreen {
                          fornecedor; quando chegar, use Receber para dar entrada no estoque.",
                     ))
                 })
-                .children((0..self.orders.len()).map(|index| self.render_order(index, cx)))
+                .child(rows)
                 .into_any_element(),
         );
         layout::screen(parts, cx)
