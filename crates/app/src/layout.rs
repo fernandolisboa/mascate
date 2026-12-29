@@ -6,7 +6,7 @@
 mod studio;
 mod workspace;
 
-use gpui_kit::{AnyElement, App, Global};
+use gpui_kit::{AnyElement, App, Global, Window};
 use mascate_platform::LayoutId;
 
 use crate::parts::{Navigation, ScreenParts};
@@ -35,9 +35,9 @@ pub fn show(layout: LayoutId, cx: &mut App) {
 }
 
 /// The window: the navigation around the current screen.
-pub fn shell(navigation: Navigation, screen: AnyElement, cx: &App) -> AnyElement {
+pub fn shell(navigation: Navigation, screen: AnyElement, window: &Window, cx: &App) -> AnyElement {
     match current(cx) {
-        LayoutId::Workspace => workspace::shell(navigation, screen, cx),
+        LayoutId::Workspace => workspace::shell(navigation, screen, window, cx),
         LayoutId::Studio => studio::shell(navigation, screen, cx),
     }
 }

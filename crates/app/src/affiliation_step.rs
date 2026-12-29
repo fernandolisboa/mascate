@@ -42,7 +42,7 @@ use crate::request_writing::{
     ask_of, brief_of, kind_of, plan_warnings, product_of, reading_failure, reading_text,
     request_writing, writing_failure, written_text,
 };
-use crate::sales::table_row;
+use crate::table::table_row;
 
 /// How long the owner stops typing before the texts are saved.
 const SAVE_AFTER: Duration = Duration::from_millis(600);

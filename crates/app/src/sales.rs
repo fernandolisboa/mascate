@@ -36,6 +36,16 @@ use crate::preferences;
 use crate::pricing;
 use crate::reputation::reputation;
 use crate::sales_channels;
+use crate::table::{
+    action_cell, margin_cell, money_cell, row_name, table_heading, table_row, with_figures,
+};
+
+/// The least room for a sale's day, Order and tag beside its figures.
+const LEAST_SALE: f32 = 340.;
+/// The least room for a Product's or campaign's name beside its figures.
+const LEAST_NAME: f32 = 200.;
+/// Room for "Pausar anúncio".
+const PAUSE_WIDTH: f32 = 140.;
 
 /// Every sale, whenever it was.
 pub fn ever() -> Range<Timestamp> {
@@ -322,26 +332,7 @@ impl SalesScreen {
                     .into_any_element();
             }
         };
-        let wide_figure = |label: &'static str, text: String, min_width: f32| {
-            v_flex()
-                .flex_1()
-                .min_w(px(min_width))
-                .gap_1()
-                .p_4()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-                .child(div().text_sm().text_color(t.text2).child(label))
-                .child(
-                    div()
-                        .text_xl()
-                        .font_semibold()
-                        .whitespace_nowrap()
-                        .child(text),
-                )
-        };
-        let figure = |label, text| wide_figure(label, text, 150.);
+        let figure = |label: &'static str, text: String| kit::figure(label, text, &t);
         let margin = summed_margin_text(summary.margin.as_ref(), summary.margin_lacks_cost());
         let cost = if summary.margin_lacks_cost() {
             "sem custo".to_owned()
@@ -362,7 +353,7 @@ impl SalesScreen {
                     .children(shows_ads.then(|| figure("Product Ads", summary.ads.to_pt_br())))
                     .child(figure("Imposto", summary.tax.to_pt_br()))
                     .child(figure("Custo", cost))
-                    .child(wide_figure("Margem realizada", margin, 260.)),
+                    .child(figure("Margem realizada", margin)),
             )
             .children(
                 caveats
@@ -388,68 +379,68 @@ impl SalesScreen {
         let shows_ads = sales
             .iter()
             .any(|sale| !sale.margin.fees_of(FeeKind::Ads).amount().is_zero());
-        let header = h_flex()
-            .gap_3()
-            .px_3()
-            .text_xs()
-            .text_color(t.text2)
-            .child(div().w(px(90.)).flex_none().child("Data"))
-            .child(div().flex_1().child("Pedido"))
-            .child(money_cell("Receita"))
-            .child(money_cell("Tarifas"))
-            .children(shows_ads.then(|| money_cell("Product Ads")))
-            .child(money_cell("Imposto"))
-            .child(money_cell("Custo"))
-            .child(margin_cell().child("Margem"));
+        let day_cell = || div().w(px(90.)).flex_none();
+        let header = with_figures(
+            table_heading(&t),
+            LEAST_SALE,
+            h_flex()
+                .gap_3()
+                .child(day_cell().child("Data"))
+                .child("Pedido"),
+            [money_cell("Receita"), money_cell("Tarifas")]
+                .into_iter()
+                .chain(shows_ads.then(|| money_cell("Product Ads")))
+                .chain([
+                    money_cell("Imposto"),
+                    money_cell("Custo"),
+                    margin_cell().child("Margem"),
+                ]),
+        );
         let rows = sales.iter().map(|sale| {
             let order = &sale.order;
             let margin = &sale.margin;
             let (tag, ink) = margin_tag(sale, &t);
-            h_flex()
-                .gap_3()
-                .p_3()
-                .items_center()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-                .text_sm()
+            let what = v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(row_name(sold_text(order)))
                 .child(
-                    div()
-                        .w(px(90.))
-                        .flex_none()
-                        .child(catalog::day(order.sold.ordered_at)),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_medium().truncate().child(sold_text(order)))
+                    h_flex()
+                        .flex_wrap()
+                        .gap_x_2()
+                        .gap_y_1()
+                        .items_center()
                         .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(t.text2)
-                                        .child(format!("Pedido {}", order.sold.id)),
-                                )
-                                .children(tag.map(|tag| kit::tag(tag, ink, cx))),
-                        ),
-                )
-                .child(money_cell(margin.revenue.to_pt_br()))
-                .child(money_cell(margin.channel_fees().to_pt_br()))
-                .children(shows_ads.then(|| money_cell(margin.fees_of(FeeKind::Ads).to_pt_br())))
-                .child(money_cell(margin.tax.to_pt_br()))
-                .child(money_cell(cost_text(margin)))
-                .child(
+                            div()
+                                .text_xs()
+                                .text_color(t.text2)
+                                .child(format!("Pedido {}", order.sold.id)),
+                        )
+                        .children(tag.map(|tag| kit::tag(tag, ink, cx))),
+                );
+            with_figures(
+                table_row(&t),
+                LEAST_SALE,
+                h_flex()
+                    .gap_3()
+                    .child(day_cell().child(catalog::day(order.sold.ordered_at)))
+                    .child(what),
+                [
+                    money_cell(margin.revenue.to_pt_br()),
+                    money_cell(margin.channel_fees().to_pt_br()),
+                ]
+                .into_iter()
+                .chain(shows_ads.then(|| money_cell(margin.fees_of(FeeKind::Ads).to_pt_br())))
+                .chain([
+                    money_cell(margin.tax.to_pt_br()),
+                    money_cell(cost_text(margin)),
                     margin_cell()
                         .font_semibold()
                         .text_color(margin_ink(margin, &t))
                         .child(margin_text(margin)),
-                )
-                .into_any_element()
+                ]),
+            )
+            .into_any_element()
         });
         v_flex()
             .gap_2()
@@ -556,18 +547,20 @@ impl SalesScreen {
         // The suggested pauses get a column of their own, so the figures
         // stay under their headings.
         let pausing = managed && report.products.iter().any(ProductRoas::suggests_pausing);
-        let header = h_flex()
-            .gap_3()
-            .px_3()
-            .text_xs()
-            .text_color(t.text2)
-            .child(div().flex_1().child("Produto"))
-            .child(money_cell("Investimento"))
-            .child(money_cell("Vendas atribuídas"))
-            .child(money_cell("ROAS real"))
-            .child(money_cell("ROAS de equilíbrio"))
-            .child(margin_cell().child(""))
-            .children(pausing.then(action_cell));
+        let header = with_figures(
+            table_heading(&t),
+            LEAST_NAME,
+            "Produto",
+            [
+                money_cell("Investimento"),
+                money_cell("Vendas atribuídas"),
+                money_cell("ROAS real"),
+                money_cell("ROAS de equilíbrio"),
+                margin_cell(),
+            ]
+            .into_iter()
+            .chain(pausing.then(|| action_cell(PAUSE_WIDTH))),
+        );
         let products: Vec<AnyElement> = report
             .products
             .iter()
@@ -575,7 +568,7 @@ impl SalesScreen {
             .map(|(index, row)| {
                 let pause = pausing.then(|| {
                     let listings = row.listings.clone();
-                    action_cell().children(row.suggests_pausing().then(|| {
+                    action_cell(PAUSE_WIDTH).children(row.suggests_pausing().then(|| {
                         Button::new(("pause-losing-ad", index))
                             .label("Pausar anúncio")
                             .outline()
@@ -593,27 +586,33 @@ impl SalesScreen {
             .child(v_flex().gap_2().child(header).children(products))
             .child(div().text_xs().text_color(t.text2).child(roas_note(kind)));
         if !report.campaigns.is_empty() {
-            let header = h_flex()
-                .gap_3()
-                .px_3()
-                .text_xs()
-                .text_color(t.text2)
-                .child(div().flex_1().child("Campanha"))
-                .child(money_cell("Investimento"))
-                .child(money_cell("Cliques"))
-                .child(money_cell("Vendas atribuídas"))
-                .child(money_cell("ROAS"));
+            let header = with_figures(
+                table_heading(&t),
+                LEAST_NAME,
+                "Campanha",
+                [
+                    money_cell("Investimento"),
+                    money_cell("Cliques"),
+                    money_cell("Vendas atribuídas"),
+                    money_cell("ROAS"),
+                ],
+            );
             let rows = report.campaigns.iter().map(|campaign| {
                 let name = match &campaign.campaign {
                     Some(found) => format!("{} · {}", found.name, found.status.name()),
                     None => format!("Campanha {} · encerrada", campaign.id),
                 };
-                table_row(&t)
-                    .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(money_cell(campaign.metrics.cost.to_pt_br()))
-                    .child(money_cell(campaign.metrics.clicks.to_string()))
-                    .child(money_cell(campaign.metrics.attributed.to_pt_br()))
-                    .child(money_cell(roas_text(&campaign.metrics)))
+                with_figures(
+                    table_row(&t),
+                    LEAST_NAME,
+                    div().truncate().child(name),
+                    [
+                        money_cell(campaign.metrics.cost.to_pt_br()),
+                        money_cell(campaign.metrics.clicks.to_string()),
+                        money_cell(campaign.metrics.attributed.to_pt_br()),
+                        money_cell(roas_text(&campaign.metrics)),
+                    ],
+                )
             });
             column = column.child(v_flex().gap_2().child(header).children(rows));
         }
@@ -675,47 +674,29 @@ fn product_row(row: &ProductRoas, pause: Option<Div>, t: &Tokens, cx: &App) -> A
     } else {
         ("se paga", t.text2)
     };
-    table_row(t)
-        .when(row.loses(), |row| row.border_color(t.danger))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_medium()
-                .child(row.name.clone()),
-        )
-        .child(money_cell(row.metrics.cost.to_pt_br()))
-        .child(money_cell(row.metrics.attributed.to_pt_br()))
-        .child(
+    with_figures(
+        table_row(t).when(row.loses(), |line| line.border_color(t.danger)),
+        LEAST_NAME,
+        row_name(row.name.clone()),
+        [
+            money_cell(row.metrics.cost.to_pt_br()),
+            money_cell(row.metrics.attributed.to_pt_br()),
             money_cell(roas_text(&row.metrics))
                 .font_semibold()
                 .text_color(if row.loses() { t.danger } else { t.text }),
-        )
-        .child(money_cell(
-            row.break_even
-                .map_or_else(|| "–".to_owned(), |least| least.to_pt_br()),
-        ))
-        .child(
+            money_cell(
+                row.break_even
+                    .map_or_else(|| "–".to_owned(), |least| least.to_pt_br()),
+            ),
             margin_cell()
                 .flex()
                 .justify_end()
                 .child(kit::tag(verdict, ink, cx)),
-        )
-        .children(pause)
-        .into_any_element()
-}
-
-pub(crate) fn table_row(t: &Tokens) -> Div {
-    h_flex()
-        .gap_3()
-        .p_3()
-        .items_center()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
-        .text_sm()
+        ]
+        .into_iter()
+        .chain(pause),
+    )
+    .into_any_element()
 }
 
 /// "R$ 41,00 investidos, R$ 210,00 em vendas atribuídas, ROAS 5,12x, 59
@@ -942,23 +923,6 @@ pub(crate) fn orders_text(count: usize) -> String {
         1 => "1 pedido".into(),
         count => format!("{count} pedidos"),
     }
-}
-
-pub(crate) fn money_cell(text: impl Into<SharedString>) -> Div {
-    div()
-        .w(px(100.))
-        .flex_none()
-        .text_right()
-        .child(text.into())
-}
-
-pub(crate) fn margin_cell() -> Div {
-    div().w(px(150.)).flex_none().text_right()
-}
-
-/// Room for a row's suggested action.
-fn action_cell() -> Div {
-    div().w(px(140.)).flex_none().flex().justify_end()
 }
 
 #[cfg(test)]

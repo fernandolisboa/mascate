@@ -833,11 +833,24 @@ impl AffiliateScreen {
         cx.notify();
     }
 
-    fn render_sync(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = look(cx).tokens;
+    fn sync_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let running = cx
             .try_global::<CommissionSyncs>()
             .is_some_and(|syncs| syncs.running);
+        Button::new("sync-commissions")
+            .label("Sincronizar agora")
+            .icon(IconName::RefreshCw)
+            .primary()
+            .small()
+            .loading(running)
+            .disabled(running)
+            .on_click(cx.listener(|this, _, _, cx| this.sync(cx)))
+            .into_any_element()
+    }
+
+    /// When each Platform was last read. It names up to seven of them, so it
+    /// takes the width of the screen instead of sitting by the button.
+    fn synced_when(&self, cx: &App) -> AnyElement {
         let context = preferences::work_context(cx);
         let when = self
             .synced
@@ -853,25 +866,10 @@ impl AffiliateScreen {
             })
             .collect::<Vec<_>>()
             .join(" · ");
-        h_flex()
-            .gap_2()
-            .items_center()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(t.text2)
-                    .child(format!("{when} · de novo a cada hora")),
-            )
-            .child(
-                Button::new("sync-commissions")
-                    .label("Sincronizar agora")
-                    .icon(IconName::RefreshCw)
-                    .primary()
-                    .small()
-                    .loading(running)
-                    .disabled(running)
-                    .on_click(cx.listener(|this, _, _, cx| this.sync(cx))),
-            )
+        div()
+            .text_xs()
+            .text_color(look(cx).tokens.text2)
+            .child(format!("{when} · de novo a cada hora"))
             .into_any_element()
     }
 
@@ -1508,14 +1506,15 @@ impl Render for AffiliateScreen {
             return layout::screen(parts, cx);
         }
         let context = preferences::work_context(cx);
+        parts.actions.push(self.span.clone().into_any_element());
         if self
             .synced
             .iter()
             .any(|(platform, _)| context.shows_platform(*platform))
         {
-            parts.actions.push(self.render_sync(cx));
+            parts.actions.push(self.sync_button(cx));
+            parts.notices.push(self.synced_when(cx));
         }
-        parts.actions.push(self.span.clone().into_any_element());
         parts.notices.extend(self.sync_failures(cx));
         parts.notices.extend(
             self.sync_outcome

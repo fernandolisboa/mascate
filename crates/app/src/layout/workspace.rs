@@ -5,25 +5,57 @@ use std::rc::Rc;
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, div, px};
+use gpui_kit::{AnyElement, App, Pixels, Window, div, px};
 
 use crate::appearance::look;
 use crate::parts::{Navigation, Place, ScreenParts};
 
-pub(super) fn shell(navigation: Navigation, screen: AnyElement, cx: &App) -> AnyElement {
+/// The height of a line of the sidebar, a place or a heading, with room
+/// around it, and what the sidebar and the title bar take besides them.
+const ROOMY_LINE: Pixels = px(37.);
+const AROUND_LINES: Pixels = px(64.);
+
+/// Whether `lines` of the sidebar fit with room around them in a window
+/// `height` tall. Closer together, every place shows in the window the app
+/// first opens, instead of the last ones waiting under a scroll.
+fn fits_roomy(lines: usize, height: Pixels) -> bool {
+    ROOMY_LINE * lines + AROUND_LINES <= height
+}
+
+pub(super) fn shell(
+    navigation: Navigation,
+    screen: AnyElement,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
     let t = &look(cx).tokens;
     h_flex()
         .size_full()
         .items_start()
         .bg(t.app)
         .text_color(t.text)
-        .child(sidebar(navigation, cx))
+        .child(sidebar(navigation, window.viewport_size().height, cx))
         .child(div().flex_1().h_full().min_w_0().child(screen))
         .into_any_element()
 }
 
-fn sidebar(nav: Navigation, cx: &App) -> AnyElement {
+fn sidebar(nav: Navigation, height: Pixels, cx: &App) -> AnyElement {
     let t = look(cx).tokens;
+    let groups: Vec<(Option<&str>, Vec<Place>)> = Place::GROUPS
+        .iter()
+        .map(|group| (group.name, group.shown(nav.context)))
+        .filter(|(_, places)| !places.is_empty())
+        .collect();
+    let pinned: Vec<Place> = Place::PINNED
+        .into_iter()
+        .filter(|place| place.shows_in(nav.context))
+        .collect();
+    let lines = pinned.len()
+        + groups
+            .iter()
+            .map(|(name, places)| places.len() + usize::from(name.is_some()))
+            .sum::<usize>();
+    let roomy = fits_roomy(lines, height);
     let row = |place: Place| {
         let pick = Rc::clone(&nav.on_pick);
         let selected = place == nav.current;
@@ -31,7 +63,7 @@ fn sidebar(nav: Navigation, cx: &App) -> AnyElement {
             .id(("nav", place as usize))
             .gap_2()
             .px_2()
-            .py_1p5()
+            .map(|row| if roomy { row.py_1p5() } else { row.py_0p5() })
             .rounded(t.radius)
             .cursor_pointer()
             .text_sm()
@@ -52,23 +84,25 @@ fn sidebar(nav: Navigation, cx: &App) -> AnyElement {
             .on_click(move |_, window, cx| pick(place, window, cx))
     };
 
-    let groups = Place::GROUPS.iter().filter_map(|group| {
-        let places = group.shown(nav.context);
-        (!places.is_empty()).then(|| {
-            v_flex()
-                .gap_0p5()
-                .children(group.name.map(|name| {
-                    div()
-                        .px_2()
-                        .pt_3()
-                        .pb_1()
-                        .text_xs()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .text_color(t.text2)
-                        .child(name.to_uppercase())
-                }))
-                .children(places.into_iter().map(row))
-        })
+    let groups = groups.into_iter().map(|(name, places)| {
+        v_flex()
+            .when(roomy, |group| group.gap_0p5())
+            .children(name.map(|name| {
+                div()
+                    .px_2()
+                    .map(|heading| {
+                        if roomy {
+                            heading.pt_3().pb_1()
+                        } else {
+                            heading.pt_0p5()
+                        }
+                    })
+                    .text_xs()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(t.text2)
+                    .child(name.to_uppercase())
+            }))
+            .children(places.into_iter().map(row))
     });
 
     v_flex()
@@ -91,15 +125,10 @@ fn sidebar(nav: Navigation, cx: &App) -> AnyElement {
         .child(
             v_flex()
                 .gap_0p5()
-                .pt_2()
+                .map(|foot| if roomy { foot.pt_2() } else { foot.pt_1() })
                 .border_t(t.border_width)
                 .border_color(t.border)
-                .children(
-                    Place::PINNED
-                        .into_iter()
-                        .filter(|place| place.shows_in(nav.context))
-                        .map(row),
-                ),
+                .children(pinned.into_iter().map(row)),
         )
         .into_any_element()
 }
@@ -132,4 +161,26 @@ pub(super) fn screen(parts: ScreenParts, cx: &App) -> AnyElement {
         .children(parts.notices)
         .children(parts.content)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sidebar_closes_up_in_the_first_window_and_opens_in_a_tall_one() {
+        let every_line = Place::PINNED.len()
+            + Place::GROUPS
+                .iter()
+                .map(|group| group.places.len() + usize::from(group.name.is_some()))
+                .sum::<usize>();
+
+        assert!(!fits_roomy(every_line, px(720.)));
+        assert!(fits_roomy(every_line, px(1000.)));
+    }
+
+    #[test]
+    fn a_context_with_few_places_keeps_its_room() {
+        assert!(fits_roomy(10, px(720.)));
+    }
 }

@@ -1975,7 +1975,6 @@ impl DraftsSection {
 
 impl Render for DraftsSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = look(cx).tokens;
         let context = preferences::work_context(cx);
         let shown: Vec<usize> = (0..self.drafts.len())
             .filter(|index| context.shows_channel(self.drafts[*index].channel))
@@ -1986,16 +1985,12 @@ impl Render for DraftsSection {
         };
         v_flex()
             .gap_3()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_baseline()
-                    .child(kit::section_heading(heading))
-                    .child(div().text_xs().text_color(t.text2).child(
-                        "anúncios novos montados a partir de um produto; nada vai ao canal \
-                         antes de você publicar",
-                    )),
-            )
+            .child(kit::heading_with_hint(
+                heading,
+                "anúncios novos montados a partir de um produto; nada vai ao canal antes de você \
+                 publicar",
+                cx,
+            ))
             .child(self.render_new(cx))
             .when(self.editor.is_none(), |section| {
                 section.children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)))

@@ -58,8 +58,8 @@ use crate::post_queue::{post_time, typed_moment};
 use crate::preferences;
 use crate::promotion_channels::{ChannelChanges, promotion_channels};
 use crate::result_promises::promise_text;
-use crate::sales::table_row;
 use crate::sales_events::{event_date_text, sales_events};
+use crate::table::table_row;
 use crate::work_context::{self, WorkContext};
 
 /// The app's Offer Posts; absent when the database did not open.

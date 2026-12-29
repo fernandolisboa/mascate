@@ -40,8 +40,8 @@ use crate::post_queue::{times_text, typed_times};
 use crate::promoter_profile::PromoterProfileSection;
 use crate::promotion_spends::SpendsSection;
 use crate::result_promises::TextCheckSection;
-use crate::sales::table_row;
 use crate::sales_events::CalendarSection;
+use crate::table::table_row;
 use crate::{pinterest, telegram};
 
 /// The app's Promotion Channels; absent when the database did not open.

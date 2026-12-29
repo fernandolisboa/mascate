@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, Entity, Global, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, Global, SharedString, Window, div, px};
 use mascate_catalog::{Product, Supplier};
 use mascate_commerce::{Order, PurchaseOrder};
 use mascate_inventory::{
@@ -29,6 +29,9 @@ use crate::low_stock;
 use crate::parts::ScreenParts;
 use crate::purchases::{self, units_text};
 use crate::stock_mirror;
+use crate::table::{
+    action_cell, count_cell, money_cell, row_name, table_heading, table_row, with_figures,
+};
 
 /// The app's Inventory; absent when the database did not open.
 pub struct AppInventory(pub Arc<Inventory>);
@@ -448,19 +451,7 @@ impl StockScreen {
             .iter()
             .filter(|stock| stock.valuation.quantity() > 0)
             .count();
-        let figure = |label: &'static str, text: String| {
-            v_flex()
-                .flex_1()
-                .min_w(px(180.))
-                .gap_1()
-                .p_4()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-                .child(div().text_sm().text_color(t.text2).child(label))
-                .child(div().text_xl().font_semibold().child(text))
-        };
+        let figure = |label: &'static str, text: String| kit::figure(label, text, &t);
         h_flex()
             .flex_wrap()
             .gap_3()
@@ -495,23 +486,22 @@ impl StockScreen {
             })
             .collect();
         rows.sort_by(|a, b| a.0.cmp(&b.0));
-        let header = h_flex()
-            .gap_3()
-            .px_3()
-            .text_xs()
-            .text_color(t.text2)
-            .child(div().flex_1().child("Produto"))
-            .children(
-                shown
-                    .locations
-                    .iter()
-                    .map(|location| number_cell(location.name.clone())),
-            )
-            .child(number_cell("Total"))
-            .child(money_cell("Custo médio"))
-            .child(money_cell("Valor"))
-            // Over the rows' chevron.
-            .child(div().w(px(16.)).flex_none());
+        let locations = &shown.locations;
+        let header = with_figures(
+            table_heading(&t),
+            LEAST_NAME,
+            "Produto",
+            locations
+                .iter()
+                .map(|location| count_cell(location.name.clone()))
+                .chain([
+                    count_cell("Total"),
+                    money_cell("Custo médio"),
+                    money_cell("Valor"),
+                    // Over the rows' chevron.
+                    action_cell(CHEVRON),
+                ]),
+        );
         v_flex()
             .gap_2()
             .child(header)
@@ -521,49 +511,45 @@ impl StockScreen {
                     .map(|(index, (sku, name, stock))| {
                         let product = stock.product;
                         let valuation = stock.valuation;
-                        h_flex()
-                            .id(("stock-row", index))
-                            .gap_3()
-                            .p_3()
-                            .items_center()
-                            .rounded(t.radius_lg)
-                            .border(t.border_width)
-                            .border_color(t.frame)
-                            .bg(t.surface)
-                            .cursor_pointer()
-                            .hover(|row| row.border_color(t.accent_edge))
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(kit::tag(sku, t.accent_text, cx))
-                                    .child(div().min_w_0().truncate().child(name))
-                                    .when(stock.is_low(), |cell| {
-                                        cell.child(kit::tag("estoque baixo", t.danger, cx))
-                                    }),
-                            )
-                            .children(shown.locations.iter().map(|location| {
-                                let quantity = stock
-                                    .by_location
-                                    .iter()
-                                    .find(|balance| balance.location == location.id)
-                                    .map_or(0, |balance| balance.quantity);
-                                number_cell(quantity.to_string())
-                            }))
-                            .child(number_cell(valuation.quantity().to_string()).font_semibold())
-                            .child(money_cell(cost_text(valuation.average_cost())))
-                            .child(money_cell(valuation.value().to_pt_br()))
-                            .child(
-                                Icon::new(IconName::ChevronRight)
-                                    .size(px(16.))
-                                    .text_color(t.text2),
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open(Some(product), window, cx)
-                            }))
-                            .into_any_element()
+                        let what = v_flex().gap_1().child(row_name(name)).child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(kit::tag(sku, t.accent_text, cx))
+                                .when(stock.is_low(), |tags| {
+                                    tags.child(kit::tag("estoque baixo", t.danger, cx))
+                                }),
+                        );
+                        let balances = locations.iter().map(|location| {
+                            let quantity = stock
+                                .by_location
+                                .iter()
+                                .find(|balance| balance.location == location.id)
+                                .map_or(0, |balance| balance.quantity);
+                            count_cell(quantity.to_string())
+                        });
+                        with_figures(
+                            table_row(&t),
+                            LEAST_NAME,
+                            what,
+                            balances.chain([
+                                count_cell(valuation.quantity().to_string()).font_semibold(),
+                                money_cell(cost_text(valuation.average_cost())),
+                                money_cell(valuation.value().to_pt_br()),
+                                action_cell(CHEVRON).child(
+                                    Icon::new(IconName::ChevronRight)
+                                        .size(px(CHEVRON))
+                                        .text_color(t.text2),
+                                ),
+                            ]),
+                        )
+                        .id(("stock-row", index))
+                        .cursor_pointer()
+                        .hover(|row| row.border_color(t.accent_edge))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open(Some(product), window, cx)
+                        }))
+                        .into_any_element()
                     }),
             )
             .into_any_element()
@@ -581,17 +567,21 @@ impl StockScreen {
             ),
             None => "Este produto ainda não teve movimentos de estoque.".to_owned(),
         });
-        let header = h_flex()
-            .gap_3()
-            .px_3()
-            .text_xs()
-            .text_color(t.text2)
-            .child(div().w(px(90.)).child("Data"))
-            .child(div().flex_1().child("Movimento"))
-            .child(number_cell("Quantidade"))
-            .child(money_cell("Custo"))
-            .child(number_cell("Saldo"))
-            .child(money_cell("Custo médio"));
+        let day_cell = || div().w(px(90.)).flex_none();
+        let header = with_figures(
+            table_heading(&t),
+            LEAST_MOVEMENT,
+            h_flex()
+                .gap_3()
+                .child(day_cell().child("Data"))
+                .child("Movimento"),
+            [
+                count_cell("Quantidade"),
+                money_cell("Custo"),
+                count_cell("Saldo"),
+                money_cell("Custo médio"),
+            ],
+        );
         let rows = history.iter().map(|line| {
             let movement = &line.movement;
             let location = shown
@@ -604,34 +594,33 @@ impl StockScreen {
                 Some(source) => format!("{source} · {location}"),
                 None => location.to_owned(),
             };
-            h_flex()
-                .gap_3()
-                .p_3()
-                .items_center()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-                .text_sm()
-                .child(div().w(px(90.)).child(day(movement.at)))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_medium().child(what))
-                        .child(div().text_xs().text_color(t.text2).child(detail)),
-                )
-                .child(number_cell(format!("{:+}", movement.quantity)).text_color(
-                    if movement.quantity >= 0 {
-                        t.success
-                    } else {
-                        t.danger
-                    },
-                ))
-                .child(money_cell(movement.cost.to_pt_br()))
-                .child(number_cell(line.after.quantity().to_string()))
-                .child(money_cell(cost_text(line.after.average_cost())))
-                .into_any_element()
+            with_figures(
+                table_row(&t),
+                LEAST_MOVEMENT,
+                h_flex()
+                    .gap_3()
+                    .child(day_cell().child(day(movement.at)))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().font_medium().child(what))
+                            .child(div().text_xs().text_color(t.text2).child(detail)),
+                    ),
+                [
+                    count_cell(format!("{:+}", movement.quantity)).text_color(
+                        if movement.quantity >= 0 {
+                            t.success
+                        } else {
+                            t.danger
+                        },
+                    ),
+                    money_cell(movement.cost.to_pt_br()),
+                    count_cell(line.after.quantity().to_string()),
+                    money_cell(cost_text(line.after.average_cost())),
+                ],
+            )
+            .into_any_element()
         });
         let mut elements = vec![summary.into_any_element()];
         if !history.is_empty() {
@@ -647,17 +636,11 @@ impl StockScreen {
     }
 }
 
-fn number_cell(text: impl Into<SharedString>) -> Div {
-    div().w(px(80.)).flex_none().text_right().child(text.into())
-}
-
-fn money_cell(text: impl Into<SharedString>) -> Div {
-    div()
-        .w(px(120.))
-        .flex_none()
-        .text_right()
-        .child(text.into())
-}
+/// The least room for a Product's name beside its balances.
+const LEAST_NAME: f32 = 220.;
+/// The least room for a Stock Movement's day and reason beside its figures.
+const LEAST_MOVEMENT: f32 = 280.;
+const CHEVRON: f32 = 16.;
 
 fn cost_text(cost: Option<Money>) -> String {
     cost.map_or_else(|| "—".to_owned(), Money::to_pt_br)

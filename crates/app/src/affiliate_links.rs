@@ -37,9 +37,9 @@ use crate::offer_posts::StartPost;
 use crate::preferences;
 use crate::promotion_channels::{self, ChannelChanges, promotion_channels};
 use crate::promotion_rules::{practice_name, standing_name};
-use crate::sales::table_row;
 use crate::shopee;
 use crate::short_io;
+use crate::table::table_row;
 use crate::work_context;
 
 /// The Platforms whose links the app tags, each through its adapter. Each

@@ -18,9 +18,10 @@ use mascate_marketing::{
 use mascate_platform::{
     Appearance, AppliedMerge, BackupSettings, Backups, Database, Flag, Flags, Installation,
     MergeImport, ModuleMerge, ModuleMigrations, OpenError, Opened, Registry, ReleaseChannel,
-    Reminder, Reminders, UpdateSettings, Updater, Version, apply_staged_restore,
+    Reminder, Reminders, UpdateSettings, Updater, Version, WindowSize, apply_staged_restore,
     default_backup_folder, default_database_path, default_owner_folder, load_appearance,
-    load_update_settings, load_work_context, open_and_migrate, undo_applied_restore,
+    load_update_settings, load_window_size, load_work_context, open_and_migrate,
+    undo_applied_restore,
 };
 
 use crate::failures;
@@ -75,6 +76,7 @@ pub struct Started {
     pub database: Arc<Database>,
     pub appearance: Appearance,
     pub work_context: WorkContext,
+    pub window_size: Option<WindowSize>,
     pub flags: Arc<Flags>,
     pub reminders: Arc<Reminders>,
     pub backups: Arc<Backups>,
@@ -238,6 +240,11 @@ pub fn prepare() -> Outcome {
                 None
             });
             let work_context = WorkContext::from_code_or_default(work_context.as_deref());
+            let window_size = load_window_size(&database).await.unwrap_or_else(|error| {
+                // Nor is a size: the window opens at the first one.
+                mascate_platform::log_error!("could not read the saved window size: {error}");
+                None
+            });
             let flags = Flags::new(
                 database.clone(),
                 Registry::new(MODULE_FLAGS)?,
@@ -411,6 +418,7 @@ pub fn prepare() -> Outcome {
                 database: database.clone(),
                 appearance,
                 work_context,
+                window_size,
                 flags: Arc::new(flags),
                 reminders: Arc::new(reminders),
                 backups: Arc::new(backups),

@@ -12,7 +12,8 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, ClickEvent, Entity, Hsla, MouseButton, SharedString, Subscription, Window, div, px,
+    AnyElement, ClickEvent, Entity, Hsla, MouseButton, Pixels, SharedString, Subscription, Window,
+    div, px,
 };
 use mascate_platform::{Appearance, LayoutId, ThemeFamily, ThemeMode, UiTheme, UiThemePreference};
 
@@ -103,6 +104,9 @@ fn theme_choices(mode: ThemeMode) -> SearchableVec<ThemeChoice> {
             .collect::<Vec<_>>(),
     )
 }
+
+/// The narrowest window where every tab fits at its usual size.
+const ROOMY_TABS: Pixels = px(1040.);
 
 /// A part of the settings, with its own heading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -409,13 +413,13 @@ impl SettingsScreen {
                 .child(div().text_sm().text_color(t.text2).child("Claro"))
                 .child(
                     div()
-                        .w(px(200.))
+                        .w(px(240.))
                         .child(Select::new(&self.light_theme).small()),
                 )
                 .child(div().text_sm().text_color(t.text2).child("Escuro"))
                 .child(
                     div()
-                        .w(px(200.))
+                        .w(px(240.))
                         .child(Select::new(&self.dark_theme).small()),
                 ),
         );
@@ -654,7 +658,7 @@ impl SettingsScreen {
 }
 
 impl Render for SettingsScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(title) = self.backup.read(cx).report_title() {
             // Back from the report, the Backup it came from.
             self.tab = SettingsTab::Backup;
@@ -707,6 +711,9 @@ impl Render for SettingsScreen {
         parts.content.push(
             TabBar::new("settings-tabs")
                 .underline()
+                .when(window.viewport_size().width < ROOMY_TABS, |tabs| {
+                    tabs.xsmall()
+                })
                 .selected_index(selected)
                 .children(SettingsTab::ALL.map(|tab| Tab::new().label(tab.name())))
                 .on_click(cx.listener(|this, index: &usize, _, cx| {

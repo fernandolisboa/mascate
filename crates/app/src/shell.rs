@@ -39,6 +39,7 @@ use crate::sales::SalesScreen;
 use crate::settings::SettingsScreen;
 use crate::stock::StockScreen;
 use crate::title_bar;
+use crate::window_size;
 use crate::work_context::WorkContext;
 
 /// The main window: the navigation and the current screen; where each goes
@@ -241,6 +242,7 @@ impl Shell {
                     shell.open_guided(&open.0, window, cx)
                 },
             ),
+            window_size::remember(window, cx),
             // "Seguir o sistema" switches with the system's light/dark setting.
             cx.observe_window_appearance(window, |_, window, cx| {
                 let preference = preferences::appearance(cx).theme;
@@ -486,7 +488,7 @@ impl Render for Shell {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .child(layout::shell(navigation, screen, cx)),
+                    .child(layout::shell(navigation, screen, window, cx)),
             )
     }
 }

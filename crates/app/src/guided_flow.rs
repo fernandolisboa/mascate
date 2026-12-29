@@ -16,7 +16,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, ClipboardItem, Entity, EventEmitter, Subscription, Window, div, px};
+use gpui_kit::{
+    AnyElement, ClipboardItem, Div, Entity, EventEmitter, Subscription, Window, div, px,
+};
 use mascate_affiliate::{
     AffiliateLink, AffiliatePlatform, ClickReport, Commission, CommissionFilter, CommissionGroup,
     CommissionReport, CommissionStatus, GroupOrder, LinkClicks, Program, ProgramAffiliation,
@@ -31,9 +33,9 @@ use crate::affiliate_links::{
 use crate::affiliation_step::{AffiliationChanged, AffiliationSection, standing_text};
 use crate::appearance::{Tokens, look};
 use crate::catalog::NO_DATABASE;
-use crate::commission_dashboard::{figure, money_text, pause_text, profit_ink, roas_text};
+use crate::commission_dashboard::{money_text, pause_text, profit_ink, roas_text};
 use crate::forms::{Outcome, input, notice};
-use crate::kit;
+use crate::kit::{self, figure};
 use crate::layout;
 use crate::offer_posts::{OfferPostsSection, PostChanges, StartPost, offer_posts, post_failure};
 use crate::parts::ScreenParts;
@@ -44,8 +46,8 @@ use crate::promotion_channels::{
 use crate::promotion_rules::PromotionRulesSection;
 use crate::promotion_spends::{self, SpendChanges, SpendsSection, promotion_spends};
 use crate::result_promises::findings_notice;
-use crate::sales::table_row;
 use crate::span::{SpanChanged, SpanPicker};
+use crate::table::table_row;
 
 /// Where a product is on its way from the Program to the result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1479,8 +1481,8 @@ impl GuidedFlowScreen {
             let figures = match product {
                 Some(group) => product_figures(group, clicks, shortened, t),
                 None => vec![
-                    figure("Cliques".into(), clicks_text(clicks, shortened), t.text, t),
-                    figure("Vendas".into(), "0".into(), t.text, t),
+                    figure("Cliques", clicks_text(clicks, shortened), t),
+                    figure("Vendas", "0", t),
                 ],
             };
             let channels: Vec<AnyElement> = report
@@ -1534,12 +1536,7 @@ impl GuidedFlowScreen {
                             .text_color(t.text2)
                             .child("Nenhuma venda nem gasto no período."),
                     )
-                    .child(h_flex().child(figure(
-                        "Cliques".into(),
-                        clicks_text(clicks, shortened),
-                        t.text,
-                        t,
-                    )))
+                    .child(h_flex().child(figure("Cliques", clicks_text(clicks, shortened), t)))
                     .into_any_element(),
             );
         }
@@ -1585,34 +1582,25 @@ fn product_figures(
     clicks: u64,
     shortened: bool,
     t: &Tokens,
-) -> Vec<AnyElement> {
+) -> Vec<Div> {
     let mut figures = vec![
-        figure("Cliques".into(), clicks_text(clicks, shortened), t.text, t),
-        figure("Vendas".into(), group.sales.to_string(), t.text, t),
-        figure("Ganho".into(), group.totals.earned().to_pt_br(), t.text, t),
-        figure(
-            "Pendente".into(),
-            group.totals.pending.to_pt_br(),
-            t.text,
-            t,
-        ),
+        figure("Cliques", clicks_text(clicks, shortened), t),
+        figure("Vendas", group.sales.to_string(), t),
+        figure("Ganho", group.totals.earned().to_pt_br(), t),
+        figure("Pendente", group.totals.pending.to_pt_br(), t),
     ];
     if !group.spent.amount().is_zero() {
         figures.extend([
-            figure("Gasto".into(), group.spent.to_pt_br(), t.text, t),
+            figure("Gasto", group.spent.to_pt_br(), t),
+            figure("Lucro", money_text(group.profit()), t)
+                .text_color(profit_ink(group.profit(), t)),
+            figure("ROAS", roas_text(group.roas()), t),
             figure(
-                "Lucro".into(),
-                money_text(group.profit()),
-                profit_ink(group.profit(), t),
-                t,
-            ),
-            figure("ROAS".into(), roas_text(group.roas()), t.text, t),
-            figure(
-                "Lucro se as pendentes aprovarem".into(),
+                "Lucro se as pendentes aprovarem",
                 money_text(group.profit_if_pending_approve()),
-                profit_ink(group.profit_if_pending_approve(), t),
                 t,
-            ),
+            )
+            .text_color(profit_ink(group.profit_if_pending_approve(), t)),
         ]);
     }
     figures

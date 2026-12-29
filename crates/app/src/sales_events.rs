@@ -22,7 +22,7 @@ use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::post_queue::short_weekday;
-use crate::sales::table_row;
+use crate::table::table_row;
 
 /// The app's Sales Events; absent when the database did not open.
 pub struct AppSalesEvents(pub Arc<SalesEvents>);

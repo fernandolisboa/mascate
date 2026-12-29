@@ -1047,25 +1047,30 @@ impl Render for OpportunitiesScreen {
         parts.content.push(
             v_flex()
                 .gap_3()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_baseline()
-                        .child(kit::section_heading(heading))
-                        .child(div().text_xs().text_color(t.text2).child(
-                            "ordenadas pela pontuação: margem estimada, mais vendido e concorrência",
-                        )),
-                )
+                .child(kit::heading_with_hint(
+                    heading,
+                    "ordenadas pela pontuação: margem estimada, mais vendido e concorrência",
+                    cx,
+                ))
                 .child(self.render_filters(cx))
                 .when(self.opportunities.is_empty(), |list| {
                     list.child(div().text_sm().text_color(t.text2).child(empty))
                 })
-                .children((0..self.opportunities.len()).map(|index| self.render_opportunity(index, cx)))
+                .children(
+                    (0..self.opportunities.len()).map(|index| self.render_opportunity(index, cx)),
+                )
                 .when(self.dismissed > 0, |list| {
-                    list.child(div().text_xs().text_color(t.text2).child(match self.dismissed {
-                        1 => "1 oportunidade descartada não aparece mais.".to_owned(),
-                        count => format!("{count} oportunidades descartadas não aparecem mais."),
-                    }))
+                    list.child(
+                        div()
+                            .text_xs()
+                            .text_color(t.text2)
+                            .child(match self.dismissed {
+                                1 => "1 oportunidade descartada não aparece mais.".to_owned(),
+                                count => {
+                                    format!("{count} oportunidades descartadas não aparecem mais.")
+                                }
+                            }),
+                    )
                 })
                 .into_any_element(),
         );

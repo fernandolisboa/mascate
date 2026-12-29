@@ -1,0 +1,91 @@
+//! Tables of figures: a heading line over framed rows, whose first cell
+//! names the row and whose other cells hold its figures. Where the window
+//! leaves no room for the name beside them, the figures go under it, in
+//! the heading and in every row alike, so the columns still line up.
+
+use gpui_kit::component::{StyledExt as _, h_flex};
+use gpui_kit::prelude::*;
+use gpui_kit::{Div, SharedString, div, px, transparent_black};
+
+use crate::appearance::Tokens;
+
+/// A row's frame, for tables and for lists of things.
+pub(crate) fn table_row(t: &Tokens) -> Div {
+    h_flex()
+        .gap_3()
+        .p_3()
+        .items_center()
+        .rounded(t.radius_lg)
+        .border(t.border_width)
+        .border_color(t.frame)
+        .bg(t.surface)
+        .text_sm()
+}
+
+/// The line over the rows. Its unseen border keeps its cells over theirs.
+pub(crate) fn table_heading(t: &Tokens) -> Div {
+    h_flex()
+        .gap_3()
+        .px_3()
+        .border(t.border_width)
+        .border_color(transparent_black())
+        .text_xs()
+        .text_color(t.text2)
+}
+
+/// Fills `line`, a heading or a row, with its `first` cell and the figures
+/// after it. The figures go under a first cell left with less than `least`
+/// pixels; a table passes the same `least` in every line.
+pub(crate) fn with_figures(
+    line: Div,
+    least: f32,
+    first: impl IntoElement,
+    figures: impl IntoIterator<Item = Div>,
+) -> Div {
+    line.flex_wrap()
+        .gap_y_1()
+        .child(div().flex_1().min_w(px(least)).child(first))
+        .child(
+            h_flex()
+                .min_w_0()
+                .ml_auto()
+                .gap_3()
+                .items_center()
+                .children(figures),
+        )
+}
+
+/// The name a row starts with, on up to three lines.
+pub(crate) fn row_name(name: impl Into<SharedString>) -> Div {
+    div()
+        .font_medium()
+        .line_clamp(3)
+        .text_ellipsis()
+        .child(name.into())
+}
+
+/// A right-aligned cell that gives up some of its `width` before a line of
+/// them gets cut.
+fn cell(width: f32) -> Div {
+    div().w(px(width)).min_w(px(width * 0.75)).text_right()
+}
+
+/// A column of amounts, wide enough for "R$ 11.190,20".
+pub(crate) fn money_cell(text: impl Into<SharedString>) -> Div {
+    cell(100.).child(text.into())
+}
+
+/// A column of counts, wide enough for its heading.
+pub(crate) fn count_cell(text: impl Into<SharedString>) -> Div {
+    cell(76.).child(text.into())
+}
+
+/// A column of margins, wide enough for "R$ 1.234,56 (12,3%)".
+pub(crate) fn margin_cell() -> Div {
+    cell(150.)
+}
+
+/// A column of tags or buttons, `width` wide.
+pub(crate) fn action_cell(width: f32) -> Div {
+    div().w(px(width)).flex_none().flex().justify_end()
+}
