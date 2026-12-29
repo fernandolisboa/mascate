@@ -1497,31 +1497,28 @@ impl ListingsScreen {
             .filter_map(|stock| stock.last_sent)
             .map(|sent| sent.at)
             .max();
-        let heading = h_flex()
-            .gap_2()
-            .items_baseline()
-            .child(kit::section_heading(match queue.len() {
+        let heading = kit::heading_with_hint(
+            match queue.len() {
                 0 => "Estoque em dia".to_owned(),
                 count => format!("Estoque a enviar ({count})"),
-            }))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(t.text2)
-                    .child(match (queue.is_empty(), last_sent) {
-                        (false, _) => "vai no próximo Sync, as partes que diminuem antes das \
+            },
+            match (queue.is_empty(), last_sent) {
+                (false, _) => "vai no próximo Sync, as partes que diminuem antes das \
                                        que aumentam; o que falhar fica aqui"
-                            .to_owned(),
-                        (true, Some(at)) => format!(
-                            "o saldo de cada produto é dividido entre os anúncios dele · \
+                    .to_owned(),
+                (true, Some(at)) => format!(
+                    "o saldo de cada produto é dividido entre os anúncios dele · \
                              último envio: {}",
-                            catalog::day_and_time(at)
-                        ),
-                        (true, None) => {
-                            "o saldo de cada produto é dividido entre os anúncios dele".to_owned()
-                        }
-                    }),
-            );
+                    catalog::day_and_time(at)
+                ),
+                (true, None) => {
+                    "o saldo de cada produto é dividido entre os anúncios dele".to_owned()
+                }
+            },
+            cx,
+        )
+        .flex_1()
+        .min_w_0();
         let mut section = v_flex().gap_2().child(
             h_flex()
                 .gap_3()
@@ -2061,19 +2058,12 @@ impl Render for ListingsScreen {
             parts.content.push(
                 v_flex()
                     .gap_3()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_baseline()
-                            .child(kit::section_heading(format!(
-                                "A vincular ({})",
-                                to_link.len()
-                            )))
-                            .child(div().text_xs().text_color(t.text2).child(
-                                "anúncios sem produto: confirme a sugestão, escolha um produto \
-                                 ou crie um a partir do anúncio",
-                            )),
-                    )
+                    .child(kit::heading_with_hint(
+                        format!("A vincular ({})", to_link.len()),
+                        "anúncios sem produto: confirme a sugestão, escolha um produto ou crie \
+                         um a partir do anúncio",
+                        cx,
+                    ))
                     .children(
                         to_link
                             .into_iter()

@@ -2,11 +2,11 @@
 //! the current [`look`], so every piece repaints with the theme.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, h_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, Hsla, SharedString, Stateful, div, px};
 
-use crate::appearance::look;
+use crate::appearance::{Tokens, look};
 
 /// A section heading.
 pub fn section_heading(text: impl Into<SharedString>) -> Div {
@@ -14,6 +14,54 @@ pub fn section_heading(text: impl Into<SharedString>) -> Div {
         .text_lg()
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .child(text.into())
+}
+
+/// A section heading with a short explanation beside it, or under it where
+/// the window leaves no room.
+pub fn heading_with_hint(
+    heading: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+    cx: &App,
+) -> Div {
+    h_flex()
+        .flex_wrap()
+        .gap_x_2()
+        .items_baseline()
+        .child(section_heading(heading))
+        .child(
+            div()
+                .min_w_0()
+                .text_xs()
+                .text_color(look(cx).tokens.text2)
+                .child(hint.into()),
+        )
+}
+
+/// A card with one number: its label over its value, which never breaks
+/// nor leaves the card, so a card is as wide as its value asks for.
+pub fn figure(label: impl Into<SharedString>, value: impl Into<SharedString>, t: &Tokens) -> Div {
+    v_flex()
+        .flex_1()
+        .gap_1()
+        .p_4()
+        .rounded(t.radius_lg)
+        .border(t.border_width)
+        .border_color(t.frame)
+        .bg(t.surface)
+        .child(
+            div()
+                .min_w(px(120.))
+                .text_sm()
+                .text_color(t.text2)
+                .child(label.into()),
+        )
+        .child(
+            div()
+                .text_xl()
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
+                .child(value.into()),
+        )
 }
 
 /// Something that went wrong: icon and text in the danger ink.

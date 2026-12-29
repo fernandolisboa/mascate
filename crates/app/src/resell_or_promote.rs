@@ -23,8 +23,9 @@ use crate::dashboard::{SaleSources, SoldPeriod};
 use crate::failures;
 use crate::kit;
 use crate::orders::OrderSyncs;
-use crate::sales::{margin_cell, orders_text, summed_margin_text, table_row};
+use crate::sales::{orders_text, summed_margin_text};
 use crate::span::{SpanChanged, SpanPicker};
+use crate::table::{action_cell, margin_cell, row_name, table_heading, table_row, with_figures};
 use crate::work_context::WorkContext;
 
 /// The approved and paid Commissions of sales made during `during`.
@@ -99,6 +100,11 @@ pub(crate) async fn compare_linked(
 }
 
 /// The tag that says which side left more money.
+/// The least room for a Product's name beside its figures.
+const LEAST_NAME: f32 = 200.;
+/// Room for "sem custo para comparar".
+const VERDICT_WIDTH: f32 = 190.;
+
 fn verdict(compared: &ResellOrPromote, t: &Tokens) -> (&'static str, Hsla) {
     match compared.ahead() {
         Some(Ahead::Reselling) => ("revender rende mais", t.success),
@@ -176,15 +182,16 @@ pub(crate) fn painel_section(compared: &Compared, cx: &App) -> Option<AnyElement
         .rows
         .iter()
         .any(|(_, row)| row.currency != compared.rows[0].1.currency);
-    let header = h_flex()
-        .gap_3()
-        .px_3()
-        .text_xs()
-        .text_color(t.text2)
-        .child(div().flex_1().child("Produto"))
-        .child(margin_cell().child("Margem revendendo"))
-        .child(margin_cell().child("Comissões divulgando"))
-        .child(margin_cell().child(""));
+    let header = with_figures(
+        table_heading(&t),
+        LEAST_NAME,
+        "Produto",
+        [
+            margin_cell().child("Margem revendendo"),
+            margin_cell().child("Comissões divulgando"),
+            action_cell(VERDICT_WIDTH),
+        ],
+    );
     let rows = compared.rows.iter().map(|(name, row)| {
         let (tag, ink) = verdict(row, &t);
         let name = if several {
@@ -192,24 +199,17 @@ pub(crate) fn painel_section(compared: &Compared, cx: &App) -> Option<AnyElement
         } else {
             name.clone()
         };
-        table_row(&t)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_medium()
-                    .child(name),
-            )
-            .child(margin_cell().child(resold_text(row)))
-            .child(margin_cell().child(promoted_text(row)))
-            .child(
-                margin_cell()
-                    .flex()
-                    .justify_end()
-                    .child(kit::tag(tag, ink, cx)),
-            )
-            .into_any_element()
+        with_figures(
+            table_row(&t),
+            LEAST_NAME,
+            row_name(name),
+            [
+                margin_cell().child(resold_text(row)),
+                margin_cell().child(promoted_text(row)),
+                action_cell(VERDICT_WIDTH).child(kit::tag(tag, ink, cx)),
+            ],
+        )
+        .into_any_element()
     });
     Some(
         section
@@ -418,7 +418,13 @@ fn comparison(compared: &ResellOrPromote, several: bool, cx: &App) -> AnyElement
                 .gap_2()
                 .items_center()
                 .child(kit::tag(tag, ink, cx))
-                .child(div().text_sm().child(verdict_text(compared))),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(240.))
+                        .text_sm()
+                        .child(verdict_text(compared)),
+                ),
         )
         .into_any_element()
 }

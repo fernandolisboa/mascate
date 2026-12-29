@@ -27,7 +27,7 @@ use crate::kit;
 use crate::listings::{self, listings};
 use crate::mercado_livre;
 use crate::reputation::reputation;
-use crate::sales::table_row;
+use crate::table::table_row;
 
 /// Everything the panel shows, read in one go off the UI thread.
 struct Snapshot {

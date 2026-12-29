@@ -26,7 +26,7 @@ use crate::appearance::look;
 use crate::forms::{Outcome, amount_text, input, notice};
 use crate::mercado_livre;
 use crate::reputation::reputation;
-use crate::sales::table_row;
+use crate::table::table_row;
 
 /// What the owner is filling in.
 #[derive(Debug, Clone, PartialEq, Eq)]

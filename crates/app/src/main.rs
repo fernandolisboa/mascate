@@ -96,12 +96,14 @@ mod span;
 mod startup;
 mod stock;
 mod stock_mirror;
+mod table;
 mod telegram;
 #[cfg(test)]
 mod testing;
 mod title_bar;
 mod tray;
 mod updates;
+mod window_size;
 mod work_context;
 
 use std::sync::Arc;
@@ -346,6 +348,7 @@ fn main() {
                     .as_ref()
                     .map(|started| started.work_context)
                     .unwrap_or_default(),
+                started.as_ref().and_then(|started| started.window_size),
             ));
             cx.set_global(AppConnections(connections));
             cx.set_global(SalesChannels(vec![
@@ -656,7 +659,8 @@ fn open_home(problem: Option<SharedString>, cx: &mut App) {
             ..Default::default()
         }),
         app_owns_titlebar_drag: true,
-        window_bounds: Some(WindowBounds::centered(size(px(1100.), px(720.)), cx)),
+        window_bounds: Some(window_size::opening(cx)),
+        window_min_size: Some(window_size::LEAST),
         app_id: Some("mascate".into()),
         ..Default::default()
     };

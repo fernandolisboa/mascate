@@ -31,7 +31,7 @@ use crate::failures;
 use crate::forms::{Outcome, amount_text, count, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::merge_import::file_name;
-use crate::sales::table_row;
+use crate::table::table_row;
 
 /// The app's Promotion Spends; absent when the database did not open.
 pub struct AppPromotionSpends(pub Arc<PromotionSpends>);

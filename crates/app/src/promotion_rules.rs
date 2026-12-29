@@ -22,7 +22,7 @@ use crate::appearance::look;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::preferences;
-use crate::sales::table_row;
+use crate::table::table_row;
 use crate::work_context;
 
 pub(crate) fn practice_name(practice: Practice) -> &'static str {

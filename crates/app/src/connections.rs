@@ -683,7 +683,9 @@ impl ConnectionsSection {
                 .flex_1()
                 .child(
                     h_flex()
-                        .gap_2()
+                        .flex_wrap()
+                        .gap_x_2()
+                        .items_baseline()
                         .child(
                             div()
                                 .text_sm()
@@ -697,6 +699,9 @@ impl ConnectionsSection {
         h_flex()
             .flex_wrap()
             .gap_3()
+            // A label whose env name went to a second line keeps the
+            // fields on one line.
+            .items_end()
             .children(fields)
             .into_any_element()
     }

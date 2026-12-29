@@ -497,7 +497,13 @@ impl ReputationScreen {
                     .gap_3()
                     .items_center()
                     .child(div().text_xl().font_semibold().text_color(ink).child(color))
-                    .child(div().text_xs().text_color(t.text2).child(facts.join(" · "))),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(t.text2)
+                            .child(facts.join(" · ")),
+                    ),
             )
             .children(lines)
             .children(
@@ -546,9 +552,16 @@ impl ReputationScreen {
             h_flex()
                 .gap_3()
                 .items_center()
-                .child(div().w_32().font_medium().child(tool.name()))
+                .child(div().w_32().flex_none().font_medium().child(tool.name()))
                 .child(kit::tag(state, ink, cx))
-                .child(div().text_sm().text_color(t.text2).child(detail))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(detail),
+                )
                 .into_any_element()
         });
         section(

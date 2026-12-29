@@ -21,7 +21,7 @@ use crate::catalog::{self, product_choice};
 use crate::forms::{Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
 use crate::preferences;
-use crate::sales::table_row;
+use crate::table::table_row;
 use crate::work_context;
 
 /// The rows shown before the owner searches.

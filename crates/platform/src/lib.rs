@@ -23,6 +23,7 @@ mod stored_row;
 mod stored_time;
 mod system_secrets;
 mod updates;
+mod window_size;
 mod work_context;
 
 #[cfg(feature = "test-support")]
@@ -74,6 +75,7 @@ pub use updates::{
     Finish, Installation, UpdateError, UpdateSettings, Updater, load_update_settings,
     run_installer_after_exit, save_update_settings,
 };
+pub use window_size::{WindowSize, load_window_size, save_window_size};
 pub use work_context::{load_work_context, save_work_context};
 
 /// This module's own tables.
@@ -87,6 +89,7 @@ pub const MIGRATIONS: ModuleMigrations = ModuleMigrations {
         updates::CREATE_UPDATE_SETTINGS,
         merging::CREATE_MERGES,
         work_context::CREATE_WORK_CONTEXT,
+        window_size::CREATE_WINDOW_SIZE,
     ],
 };
 
@@ -120,6 +123,12 @@ pub const MERGE: ModuleMerge = ModuleMerge {
         TableMerge::new(
             "platform_work_context",
             "Contexto de trabalho",
+            RecognisedBy::ThisMachine,
+        ),
+        // It fits this machine's screen.
+        TableMerge::new(
+            "platform_window_size",
+            "Tamanho da janela",
             RecognisedBy::ThisMachine,
         ),
     ],

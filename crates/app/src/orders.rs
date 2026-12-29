@@ -1081,16 +1081,16 @@ impl OrdersScreen {
                     .items_center()
                     .justify_between()
                     .child(
+                        // The number is what the owner looks an Order up by, so
+                        // the tags go to a second line before it gets cut.
                         h_flex()
+                            .flex_1()
                             .min_w_0()
-                            .gap_2()
+                            .flex_wrap()
+                            .gap_x_2()
+                            .gap_y_1()
                             .items_center()
-                            .child(
-                                div()
-                                    .font_medium()
-                                    .truncate()
-                                    .child(format!("Pedido {}", sold.id)),
-                            )
+                            .child(div().font_medium().child(format!("Pedido {}", sold.id)))
                             .child(kit::tag(order.channel.name(), t.text2, cx))
                             .child(kit::tag(
                                 status_name(sold.status),

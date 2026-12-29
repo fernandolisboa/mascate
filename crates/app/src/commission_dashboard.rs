@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Hsla, Window, div, px};
+use gpui_kit::{AnyElement, App, Hsla, Window, div};
 use mascate_affiliate::{
     AffiliateLink, ClickGroup, ClickReport, Commission, CommissionGroup, CommissionReport,
     CurrencyTotals, GroupOrder, LinkClicks,
@@ -27,8 +27,8 @@ use rust_decimal::RoundingStrategy;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::day_and_time;
-use crate::kit;
-use crate::sales::{money_cell, table_row};
+use crate::kit::{self, figure};
+use crate::table::{count_cell, money_cell, row_name, table_heading, table_row, with_figures};
 use crate::work_context::WorkContext;
 
 /// What the groups gather.
@@ -282,56 +282,40 @@ impl CommissionDashboard {
                     .flex_wrap()
                     .items_stretch()
                     .gap_3()
-                    .child(figure(
-                        label("Ganho", total),
-                        total.earned().to_pt_br(),
-                        t.text,
-                        &t,
-                    ))
+                    .child(figure(label("Ganho", total), total.earned().to_pt_br(), &t))
                     .child(figure(
                         label("Pendente", total),
                         total.pending.to_pt_br(),
-                        t.text,
                         &t,
                     ))
-                    .child(figure(
-                        label("Paga", total),
-                        total.paid.to_pt_br(),
-                        t.text,
-                        &t,
-                    ))
-                    .child(figure(
-                        label("Estornada", total),
-                        total.reversed.to_pt_br(),
-                        reversed_ink(total, &t),
-                        &t,
-                    ))
+                    .child(figure(label("Paga", total), total.paid.to_pt_br(), &t))
+                    .child(
+                        figure(label("Estornada", total), total.reversed.to_pt_br(), &t)
+                            .text_color(reversed_ink(total, &t)),
+                    )
                     .when(spent, |figures| {
                         figures
                             .child(figure(
                                 label("Gasto com divulgação", total),
                                 report.spent.to_pt_br(),
-                                t.text,
                                 &t,
                             ))
-                            .child(figure(
-                                label("Lucro", total),
-                                report.profit().to_pt_br(),
-                                profit_ink(Some(report.profit()), &t),
-                                &t,
-                            ))
-                            .child(figure(
-                                label("ROAS", total),
-                                roas_text(report.roas()),
-                                t.text,
-                                &t,
-                            ))
-                            .child(figure(
-                                label("Lucro se as pendentes aprovarem", total),
-                                report.profit_if_pending_approve().to_pt_br(),
-                                profit_ink(Some(report.profit_if_pending_approve()), &t),
-                                &t,
-                            ))
+                            .child(
+                                figure(label("Lucro", total), report.profit().to_pt_br(), &t)
+                                    .text_color(profit_ink(Some(report.profit()), &t)),
+                            )
+                            .child(figure(label("ROAS", total), roas_text(report.roas()), &t))
+                            .child(
+                                figure(
+                                    label("Lucro se as pendentes aprovarem", total),
+                                    report.profit_if_pending_approve().to_pt_br(),
+                                    &t,
+                                )
+                                .text_color(profit_ink(
+                                    Some(report.profit_if_pending_approve()),
+                                    &t,
+                                )),
+                            )
                     })
             }))
             .child(div().text_xs().text_color(t.text2).child(
@@ -500,28 +484,28 @@ impl Table<'_> {
         let detail = (self.spent && (!group.spent.amount().is_zero() || group.mixed_currencies))
             .then(|| div().text_xs().text_color(t.text2).child(spend_text(group)));
         let pause = pause.map(|text| div().text_xs().text_color(t.danger).child(text));
-        table_row(t)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(div().truncate().font_medium().child(name))
-                    .children(detail)
-                    .children(pause),
-            )
-            .child(money_cell(group.commissions.to_string()))
-            .child(money_cell(totals.pending.to_pt_br()))
-            .child(money_cell(totals.earned().to_pt_br()).font_semibold())
-            .child(money_cell(totals.reversed.to_pt_br()).text_color(reversed_ink(totals, t)))
-            .when(self.spent, |row| {
-                row.child(
-                    money_cell(money_text(group.profit()))
-                        .font_semibold()
-                        .text_color(profit_ink(group.profit(), t)),
-                )
-            })
-            .into_any_element()
+        with_figures(
+            table_row(t),
+            LEAST_NAME,
+            v_flex()
+                .gap_0p5()
+                .child(row_name(name))
+                .children(detail)
+                .children(pause),
+            [
+                count_cell(group.commissions.to_string()),
+                money_cell(totals.pending.to_pt_br()),
+                money_cell(totals.earned().to_pt_br()).font_semibold(),
+                money_cell(totals.reversed.to_pt_br()).text_color(reversed_ink(totals, t)),
+            ]
+            .into_iter()
+            .chain(self.spent.then(|| {
+                money_cell(money_text(group.profit()))
+                    .font_semibold()
+                    .text_color(profit_ink(group.profit(), t))
+            })),
+        )
+        .into_any_element()
     }
 }
 
@@ -567,35 +551,38 @@ pub(crate) fn profit_ink(profit: Option<Money>, t: &Tokens) -> Hsla {
     }
 }
 
+/// The least room for a group's name beside its figures.
+const LEAST_NAME: f32 = 200.;
+
 fn header(first: &'static str, spent: bool, t: &Tokens) -> AnyElement {
-    h_flex()
-        .gap_3()
-        .px_3()
-        .text_xs()
-        .text_color(t.text2)
-        .child(div().flex_1().child(first))
-        .child(money_cell("Comissões"))
-        .child(money_cell("Pendente"))
-        .child(money_cell("Ganho"))
-        .child(money_cell("Estornada"))
-        .when(spent, |header| header.child(money_cell("Lucro")))
-        .into_any_element()
+    with_figures(
+        table_heading(t),
+        LEAST_NAME,
+        first,
+        [
+            count_cell("Comissões"),
+            money_cell("Pendente"),
+            money_cell("Ganho"),
+            money_cell("Estornada"),
+        ]
+        .into_iter()
+        .chain(spent.then(|| money_cell("Lucro"))),
+    )
+    .into_any_element()
 }
 
 fn click_row<K>(name: String, group: &ClickGroup<K>, t: &Tokens) -> AnyElement {
-    table_row(t)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_medium()
-                .child(name),
-        )
-        .child(money_cell(group.clicks.to_string()).font_semibold())
-        .child(money_cell(group.commissions.to_string()))
-        .child(money_cell(clicks_per_commission_text(group)))
-        .into_any_element()
+    with_figures(
+        table_row(t),
+        LEAST_NAME,
+        row_name(name),
+        [
+            money_cell(group.clicks.to_string()).font_semibold(),
+            money_cell(group.commissions.to_string()),
+            money_cell(clicks_per_commission_text(group)),
+        ],
+    )
+    .into_any_element()
 }
 
 /// `12,5`, or a dash before the first Commission.
@@ -616,28 +603,6 @@ fn reversed_ink(totals: &CurrencyTotals, t: &Tokens) -> Hsla {
     } else {
         t.danger
     }
-}
-
-pub(crate) fn figure(label: String, text: String, ink: Hsla, t: &Tokens) -> AnyElement {
-    v_flex()
-        .flex_1()
-        .min_w(px(150.))
-        .gap_1()
-        .p_4()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
-        .child(div().text_sm().text_color(t.text2).child(label))
-        .child(
-            div()
-                .text_xl()
-                .font_semibold()
-                .whitespace_nowrap()
-                .text_color(ink)
-                .child(text),
-        )
-        .into_any_element()
 }
 
 impl Render for CommissionDashboard {

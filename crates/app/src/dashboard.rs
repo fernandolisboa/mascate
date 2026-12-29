@@ -19,7 +19,7 @@ use chrono::NaiveDate;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, Entity, SharedString, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, App, Div, Entity, Subscription, Window, div};
 use mascate_affiliate::{Affiliate, CommissionStatus};
 use mascate_catalog::Catalog;
 use mascate_commerce::{Listings, Orders, Sale, SalesPeriod, SalesSummary};
@@ -38,7 +38,7 @@ use crate::catalog::{self, NO_DATABASE};
 use crate::failures;
 use crate::finance::{self, VolumeSources};
 use crate::forms::{Outcome, day_text, notice};
-use crate::kit;
+use crate::kit::{self, figure};
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::orders::{self, OrderSyncs};
@@ -47,11 +47,13 @@ use crate::preferences;
 use crate::pricing;
 use crate::promotion_spends;
 use crate::resell_or_promote::{self, Compared};
-use crate::sales::{
-    margin_caveats, margin_cell, money_cell, orders_text, summed_margin_text, table_row,
-};
+use crate::sales::{margin_caveats, orders_text, summed_margin_text};
 use crate::span::{SpanChanged, SpanPicker};
 use crate::stock;
+use crate::table::{
+    action_cell, count_cell, margin_cell, money_cell, row_name, table_heading, table_row,
+    with_figures,
+};
 use crate::work_context::WorkContext;
 
 /// What a read of the dashboard brings.
@@ -435,11 +437,7 @@ impl DashboardScreen {
                     .when(sells, |figures| {
                         figures
                             .child(figure("Receita", summary.revenue.to_pt_br(), &t))
-                            .child(
-                                figure("Margem realizada", margin, &t)
-                                    .min_w(px(260.))
-                                    .text_color(margin_ink),
-                            )
+                            .child(figure("Margem realizada", margin, &t).text_color(margin_ink))
                     })
                     .children(commission_figures(&snapshot.commissions, &t))
                     .when(sells, |figures| {
@@ -555,16 +553,17 @@ impl DashboardScreen {
             return None;
         }
         let t = look(cx).tokens;
-        let header = h_flex()
-            .gap_3()
-            .px_3()
-            .text_xs()
-            .text_color(t.text2)
-            .child(div().flex_1().child("Canal de venda"))
-            .child(money_cell("Pedidos"))
-            .child(money_cell("Receita"))
-            .child(margin_cell().child("Margem"))
-            .child(tag_cell());
+        let header = with_figures(
+            table_heading(&t),
+            LEAST_CHANNEL,
+            "Canal de venda",
+            [
+                count_cell("Pedidos"),
+                money_cell("Receita"),
+                margin_cell().child("Margem"),
+                action_cell(PROVISIONAL_WIDTH),
+            ],
+        );
         let rows = snapshot.by_channel.iter().map(|(channel, summary)| {
             let margin = summed_margin_text(summary.margin.as_ref(), summary.margin_lacks_cost());
             let loses = summary
@@ -578,18 +577,20 @@ impl DashboardScreen {
                     cx,
                 )
             });
-            table_row(&t)
-                .when(loses, |line| line.border_color(t.danger))
-                .child(div().flex_1().min_w_0().font_medium().child(channel.name()))
-                .child(money_cell(summary.orders.to_string()))
-                .child(money_cell(summary.revenue.to_pt_br()))
-                .child(
+            with_figures(
+                table_row(&t).when(loses, |line| line.border_color(t.danger)),
+                LEAST_CHANNEL,
+                div().font_medium().child(channel.name()),
+                [
+                    count_cell(summary.orders.to_string()),
+                    money_cell(summary.revenue.to_pt_br()),
                     margin_cell()
                         .font_semibold()
                         .text_color(if loses { t.danger } else { t.text })
                         .child(margin),
-                )
-                .child(tag_cell().children(tag))
+                    action_cell(PROVISIONAL_WIDTH).children(tag),
+                ],
+            )
         });
         Some(
             v_flex()
@@ -661,10 +662,11 @@ impl DashboardScreen {
             volume.limit.to_pt_br()
         );
         let row = h_flex()
+            .flex_wrap()
             .gap_2()
             .items_center()
             .text_sm()
-            .child(div().child(text));
+            .child(div().min_w_0().child(text));
         if volume.passed() {
             row.child(kit::tag(
                 "passou do limite: veja o lembrete em Hoje",
@@ -676,26 +678,6 @@ impl DashboardScreen {
             row.into_any_element()
         }
     }
-}
-
-fn figure(label: impl Into<SharedString>, text: String, t: &Tokens) -> Div {
-    v_flex()
-        .flex_1()
-        .min_w(px(170.))
-        .gap_1()
-        .p_4()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
-        .child(div().text_sm().text_color(t.text2).child(label.into()))
-        .child(
-            div()
-                .text_xl()
-                .font_semibold()
-                .whitespace_nowrap()
-                .child(text),
-        )
 }
 
 /// The period's earned Commissions, one figure per currency, each followed
@@ -753,55 +735,51 @@ fn commission_figures(income: &[CommissionIncome], t: &Tokens) -> Vec<Div> {
 }
 
 fn margin_header(first: &'static str, t: &Tokens) -> AnyElement {
-    h_flex()
-        .gap_3()
-        .px_3()
-        .text_xs()
-        .text_color(t.text2)
-        .child(div().flex_1().child(first))
-        .child(money_cell("Pedidos"))
-        .child(money_cell("Unidades"))
-        .child(money_cell("Receita"))
-        .child(margin_cell().child("Margem"))
-        .child(margin_cell().child(""))
-        .into_any_element()
+    with_figures(
+        table_heading(t),
+        LEAST_NAME,
+        first,
+        [
+            count_cell("Pedidos"),
+            count_cell("Unidades"),
+            money_cell("Receita"),
+            margin_cell().child("Margem"),
+            action_cell(LOSES_WIDTH),
+        ],
+    )
+    .into_any_element()
 }
 
 /// One Product or category, marked when it loses money.
 fn margin_row<K>(name: String, row: &MarginRow<K>, t: &Tokens, cx: &App) -> AnyElement {
     let margin = summed_margin_text(row.margin.as_ref(), row.margin_lacks_cost());
-    table_row(t)
-        .when(row.loses(), |line| line.border_color(t.danger))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_medium()
-                .child(name),
-        )
-        .child(money_cell(row.orders.to_string()))
-        .child(money_cell(row.units.to_string()))
-        .child(money_cell(row.revenue.to_pt_br()))
-        .child(
+    with_figures(
+        table_row(t).when(row.loses(), |line| line.border_color(t.danger)),
+        LEAST_NAME,
+        row_name(name),
+        [
+            count_cell(row.orders.to_string()),
+            count_cell(row.units.to_string()),
+            money_cell(row.revenue.to_pt_br()),
             margin_cell()
                 .font_semibold()
                 .text_color(if row.loses() { t.danger } else { t.text })
                 .child(margin),
-        )
-        .child(
-            margin_cell()
-                .flex()
-                .justify_end()
+            action_cell(LOSES_WIDTH)
                 .children(row.loses().then(|| kit::tag("dá prejuízo", t.danger, cx))),
-        )
-        .into_any_element()
+        ],
+    )
+    .into_any_element()
 }
 
-/// Wide enough for "provisória em 12 pedidos".
-fn tag_cell() -> Div {
-    div().w(px(200.)).flex_none().flex().justify_end()
-}
+/// The least room for a Product's or category's name beside its figures.
+const LEAST_NAME: f32 = 200.;
+/// The least room for a Sales Channel's name.
+const LEAST_CHANNEL: f32 = 120.;
+/// Room for "provisória em 12 pedidos".
+const PROVISIONAL_WIDTH: f32 = 200.;
+/// Room for "dá prejuízo".
+const LOSES_WIDTH: f32 = 96.;
 
 fn units_text(units: i64) -> String {
     match units {
