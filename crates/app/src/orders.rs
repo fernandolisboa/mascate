@@ -580,21 +580,22 @@ pub fn round_lines(round: &Round) -> Vec<ChannelLine> {
             };
             lines.push((name.clone(), line));
         }
-        for (what, failure) in [
-            ("as tarifas", &channel.fees),
-            ("os repasses", &channel.releases),
-        ] {
-            // What stopped the Orders stops these too, and says so once.
-            let told = |failure: &Failure| {
-                lines
-                    .iter()
-                    .any(|(_, line)| line.as_ref().err() == Some(&failure.text))
-            };
-            if let Some(failure) = failure.as_ref().filter(|failure| !told(failure)) {
-                lines.push((
-                    name.clone(),
-                    Err(format!("não li {what}. {}", failure.text)),
-                ));
+        // What stopped the Orders stops these too, and says so once.
+        let told = channel
+            .orders
+            .as_ref()
+            .and_then(|orders| orders.as_ref().err());
+        let fees = channel.fees.as_ref().filter(|why| Some(*why) != told);
+        let releases = channel.releases.as_ref().filter(|why| Some(*why) != told);
+        let unread =
+            |what: &str, why: &Failure| (name.clone(), Err(format!("não li {what}. {}", why.text)));
+        match (fees, releases) {
+            (Some(fees), Some(releases)) if fees == releases => {
+                lines.push(unread("as tarifas nem os repasses", fees));
+            }
+            _ => {
+                lines.extend(fees.map(|why| unread("as tarifas", why)));
+                lines.extend(releases.map(|why| unread("os repasses", why)));
             }
         }
     }
@@ -2091,6 +2092,30 @@ mod round_tests {
         };
         assert_eq!(text.lines().count(), 1, "{text}");
         assert!(text.contains("Configurações › Conexões"), "{text}");
+    }
+
+    #[test]
+    fn fees_and_releases_stopped_by_one_reason_share_a_line() {
+        let down = || Some(Failure::from("Fora do ar.".to_owned()));
+        let round = Round {
+            channels: vec![ChannelRound {
+                kind: SalesChannelKind::MercadoLivre,
+                orders: Some(Ok(OrderSync::default())),
+                fees: down(),
+                releases: down(),
+            }],
+            sent: StockSend::default(),
+            stock: Vec::new(),
+        };
+
+        let Outcome::Failed(text) = channel_report(round_lines(&round)) else {
+            panic!("a failure reads as a success");
+        };
+        assert_eq!(
+            text.lines().last(),
+            Some("Mercado Livre: não li as tarifas nem os repasses. Fora do ar.")
+        );
+        assert_eq!(text.lines().count(), 2, "{text}");
     }
 
     #[test]
