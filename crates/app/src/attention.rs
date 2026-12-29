@@ -1,12 +1,13 @@
 //! What the areas of Hoje share (#260): each says how much waits for the
 //! owner, shows the first few and leads to the rest.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ElementId, div};
 
 use crate::appearance::look;
+use crate::controls::Button;
 use crate::kit;
 
 /// How many of its rows an area shows before the owner asks for the rest.

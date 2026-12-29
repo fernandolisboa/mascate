@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -25,9 +25,10 @@ use super::{IMAGE_ON_CLIPBOARD, OfferPostsSection, StartPost, offer_posts};
 use crate::affiliate::affiliate;
 use crate::affiliate_links::{promotion, warning_text};
 use crate::appearance::look;
+use crate::controls::{Button, Input, Textarea};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::listing_copy::{anthropic_state, listing_copy, writing_off};
 use crate::post_destinations;
 use crate::post_queue::post_time;
@@ -477,11 +478,12 @@ impl OfferPostsSection {
             .bg(t.raised)
             .child(div().font_medium().child("De qual link é o post?"))
             .when(rows.is_empty(), |picker| {
-                picker.child(div().text_sm().text_color(t.text2).child(destination::text(
+                picker.child(kit::empty_state(
                     "Nenhum link de afiliado ainda: crie um em Afiliação › Links de afiliado ou em \
                      Ofertas › Buscar na Shopee.",
+                    vec![],
                     cx,
-                )))
+                ))
             })
             .children(rows)
             .child(
@@ -645,10 +647,8 @@ impl OfferPostsSection {
             .w(px(360.))
             .flex_none()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(t.border)
-            .bg(t.surface)
             .child(
                 div()
                     .text_xs()

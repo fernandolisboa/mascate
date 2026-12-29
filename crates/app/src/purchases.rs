@@ -7,9 +7,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::Local;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::select::Select;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, Hsla, Window, div, px};
@@ -24,10 +23,11 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, day, product_choice};
+use crate::controls::{Button, Input, Select};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Choice, Outcome, Picker, input, notice, parse_day, picker, refill};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::orders;
@@ -746,14 +746,12 @@ impl PurchasesScreen {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if self.editing.is_some() || self.for_sale.is_some() {
                 t.accent_edge
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(kit::section_heading(
                 match (self.editing.is_some(), &self.for_sale) {
                     (true, _) => "Editar ordem de compra".to_owned(),
@@ -808,12 +806,11 @@ impl PurchasesScreen {
             )
             .child(div().text_sm().font_medium().child("Itens"))
             .when(self.draft.is_empty(), |form| {
-                form.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhum item ainda: escolha o produto, a quantidade e o preço."),
-                )
+                form.child(kit::empty_state(
+                    "Nenhum item ainda: escolha o produto, a quantidade e o preço.",
+                    vec![],
+                    cx,
+                ))
             })
             .children(lines)
             .child(
@@ -1085,14 +1082,12 @@ impl PurchasesScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if step.is_some() || self.editing == Some(id) {
                 t.accent_edge
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(
                 h_flex()
                     .gap_3()

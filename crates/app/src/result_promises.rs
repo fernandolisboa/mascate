@@ -4,14 +4,15 @@
 //! Passo a passo's Divulgar step checks too (#198). The app only warns; the
 //! patterns live in the Marketing.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Subscription, Window, div};
 use mascate_marketing::{ResultPromise, promises_in};
 
 use crate::appearance::look;
+use crate::controls::{Button, Textarea};
 use crate::kit;
 
 /// What the owner reads under the Result Promises of a text.

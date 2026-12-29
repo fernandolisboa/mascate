@@ -11,9 +11,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use chrono::Local;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, EventEmitter, SharedString, Window, div, px};
@@ -30,9 +29,10 @@ use crate::affiliate::{
 use crate::appearance::look;
 use crate::catalog::day;
 use crate::connections::AppConnections;
+use crate::controls::{Button, Checkbox, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice, parse_day};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::preferences;
 use crate::sales::day_start;
 use crate::shopee;
@@ -439,10 +439,7 @@ impl PayoutsSection {
         v_flex()
             .gap_1()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 h_flex()
                     .gap_3()
@@ -606,10 +603,7 @@ impl PayoutsSection {
         let card = v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::section_heading("Repasse da Shopee"));
         if let Some(off) = shopee::validated_off(state) {
             return Some(
@@ -690,14 +684,12 @@ impl PayoutsSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if self.typed_proposal().is_some() {
                 t.accent_edge
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(
                 h_flex()
                     .gap_4()
@@ -888,12 +880,11 @@ impl Render for PayoutsSection {
                 list.child(kit::reading("os repasses", cx))
             })
             .when(self.loaded && payouts.is_empty(), |list| {
-                list.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhum repasse neste período."),
-                )
+                list.child(kit::empty_state(
+                    "Nenhum repasse neste período.",
+                    vec![],
+                    cx,
+                ))
             })
             .children(payouts)
             .children(self.render_validated(cx))

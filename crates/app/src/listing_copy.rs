@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, Global, Window, div, px};
@@ -18,8 +18,10 @@ use mascate_platform::{Build, Environment};
 
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::controls::{Button, Input};
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
+use crate::kit::Framed as _;
 
 /// Listing Copy and the Claude API's adapter that writes it.
 pub struct AppListingCopy {
@@ -204,10 +206,7 @@ impl Render for CopySettingsSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(div().text_sm().text_color(t.text2).child(format!(
                 "No rascunho de anúncio, o botão de IA escreve título e descrição, e no post de \
                  divulgação, a chamada. No pedido de afiliação, lê o que o produtor pede e \

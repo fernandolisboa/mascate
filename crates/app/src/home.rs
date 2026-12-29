@@ -11,7 +11,7 @@ use crate::connections::AppConnections;
 use crate::destination::{self, Destination};
 use crate::event_alerts::{EventAlertsArea, OpenCalendar};
 use crate::keyboard;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::low_stock::{LowStockArea, OpenLowStock};
 use crate::on_order_risk::OnOrderRiskArea;
@@ -306,10 +306,7 @@ fn invite(cx: &App) -> AnyElement {
         .gap_2()
         .items_start()
         .p_4()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
+        .framed(&t)
         .child(div().text_lg().child("Conecte uma conta para começar"))
         .child(div().text_color(t.text2).child(
             "Com uma conta de vendedor ou de afiliado conectada, o Mascate traz os pedidos, \
@@ -348,7 +345,6 @@ impl Home {
         keyboard::stop(
             div()
                 .id(("summary", area as usize))
-                .cursor_pointer()
                 .child(tag)
                 .on_click(cx.listener(move |home, _, window, cx| home.open(area, window, cx))),
         )

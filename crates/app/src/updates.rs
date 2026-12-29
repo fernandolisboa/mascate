@@ -10,8 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -24,9 +23,10 @@ use mascate_platform::{
 
 use crate::appearance::look;
 use crate::background::{self, Job, Party};
+use crate::controls::{Button, Checkbox};
 use crate::destination;
 use crate::failures;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::ordered_saves::OrderedSaves;
 
 /// How often the app looks for a newer version while it runs.
@@ -373,10 +373,8 @@ impl UpdateNotice {
         let mut notice = v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(t.accent_edge)
-            .bg(t.surface)
             .child(div().font_medium().child(format!(
                 "A versão {} do Mascate está disponível (você tem a {}).",
                 release.version,

@@ -14,13 +14,13 @@ use super::{
 use crate::appearance::look;
 use crate::catalog;
 use crate::destination::{self, Destination};
-use crate::keyboard;
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::orders::{self, sold_text};
 use crate::parts::Place;
-use crate::table::scaled;
-use crate::table::{margin_cell, money_cell, row_name, table_heading, table_row, with_figures};
+use crate::table::{
+    margin_cell, money_cell, opening_row, row_name, scaled, table_heading, table_row, with_figures,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaleSituation {
@@ -178,7 +178,8 @@ impl SalesScreen {
                 .w_full()
                 .child(margin_detail(margin, order.channel, cx))
         });
-        keyboard::stop(
+        opening_row(
+            ("sale", index),
             with_figures(
                 table_row(&t),
                 LEAST_SALE,
@@ -201,16 +202,14 @@ impl SalesScreen {
                         .child(margin_text(margin)),
                 ]),
             )
-            .children(detail)
-            .id(("sale", index))
-            .cursor_pointer()
-            .hover(|row| row.border_color(t.accent_edge))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .children(detail),
+            &t,
+            cx.listener(move |this, _, _, cx| {
                 if !this.open.remove(&id) {
                     this.open.insert(id);
                 }
                 cx.notify();
-            })),
+            }),
         )
         .into_any_element()
     }

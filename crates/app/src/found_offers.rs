@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, div};
@@ -14,8 +13,8 @@ use mascate_catalog::{
 use rust_decimal::Decimal;
 
 use crate::appearance::look;
-use crate::keyboard;
-use crate::kit;
+use crate::controls::Button;
+use crate::kit::{self, Framed as _};
 
 /// The card of `item`, the `index`th found: title, facts and link on the
 /// left, price and `actions` on the right, `below` under both. `name`
@@ -55,10 +54,7 @@ pub fn item_card(
     v_flex()
         .gap_2()
         .p_3()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
+        .framed(&t)
         .child(
             h_flex()
                 .gap_3()
@@ -71,16 +67,7 @@ pub fn item_card(
                         .gap_0p5()
                         .child(div().font_medium().child(found.title.clone()))
                         .child(div().text_xs().text_color(t.text2).child(facts.join(" · ")))
-                        .child(keyboard::stop(
-                            div()
-                                .id((name, index))
-                                .text_xs()
-                                .text_color(t.accent_text)
-                                .truncate()
-                                .cursor_pointer()
-                                .child(link.clone())
-                                .on_click(move |_, _, cx| cx.open_url(&link)),
-                        )),
+                        .child(kit::web_address((name, index), link, cx)),
                 )
                 .child(
                     v_flex()

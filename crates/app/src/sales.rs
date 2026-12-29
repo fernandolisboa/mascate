@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use chrono::{Datelike, Local, Months, NaiveDate, TimeZone, Utc};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Div, Entity, Hsla, SharedString, Subscription, Window, div};
@@ -29,6 +29,7 @@ use crate::ad_groups::AdGroupsPanel;
 use crate::ads::{self, AdsSyncs};
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::controls::Button;
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, notice};
@@ -491,12 +492,11 @@ impl SalesScreen {
         });
         let Some(total) = &report.total else {
             return column
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhum anúncio patrocinado com custo neste período."),
-                )
+                .child(kit::empty_state(
+                    "Nenhum anúncio patrocinado com custo neste período.",
+                    vec![],
+                    cx,
+                ))
                 .children(campaigns)
                 .into_any_element();
         };

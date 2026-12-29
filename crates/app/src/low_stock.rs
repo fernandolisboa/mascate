@@ -1,7 +1,7 @@
 //! Low stock (#14): the Products at or below their Reorder Point on the home
 //! screen, the furthest below first, and the system notification when a change takes one there.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, EventEmitter, SharedString, SystemNotification, Window, div};
@@ -12,8 +12,9 @@ use mascate_kernel::RecordId;
 use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
+use crate::controls::Button;
 use crate::destination::Destination;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::notification;
 use crate::purchases::units_text;
 use crate::stock::{self, inventory_failure, product_label};
@@ -109,10 +110,7 @@ impl LowStockArea {
             .gap_3()
             .items_center()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::tag(sku, t.accent_text, cx))
             .child(
                 v_flex()

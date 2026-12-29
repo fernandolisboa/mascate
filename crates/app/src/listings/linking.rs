@@ -2,9 +2,7 @@
 //! pick another, or make a Product from the Listing.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::select::Select;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Window, div, px};
@@ -16,8 +14,9 @@ use super::ListingsScreen;
 use super::wording::failure;
 use crate::appearance::look;
 use crate::catalog;
+use crate::controls::{Button, Input, Select};
 use crate::forms::{Outcome, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 
 /// The step a listing to link is in, below it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -479,14 +478,12 @@ impl ListingsScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if step.is_some() {
                 t.accent_edge
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(self.summary(&format!("to-link-{index}"), &entry.listing, cx))
             .children(suggestion)
             .child(actions)

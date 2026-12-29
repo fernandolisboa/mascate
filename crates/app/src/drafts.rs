@@ -14,9 +14,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{InputState, TextareaState};
-use gpui_kit::component::select::Select;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, EventEmitter, Window, div, px};
@@ -31,8 +30,9 @@ use mascate_marketing::{BriefAttribute, CopyBrief, GeneratedCopy};
 
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
+use crate::controls::{Button, Select};
 use crate::forms::{Outcome, Picker, input, notice, picker, refill};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::listing_copy;
 use crate::listings;
 use crate::mercado_livre;
@@ -1252,10 +1252,8 @@ impl DraftsSection {
         v_flex()
             .gap_3()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if open { t.accent_edge } else { t.frame })
-            .bg(t.surface)
             .child(
                 h_flex()
                     .gap_3()

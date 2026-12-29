@@ -6,8 +6,8 @@
 //! approval; registering offers by hand keeps working below it.
 
 use chrono::Utc;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, ClipboardItem, Entity, EventEmitter, Subscription, Window, div};
@@ -27,12 +27,11 @@ use crate::affiliate_links::{
 use crate::appearance::look;
 use crate::catalog;
 use crate::connections::AppConnections;
-use crate::destination;
+use crate::controls::{Button, Input};
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::found_offers;
-use crate::keyboard;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::offer_posts::StartPost;
 use crate::promotion_channels::promotion_channels;
 use crate::shopee;
@@ -411,14 +410,12 @@ impl ShopeeSearch {
                      marcação dele, que volta em cada venda.",
                 ))
                 .child(if chips.is_empty() && !panel.busy {
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child(destination::text(
-                            "Nenhum canal ainda: crie um em Divulgação › Canais.",
-                            cx,
-                        ))
-                        .into_any_element()
+                    kit::empty_state(
+                        "Nenhum canal ainda: crie um em Divulgação › Canais.",
+                        vec![],
+                        cx,
+                    )
+                    .into_any_element()
                 } else {
                     h_flex()
                         .flex_wrap()
@@ -657,10 +654,7 @@ impl ShopeeSearch {
             .items_center()
             .justify_between()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 v_flex()
                     .min_w_0()
@@ -670,16 +664,7 @@ impl ShopeeSearch {
                     .when(!facts.is_empty(), |column| {
                         column.child(div().text_xs().text_color(t.text2).child(facts.join(" · ")))
                     })
-                    .child(keyboard::stop(
-                        div()
-                            .id(("shopee-shop-link", index))
-                            .text_xs()
-                            .text_color(t.accent_text)
-                            .truncate()
-                            .cursor_pointer()
-                            .child(link.clone())
-                            .on_click(move |_, _, cx| cx.open_url(&link)),
-                    )),
+                    .child(kit::web_address(("shopee-shop-link", index), link, cx)),
             )
             .child(
                 Button::new(("view-shop", index))
@@ -773,10 +758,7 @@ impl Render for ShopeeSearch {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::section_heading("Buscar na Shopee"))
             .children(self.off().map(|why| kit::info_notice(why, cx)))
             .child(self.render_controls(cx))

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use chrono::{NaiveDate, Utc};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, Subscription, Window, div, px};
@@ -19,10 +19,11 @@ use mascate_marketing::{
 };
 
 use crate::appearance::look;
+use crate::controls::{Button, Input, Textarea};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::promotion_channels::ChannelChanges;
 
 /// The app's Promoter Profile; absent when the database did not open.
@@ -674,12 +675,11 @@ impl PromoterProfileSection {
         v_flex()
             .gap_2()
             .when(empty, |view| {
-                view.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nada preenchido ainda. Tudo é opcional."),
-                )
+                view.child(kit::empty_state(
+                    "Nada preenchido ainda. Tudo é opcional.",
+                    vec![],
+                    cx,
+                ))
             })
             .children(lines.into_iter().map(|(label, text)| {
                 h_flex()
@@ -766,11 +766,9 @@ impl PromoterProfileSection {
             .child(area("Experiência", &self.experience))
             .child(area("Resultados que você pode provar", &self.results))
             .when(self.channels.is_empty(), |form| {
-                form.child(div().text_sm().text_color(t.text2).child(destination::text(
+                form.child(kit::empty_state(
                     "Sem canal de divulgação ainda. Crie um em Divulgação › Canais para dizer onde você \
-                     publica e para quantas pessoas.",
-                    cx,
-                )))
+                     publica e para quantas pessoas.", vec![], cx))
             })
             .children(channels)
             .child(
@@ -809,10 +807,7 @@ impl Render for PromoterProfileSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 v_flex()
                     .gap_1()

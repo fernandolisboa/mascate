@@ -5,9 +5,9 @@
 //! theme (#39). A later setting joins the tab of the work it changes.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::{Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -23,6 +23,7 @@ use crate::ad_campaigns::AdsSettingsSection;
 use crate::appearance::{self, color, look, text_scale};
 use crate::backups::BackupSection;
 use crate::connections::{ConnectionsSection, connection_name};
+use crate::controls::{Button, Select};
 use crate::error_log::ErrorLogSection;
 use crate::finance::FinanceSection;
 use crate::keyboard;
@@ -480,7 +481,6 @@ impl SettingsScreen {
                 .border(t.border_width)
                 .border_color(if on { t.accent_edge } else { t.frame })
                 .bg(if on { t.selected } else { t.surface })
-                .cursor_pointer()
                 .child(kit::radio(on, cx))
                 .child(
                     v_flex()
@@ -628,7 +628,6 @@ impl SettingsScreen {
                 .border_color(if chosen { t.accent } else { t.frame })
                 .when(chosen, |card| card.border_2())
                 .bg(t.surface)
-                .cursor_pointer()
                 .hover(|card| card.border_color(t.accent_edge))
                 .on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.set_layout(layout, cx)),
@@ -729,7 +728,6 @@ impl SettingsScreen {
                 .border_color(if chosen { t.accent } else { t.frame })
                 .when(chosen, |card| card.border_2())
                 .bg(t.surface)
-                .cursor_pointer()
                 .hover(|card| card.border_color(t.accent_edge))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.set_theme(UiThemePreference::Fixed(theme), window, cx)

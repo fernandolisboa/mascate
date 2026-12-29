@@ -67,7 +67,6 @@ fn sidebar(nav: Navigation, height: Pixels, cx: &App) -> AnyElement {
             .px_2()
             .map(|row| if roomy { row.py_1p5() } else { row.py_0p5() })
             .rounded(t.radius)
-            .cursor_pointer()
             .text_sm()
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .map(|row| {

@@ -5,8 +5,7 @@
 use std::sync::Arc;
 
 use chrono::TimeDelta;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, Global, Window, div, px};
@@ -19,9 +18,11 @@ use mascate_marketing::ProductAds;
 
 use crate::ads;
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, input, notice};
+use crate::kit::Framed as _;
 use crate::orders;
 use crate::pricing;
 
@@ -192,10 +193,7 @@ impl Render for FinanceSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "Quando as vendas dos últimos 12 meses passarem deste limite, a tela Hoje mostra \
                  um lembrete sobre formalizar o negócio. Ele não bloqueia nada; o Painel mostra \

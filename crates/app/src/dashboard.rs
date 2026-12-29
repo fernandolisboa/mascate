@@ -16,7 +16,7 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Div, Entity, Subscription, Window, div};
@@ -35,6 +35,7 @@ use crate::ads::{self, AdsSyncs};
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::controls::Button;
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::finance::{self, VolumeSources};

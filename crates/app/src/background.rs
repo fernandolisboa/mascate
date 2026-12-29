@@ -4,7 +4,6 @@
 //! job goes through; each one is in the error log too.
 
 use chrono::Utc;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, EventEmitter, Global, Subscription, Window, div};
@@ -17,9 +16,10 @@ use crate::appearance::look;
 use crate::attention::{Fold, counted, heading};
 use crate::catalog::day_and_time;
 use crate::connections::{AppConnections, connection_name};
+use crate::controls::Button;
 use crate::destination::{self, Destination};
 use crate::failures;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::parts::Place;
 use crate::preferences;
 use crate::promotion_channels::PromotionTab;
@@ -473,10 +473,7 @@ impl BackgroundFailuresArea {
             .gap_3()
             .items_center()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::tag(tag, t.danger, cx))
             .child(
                 v_flex()

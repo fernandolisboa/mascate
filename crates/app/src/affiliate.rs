@@ -18,10 +18,10 @@ use std::sync::Arc;
 
 use chrono::Local;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::select::SelectState;
 use gpui_kit::component::{
     Disableable as _, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -43,10 +43,11 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Job};
 use crate::catalog::{NO_DATABASE, day, day_and_time};
 use crate::commission_dashboard::{Clicks, CommissionDashboard};
+use crate::controls::{Button, Select};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::parts::ScreenParts;
@@ -851,8 +852,7 @@ impl AffiliateScreen {
             .gap_3()
             .items_center()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if reversed {
                 t.danger
             } else if self.editing == Some(id) {
@@ -860,7 +860,6 @@ impl AffiliateScreen {
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(
                 v_flex()
                     .flex_1()
@@ -1141,7 +1140,6 @@ impl AffiliateScreen {
         context: WorkContext,
         cx: &mut Context<Self>,
     ) {
-        let t = look(cx).tokens;
         let open = self.writing || self.editing.is_some();
         parts.actions.push(
             Button::new("write-commission")
@@ -1179,11 +1177,11 @@ impl AffiliateScreen {
                 )
                 .when(!self.loaded, |list| list.child(kit::reading("as comissões", cx)))
                 .when(self.loaded && count == 0, |list| {
-                    list.child(div().text_sm().text_color(t.text2).child(destination::text(
+                    list.child(kit::empty_state(
                         "Nenhuma comissão neste período. As da Hotmart, da Kiwify, da Eduzz, \
                          da Monetizze e da Shopee chegam sozinhas com a conexão em Configurações › Conexões; as da \
                          Amazon, pelo relatório importado abaixo; lance à mão as de plataformas \
-                         sem API nem arquivo.", cx)))
+                         sem API nem arquivo.", vec![], cx))
                 })
                 .child(listed)
                 .into_any_element(),

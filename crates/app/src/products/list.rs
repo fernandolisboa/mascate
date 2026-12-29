@@ -3,8 +3,7 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, px};
 use mascate_catalog::Product;
@@ -15,17 +14,16 @@ use mascate_kernel::{Money, RecordId};
 use super::ProductsScreen;
 use crate::appearance::look;
 use crate::destination::{self, Destination};
-use crate::keyboard;
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::parts::Place;
 use crate::table::{
-    action_cell, count_cell, money_cell, row_name, table_heading, table_row, with_figures,
+    chevron_cell, chevron_space, count_cell, money_cell, opening_row, row_name, table_heading,
+    table_row, with_figures,
 };
 
 /// The least room for a Product's name beside its figures.
 const LEAST_NAME: f32 = 260.;
-const CHEVRON: f32 = 16.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProductSituation {
@@ -175,7 +173,7 @@ impl ProductsScreen {
                 count_cell("Anúncios"),
                 money_cell("Menor preço"),
                 // Over the rows' chevron.
-                action_cell(CHEVRON),
+                chevron_space(),
             ],
         );
         let ids = sifted.rows.iter().map(|at| self.products[*at].id).collect();
@@ -207,7 +205,8 @@ impl ProductsScreen {
                     }),
             );
         let money = |amount: Option<Money>| amount.map_or_else(|| "–".to_owned(), Money::to_pt_br);
-        keyboard::stop(
+        opening_row(
+            ("product", index),
             with_figures(
                 table_row(&t),
                 LEAST_NAME,
@@ -217,17 +216,11 @@ impl ProductsScreen {
                     money_cell(money(facts.average_cost)),
                     count_cell(facts.listings.to_string()),
                     money_cell(money(facts.lowest_price)),
-                    action_cell(CHEVRON).child(
-                        Icon::new(IconName::ChevronRight)
-                            .size(px(CHEVRON))
-                            .text_color(t.text2),
-                    ),
+                    chevron_cell(&t),
                 ],
-            )
-            .id(("product", index))
-            .cursor_pointer()
-            .hover(|row| row.border_color(t.accent_edge))
-            .on_click(cx.listener(move |this, _, window, cx| this.open(id, window, cx))),
+            ),
+            &t,
+            cx.listener(move |this, _, window, cx| this.open(id, window, cx)),
         )
         .into_any_element()
     }

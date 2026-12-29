@@ -6,9 +6,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, Window, div, px};
@@ -19,6 +18,7 @@ use mascate_kernel::RecordId;
 
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
+use crate::controls::{Button, Checkbox, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -484,12 +484,11 @@ impl Render for PromotionRulesSection {
             return section.child(kit::reading("os programas", cx));
         }
         if programs.is_empty() {
-            return section.child(
-                div()
-                    .text_sm()
-                    .text_color(t.text2)
-                    .child("Nenhum programa ainda: eles aparecem aqui com a primeira comissão."),
-            );
+            return section.child(kit::empty_state(
+                "Nenhum programa ainda: eles aparecem aqui com a primeira comissão.",
+                vec![],
+                cx,
+            ));
         }
         let rows: Vec<AnyElement> = programs
             .iter()

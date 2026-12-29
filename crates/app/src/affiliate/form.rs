@@ -1,8 +1,7 @@
 //! A Commission the owner types by hand, for a Platform the app does not read.
 
 use chrono::Local;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Window, div, px};
@@ -11,8 +10,9 @@ use mascate_kernel::{Currency, Money, RecordId, parse_amount};
 
 use super::{AffiliateScreen, form_platform, platform_field, today};
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::forms::{Outcome, amount_text, day_text, notice, parse_day};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::sales::day_start;
 
 impl AffiliateScreen {
@@ -192,14 +192,12 @@ impl AffiliateScreen {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if self.editing.is_some() {
                 t.accent_edge
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(kit::section_heading(if self.editing.is_some() {
                 "Editar comissão"
             } else {

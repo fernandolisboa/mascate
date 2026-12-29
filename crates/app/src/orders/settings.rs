@@ -1,8 +1,7 @@
 //! Configurações › Vendas: how long before the dispatch time Hoje warns, and
 //! how long the buyers' data stays.
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{Entity, Window, div, px};
@@ -11,8 +10,10 @@ use mascate_commerce::OrderSettings;
 use super::sync::tidy_buyer_data;
 use super::{failure, orders};
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
+use crate::kit::Framed as _;
 
 /// Settings › Vendas › Pedidos: how often the app reads Orders and how long the
 /// buyer's data stays.
@@ -138,10 +139,7 @@ impl Render for OrderSettingsSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "Com o app aberto ou na bandeja, os pedidos de cada canal de venda conectado chegam \
                  por Sync: ao abrir o app (cobrindo o tempo em que ficou fechado) e depois a cada \

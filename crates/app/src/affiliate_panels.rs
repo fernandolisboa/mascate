@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, EventEmitter, Global, Window, div};
@@ -31,9 +31,10 @@ use mascate_platform::{Build, Environment, Flag, FlagError, Flags};
 
 use crate::affiliate::{CommissionSyncs, affiliate, failure, recorded_text};
 use crate::appearance::look;
+use crate::controls::Button;
 use crate::failures;
 use crate::forms::{Outcome, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::preferences;
 use crate::restricted::AppFlags;
 
@@ -625,14 +626,12 @@ impl AffiliatePanelsSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if shown.state == PanelState::Ready {
                 t.frame
             } else {
                 t.accent_edge
             })
-            .bg(t.surface)
             .child(
                 h_flex()
                     .flex_wrap()

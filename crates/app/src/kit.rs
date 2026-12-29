@@ -2,13 +2,13 @@
 //! the current [`look`], so every piece repaints with the theme.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::tab::Tab;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, Hsla, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, Hsla, SharedString, Window, div, px};
 
 use crate::appearance::{Tokens, look};
+use crate::controls::{Button, TabBar};
 use crate::destination;
 use crate::keyboard::{self, Stop};
 
@@ -24,16 +24,50 @@ pub fn tab_bar(
     let t = look.tokens;
     // The bar remembers where its tabs were to slide the mark between them,
     // so another text size is another bar.
-    TabBar::new(format!("{id}-{}", look.text_size.code()))
-        .underline()
-        .selected_index(selected)
-        .children(names.into_iter().map(|name| {
-            Tab::new()
-                .label(name)
-                .tab_index(0)
-                .focus_visible(move |tab| tab.border_2().border_color(t.focus).bg(t.hover))
-        }))
-        .on_click(move |index, window, cx| on_pick(*index, window, cx))
+    let id = format!("{id}-{}", look.text_size.code());
+    TabBar::new(id, |bar| {
+        bar.underline()
+            .selected_index(selected)
+            .children(names.into_iter().map(|name| {
+                Tab::new()
+                    .label(name)
+                    .tab_index(0)
+                    .focus_visible(move |tab| tab.border_2().border_color(t.focus).bg(t.hover))
+            }))
+            .on_click(move |index, window, cx| on_pick(*index, window, cx))
+    })
+}
+
+/// The frame of cards, rows and panels.
+pub trait Framed: Styled + Sized {
+    /// Frames it as a card on the screen's background. A state that asks for
+    /// another border color sets it after.
+    fn framed(self, t: &Tokens) -> Self {
+        self.rounded(t.radius_lg)
+            .border(t.border_width)
+            .border_color(t.frame)
+            .bg(t.surface)
+    }
+}
+
+impl<E: Styled> Framed for E {}
+
+/// A part of a screen: its heading over `body` in a frame.
+pub fn section(heading: impl Into<SharedString>, body: impl IntoElement, t: &Tokens) -> AnyElement {
+    v_flex()
+        .gap_2()
+        .child(section_heading(heading))
+        .child(div().p_3().framed(t).child(body))
+        .into_any_element()
+}
+
+/// A line of explanation, in the quieter ink.
+#[track_caller]
+pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_sm()
+        .text_color(look(cx).tokens.text2)
+        .child(destination::text(text, cx))
 }
 
 /// A section heading.
@@ -73,10 +107,7 @@ pub fn figure(label: impl Into<SharedString>, value: impl Into<SharedString>, t:
         .flex_1()
         .gap_1()
         .p_4()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
+        .framed(t)
         .child(
             div()
                 .min_w(px(120.))
@@ -148,12 +179,7 @@ pub fn empty_state(text: impl Into<SharedString>, next: Vec<Button>, cx: &App) -
     v_flex()
         .gap_2()
         .items_start()
-        .child(
-            div()
-                .text_sm()
-                .text_color(look(cx).tokens.text2)
-                .child(destination::text(text, cx)),
-        )
+        .child(muted(text, cx))
         .when(!next.is_empty(), |empty| {
             empty.child(h_flex().flex_wrap().gap_2().children(next))
         })
@@ -194,22 +220,36 @@ pub fn tag(text: impl Into<SharedString>, ink: Hsla, cx: &App) -> Div {
 
 /// A link to a page on the web, opened in the system browser.
 pub fn external_link(
-    id: impl Into<SharedString>,
+    id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     url: impl Into<String>,
     cx: &App,
 ) -> Stop {
     let url = url.into();
     let link = div()
-        .id(id.into())
+        .id(id)
         .flex()
         .gap_1()
         .items_center()
         .text_xs()
         .text_color(look(cx).tokens.accent_text)
-        .cursor_pointer()
         .child(label.into())
         .child(Icon::new(IconName::ExternalLink).size(px(12.)))
         .on_click(move |_, _, cx| cx.open_url(&url));
     keyboard::stop(link)
+}
+
+/// The address of a page on the web, cut where the room ends, which opens
+/// it in the system browser.
+pub fn web_address(id: impl Into<ElementId>, url: impl Into<SharedString>, cx: &App) -> Stop {
+    let url = url.into();
+    keyboard::stop(
+        div()
+            .id(id)
+            .text_xs()
+            .text_color(look(cx).tokens.accent_text)
+            .truncate()
+            .child(url.clone())
+            .on_click(move |_, _, cx| cx.open_url(&url)),
+    )
 }

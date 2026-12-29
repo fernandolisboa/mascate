@@ -5,15 +5,16 @@
 use std::sync::Arc;
 
 use chrono::Local;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Global, SharedString, Window, div};
 use mascate_platform::{FlagChange, FlagError, FlagKind, FlagStatus, Flags, TurnOnRequest};
 
 use crate::appearance::look;
+use crate::controls::Button;
 use crate::failures;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 
 /// The app's flags and the system user who switches them; absent when the
 /// database did not open.
@@ -239,10 +240,7 @@ impl RestrictedFeaturesSection {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(header)
             .child(line("Por que vem desligada", flag.reason))
             // While confirming, the risk shows in the confirmation instead.

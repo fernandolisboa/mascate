@@ -3,11 +3,16 @@
 //! leaves no room for the name beside them, the figures go under it, in
 //! the heading and in every row alike, so the columns still line up.
 
-use gpui_kit::component::{StyledExt as _, h_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, StyledExt as _, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, Rems, SharedString, div, rems, transparent_black};
+use gpui_kit::{
+    App, ClickEvent, Div, ElementId, Rems, SharedString, Window, div, px, rems, transparent_black,
+};
 
 use crate::appearance::Tokens;
+use crate::keyboard::{self, Stop};
+use crate::kit::Framed as _;
 
 /// `pixels` at the standard text size, growing with the text.
 pub(crate) fn scaled(pixels: f32) -> Rems {
@@ -16,15 +21,67 @@ pub(crate) fn scaled(pixels: f32) -> Rems {
 
 /// A row's frame, for tables and for lists of things.
 pub(crate) fn table_row(t: &Tokens) -> Div {
-    h_flex()
-        .gap_3()
-        .p_3()
-        .items_center()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
-        .text_sm()
+    h_flex().gap_3().p_3().items_center().framed(t).text_sm()
+}
+
+/// `row`, which opens what it names on a click or a key.
+pub(crate) fn opening_row(
+    id: impl Into<ElementId>,
+    row: Div,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stop {
+    let marked = t.accent_edge;
+    keyboard::stop(
+        row.id(id)
+            .hover(move |row| row.border_color(marked))
+            .on_click(on_click),
+    )
+}
+
+/// The line on top of a card padded by 3 that opens and closes it: what it
+/// is about in `line`, then a chevron.
+pub(crate) fn folding_header(
+    id: impl Into<ElementId>,
+    open: bool,
+    line: Div,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stop {
+    let mark = if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    };
+    keyboard::stop(
+        line.id(id)
+            // Out to the card's edges and back, so its padding opens it too.
+            .m_neg_3()
+            .p_3()
+            .gap_3()
+            .items_center()
+            .child(chevron(mark, t))
+            .on_click(on_click),
+    )
+}
+
+const CHEVRON: f32 = 16.;
+
+fn chevron(mark: IconName, t: &Tokens) -> Icon {
+    Icon::new(mark)
+        .size(px(CHEVRON))
+        .flex_none()
+        .text_color(t.text2)
+}
+
+/// The last cell of a row that opens a page.
+pub(crate) fn chevron_cell(t: &Tokens) -> Div {
+    chevron_space().child(chevron(IconName::ChevronRight, t))
+}
+
+/// The heading's room over the rows' chevrons.
+pub(crate) fn chevron_space() -> Div {
+    action_cell(CHEVRON)
 }
 
 /// The line over the rows. Its unseen border keeps its cells over theirs.

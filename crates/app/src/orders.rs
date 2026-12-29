@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -43,6 +43,7 @@ use crate::ads;
 use crate::appearance::{Tokens, look};
 use crate::background::{self, Job};
 use crate::catalog::{self, NO_DATABASE};
+use crate::controls::Button;
 use crate::failures;
 use crate::forms::{Outcome, channel_report, input, notice};
 use crate::kit;

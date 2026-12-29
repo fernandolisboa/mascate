@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -31,10 +31,11 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::controls::Button;
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::mercado_livre;
@@ -467,7 +468,7 @@ impl ReputationScreen {
             } else {
                 kit::reading("a reputação", cx)
             };
-            return section("Reputação", body.into_any_element(), &t);
+            return kit::section("Reputação", body.into_any_element(), &t);
         };
         let reputation = &standing.reputation;
         let (color, ink) = match reputation.color {
@@ -485,7 +486,7 @@ impl ReputationScreen {
         facts.push(format!("{} no total", reputation.transactions));
         let mut lines = Vec::new();
         if reputation.color.is_none() {
-            lines.push(muted(
+            lines.push(kit::muted(
                 "O Mercado Livre dá a cor depois das primeiras vendas; até lá as métricas \
                  abaixo já mostram onde você está.",
                 cx,
@@ -501,7 +502,7 @@ impl ReputationScreen {
                     )
                 })
                 .unwrap_or_default();
-            lines.push(muted(
+            lines.push(kit::muted(
                 format!(
                     "Protegida pelo Mercado Livre até {}: as métricas abaixo são as reais, que \
                      contam quando a proteção acaba.{real}",
@@ -536,7 +537,7 @@ impl ReputationScreen {
                 "Limites da tabela do Mercado Livre Brasil para a reputação verde; a cor de \
                  cada métrica é a melhor que ela permite sozinha.",
             ));
-        section("Reputação", body.into_any_element(), &t)
+        kit::section("Reputação", body.into_any_element(), &t)
     }
 
     fn render_tools(&self, cx: &App) -> AnyElement {
@@ -584,7 +585,7 @@ impl ReputationScreen {
                 )
                 .into_any_element()
         });
-        section(
+        kit::section(
             "Ferramentas que a reputação libera",
             v_flex()
                 .gap_2()
@@ -625,16 +626,18 @@ impl ReputationScreen {
                 )
                 .into_any_element()
         };
-        section("Avaliações por produto", body, &t)
+        kit::section("Avaliações por produto", body, &t)
     }
 
     fn render_low(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
         let body = if self.low.is_empty() {
-            muted(
+            kit::empty_state(
                 format!("Nenhuma avaliação de {} ou menos.", stars_text(LOW_RATING)),
+                vec![],
                 cx,
             )
+            .into_any_element()
         } else {
             v_flex()
                 .gap_2()
@@ -646,8 +649,8 @@ impl ReputationScreen {
                 )
                 .into_any_element()
         };
-        section(
-            &format!("Avaliações de {} ou menos", stars_text(LOW_RATING)),
+        kit::section(
+            format!("Avaliações de {} ou menos", stars_text(LOW_RATING)),
             body,
             &t,
         )
@@ -670,10 +673,7 @@ impl ReputationScreen {
             .gap_3()
             .items_start()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::tag(
                 stars_text(low.review.rating),
                 if low.seen { t.text2 } else { t.danger },
@@ -828,10 +828,7 @@ fn render_product(product: &ProductReviews, cx: &App) -> AnyElement {
         .gap_3()
         .items_center()
         .p_3()
-        .rounded(t.radius_lg)
-        .border(t.border_width)
-        .border_color(t.frame)
-        .bg(t.surface)
+        .framed(&t)
         .child(
             v_flex()
                 .flex_1()
@@ -866,31 +863,6 @@ fn render_product(product: &ProductReviews, cx: &App) -> AnyElement {
                 .text_color(ink)
                 .child(average),
         )
-        .into_any_element()
-}
-
-fn section(title: &str, body: AnyElement, t: &Tokens) -> AnyElement {
-    v_flex()
-        .gap_2()
-        .child(kit::section_heading(title.to_owned()))
-        .child(
-            div()
-                .p_3()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-                .child(body),
-        )
-        .into_any_element()
-}
-
-#[track_caller]
-fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    div()
-        .text_sm()
-        .text_color(look(cx).tokens.text2)
-        .child(destination::text(text, cx))
         .into_any_element()
 }
 

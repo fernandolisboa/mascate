@@ -3,7 +3,7 @@
 //! those late to dispatch or close to their time, and the returns waiting
 //! for the owner to say they arrived. Read again after every Order Sync.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, EventEmitter, SharedString, Subscription, Window, div};
@@ -12,7 +12,8 @@ use mascate_commerce::{DispatchAlert, DispatchDue, OnOrderSale, Order, Orders};
 use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
-use crate::kit;
+use crate::controls::Button;
+use crate::kit::{self, Framed as _};
 use crate::orders::{OrderSyncs, asks_to_buy, due_tag, failure, on_order_text, orders, sold_text};
 use crate::preferences;
 use crate::purchases::{BuyForSale, units_text};
@@ -293,10 +294,7 @@ impl OrderAlertsArea {
             .gap_3()
             .items_center()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::tag(tag, ink, cx))
             .child(
                 v_flex()

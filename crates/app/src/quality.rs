@@ -10,10 +10,10 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Global, Hsla, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Global, Hsla, Window, div, px};
 use mascate_commerce::{ListingStatus, Listings, Orders};
 use mascate_integrations::ConnectionState;
 use mascate_kernel::{SalesChannelKind, Timestamp};
@@ -26,10 +26,11 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::controls::Button;
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{ChannelLine, Outcome, channel_report, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::long_list::LongList;
@@ -389,24 +390,27 @@ impl QualityScreen {
         }
         let (rating, ink) = rating_tag(row, &t);
         let body = match &row.rating {
-            Rating::NotChecked => muted(
+            Rating::NotChecked => kit::muted(
                 "Ainda sem leitura de qualidade: clique em Atualizar ou sincronize em Anúncios.",
                 cx,
-            ),
-            Rating::NotRated => muted(
+            )
+            .into_any_element(),
+            Rating::NotRated => kit::muted(
                 format!(
                     "{} ainda não avaliou a qualidade deste anúncio.",
                     sales_channels::opening(kind)
                 ),
                 cx,
-            ),
-            Rating::Rated(quality) if quality.pending.is_empty() => muted(
+            )
+            .into_any_element(),
+            Rating::Rated(quality) if quality.pending.is_empty() => kit::muted(
                 format!(
                     "Nada pendente: {} não pede mais nada.",
                     sales_channels::the(kind)
                 ),
                 cx,
-            ),
+            )
+            .into_any_element(),
             Rating::Rated(quality) => v_flex()
                 .gap_2()
                 .children(
@@ -421,10 +425,7 @@ impl QualityScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 h_flex()
                     .gap_3()
@@ -514,10 +515,7 @@ impl QualityScreen {
                     v_flex()
                         .gap_2()
                         .p_3()
-                        .rounded(t.radius_lg)
-                        .border(t.border_width)
-                        .border_color(t.frame)
-                        .bg(t.surface)
+                        .framed(&t)
                         .child(
                             h_flex()
                                 .gap_2()
@@ -746,15 +744,6 @@ fn performance_ink(rating: PerformanceRating, t: &Tokens) -> Hsla {
         PerformanceRating::ImprovementNeeded => t.accent_text,
         PerformanceRating::Good | PerformanceRating::Excellent => t.success,
     }
-}
-
-#[track_caller]
-fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    div()
-        .text_sm()
-        .text_color(look(cx).tokens.text2)
-        .child(destination::text(text, cx))
-        .into_any_element()
 }
 
 /// Mercado Livre's level; elsewhere, whether a problem is pending.

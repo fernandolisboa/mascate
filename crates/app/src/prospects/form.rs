@@ -1,8 +1,8 @@
 //! A Prospect the owner types or completes by hand.
 
 use chrono::NaiveDate;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, Window, div, px};
@@ -16,7 +16,9 @@ use rust_decimal::Decimal;
 use super::{Changed, ProspectsScreen};
 use crate::affiliate_markets::MARKET_PLATFORMS;
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day, percent_text};
+use crate::kit::Framed as _;
 use crate::preferences;
 
 /// What the owner typed in "Cadastrar à mão", as text.
@@ -402,10 +404,8 @@ impl ProspectsScreen {
             v_flex()
                 .gap_3()
                 .p_3()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
+                .framed(&t)
                 .border_color(t.accent_edge)
-                .bg(t.surface)
                 .child(div().font_medium().child(title))
                 .children(platform_chips)
                 .child(

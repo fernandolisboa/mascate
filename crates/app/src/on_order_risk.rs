@@ -7,7 +7,7 @@
 //! with the button to reactivate them. Read again after every Sync of the
 //! Reputation and of the Orders.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, SharedString, Subscription, Window, div};
@@ -16,7 +16,8 @@ use mascate_kernel::SalesChannelKind;
 use mascate_marketing::{GreenAtRisk, ReputationMetric};
 
 use crate::appearance::look;
-use crate::kit;
+use crate::controls::Button;
+use crate::kit::{self, Framed as _};
 use crate::listings::{channel_failure, listings};
 use crate::orders::OrderSyncs;
 use crate::reputation::{ReputationSyncs, count_text, failure, reputation};
@@ -453,10 +454,8 @@ impl Render for OnOrderRiskArea {
                     v_flex()
                         .gap_2()
                         .p_3()
-                        .rounded(t.radius_lg)
-                        .border(t.border_width)
+                        .framed(&t)
                         .border_color(if at_risk { t.danger } else { t.frame })
-                        .bg(t.surface)
                         .children(risks)
                         .child(div().text_sm().text_color(t.text2).child(summary))
                         .child(actions),

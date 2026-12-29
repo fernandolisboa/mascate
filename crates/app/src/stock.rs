@@ -8,8 +8,8 @@ mod list;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Div, Entity, Global, SharedString, Window, div, px};
@@ -23,10 +23,11 @@ use mascate_kernel::{Money, RecordId};
 
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day};
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::list_filter::{Findable, ListFilter};
 use crate::long_list::LongList;
@@ -363,17 +364,7 @@ impl StockScreen {
 
     fn render_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
-        let card = || {
-            v_flex()
-                .flex_1()
-                .min_w(px(300.))
-                .gap_3()
-                .p_4()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-        };
+        let card = || v_flex().flex_1().min_w(px(300.)).gap_3().p_4().framed(&t);
         let field = |label: &'static str, input: AnyElement| {
             v_flex()
                 .gap_1()
@@ -619,7 +610,6 @@ fn day_cell() -> Div {
 const LEAST_NAME: f32 = 220.;
 /// The least room for a Stock Movement's day and reason beside its figures.
 const LEAST_MOVEMENT: f32 = 280.;
-const CHEVRON: f32 = 16.;
 
 fn cost_text(cost: Option<Money>) -> String {
     cost.map_or_else(|| "—".to_owned(), Money::to_pt_br)

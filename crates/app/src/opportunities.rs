@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, EventEmitter, SharedString, Subscription, Window, div, px};
@@ -22,10 +22,11 @@ use mascate_kernel::{Currency, ListingType, Money, Percentage, RecordId, Timesta
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, failure};
 use crate::connections::AppConnections;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, input, notice, percent_text};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::mascate_categories::{CategoriesChanged, MascateCategoriesSection};
@@ -542,10 +543,7 @@ impl OpportunitiesScreen {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::section_heading("Premissas do cálculo"))
             .child(div().text_sm().text_color(t.text2).child(destination::text(
                 format!(
@@ -850,14 +848,12 @@ impl OpportunitiesScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if step.is_some() {
                 t.accent_edge
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(
                 h_flex()
                     .gap_3()
@@ -979,10 +975,7 @@ impl OpportunitiesScreen {
                 v_flex()
                     .gap_1()
                     .p_3()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
-                    .border_color(t.frame)
-                    .bg(t.surface)
+                    .framed(&t)
                     .children(rows.into_iter().map(|(position, ranked)| {
                         let seller = &ranked.best_seller;
                         let places = ranked

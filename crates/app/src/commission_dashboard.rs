@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Hsla, Window, div};
@@ -27,6 +27,7 @@ use rust_decimal::RoundingStrategy;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::day_and_time;
+use crate::controls::Button;
 use crate::destination;
 use crate::kit::{self, figure};
 use crate::table::{count_cell, money_cell, row_name, table_heading, table_row, with_figures};

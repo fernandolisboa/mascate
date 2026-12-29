@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -33,8 +33,10 @@ use mascate_marketing::follow_up_message;
 use crate::affiliate::{affiliate, failure};
 use crate::affiliate_markets::{Market, affiliation_link, market};
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::forms::{Outcome, day_text, input, notice};
+use crate::kit;
 use crate::ordered_saves::OrderedSaves;
 use crate::promoter_profile::PromoterProfileSection;
 use crate::request_writing::product_of;
@@ -961,12 +963,11 @@ impl AffiliationSection {
                     )
                     .when(open, |row| {
                         row.when(asked.is_empty(), |row| {
-                            row.child(
-                                div()
-                                    .text_sm()
-                                    .text_color(t.text2)
-                                    .child("Nada anotado do que ele pedia."),
-                            )
+                            row.child(kit::empty_state(
+                                "Nada anotado do que ele pedia.",
+                                vec![],
+                                cx,
+                            ))
                         })
                         .when(!asked.is_empty(), |row| {
                             row.child(div().font_medium().child("O que ele pedia"))

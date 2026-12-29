@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use chrono::Local;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, EventEmitter, Subscription, Window, div};
@@ -16,6 +16,7 @@ use mascate_kernel::RecordId;
 
 use crate::affiliate::{CommissionChanges, affiliate, failure};
 use crate::appearance::look;
+use crate::controls::Button;
 use crate::forms::{Outcome, day_text, notice};
 use crate::kit;
 use crate::preferences;
