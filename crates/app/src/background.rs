@@ -42,6 +42,7 @@ pub enum Job {
     Clicks,
     Posts,
     BuyerData,
+    Reminders,
     Backup,
     Updates,
 }
@@ -63,6 +64,7 @@ impl Job {
             Job::Clicks => "cliques dos links curtos",
             Job::Posts => "posts agendados",
             Job::BuyerData => "limpeza dos dados de compradores",
+            Job::Reminders => "lembretes",
             Job::Backup => "Backup diário",
             Job::Updates => "atualização do app",
         }
@@ -79,7 +81,7 @@ impl Job {
             Job::Ads => Destination::Place(Place::Sales),
             Job::Commissions | Job::Clicks => Destination::Affiliate(AffiliateTab::Commissions),
             Job::Posts => Destination::Promotion(PromotionTab::Posts),
-            Job::BuyerData => Destination::Settings(SettingsTab::ErrorLog),
+            Job::BuyerData | Job::Reminders => Destination::Settings(SettingsTab::ErrorLog),
             Job::Backup => Destination::Settings(SettingsTab::Backup),
             Job::Updates => Destination::Settings(SettingsTab::Updates),
         }

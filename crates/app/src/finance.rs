@@ -8,7 +8,7 @@ use chrono::TimeDelta;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, Global, Window, div, px};
+use gpui_kit::{App, Entity, Global, Window, div};
 use mascate_commerce::{Orders, SalesSummary};
 use mascate_finance::{
     SALES_VOLUME, SalesVolume, Taxes, VOLUME_WINDOW_DAYS, VolumeCheck, VolumeError,
@@ -25,6 +25,7 @@ use crate::forms::{Outcome, amount_text, input, notice};
 use crate::kit::Framed as _;
 use crate::orders;
 use crate::pricing;
+use crate::table::scaled;
 
 /// The app's sales volume limit; absent when the database did not open.
 pub struct AppSalesVolume(pub Arc<SalesVolume>);
@@ -79,19 +80,10 @@ pub(crate) async fn volume(sources: &VolumeSources) -> Result<VolumeCheck, Strin
 }
 
 /// The Reminders Finance raises now: the sales volume one, while the sales
-/// of the last 12 months are past the limit. A failure raises nothing.
-pub(crate) async fn raised_reminders(sources: Option<VolumeSources>) -> Vec<&'static str> {
-    let Some(sources) = sources else {
-        return Vec::new();
-    };
-    match volume(&sources).await {
-        Ok(check) if check.passed() => vec![SALES_VOLUME.key],
-        Ok(_) => Vec::new(),
-        Err(error) => {
-            mascate_platform::log_error!("could not check the sales volume: {error}");
-            Vec::new()
-        }
-    }
+/// of the last 12 months are past the limit.
+pub(crate) async fn raised_reminders(sources: &VolumeSources) -> Result<Vec<&'static str>, String> {
+    let passed = volume(sources).await?.passed();
+    Ok(passed.then_some(SALES_VOLUME.key).into_iter().collect())
 }
 
 /// Configurações › Vendas › Finanças: the sales limit for the formalization
@@ -208,7 +200,7 @@ impl Render for FinanceSection {
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(260.))
+                            .w(scaled(260.))
                             .child(
                                 div()
                                     .text_sm()

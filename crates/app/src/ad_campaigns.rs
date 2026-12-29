@@ -11,7 +11,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, SharedString, Subscription, Task, Window, div, px};
+use gpui_kit::{AnyElement, Entity, SharedString, Subscription, Task, Window, div};
 use mascate_kernel::{
     BreakEven, Currency, Money, PlatformError, Roas, SalesChannelKind, parse_amount,
 };
@@ -29,7 +29,7 @@ use crate::forms::{Outcome, amount_text, input, notice};
 use crate::kit::{self, Framed as _};
 use crate::mercado_livre;
 use crate::reputation::reputation;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 
 /// What the owner is filling in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -415,7 +415,6 @@ impl AdCampaignsPanel {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
                             .font_medium()
                             .child(campaign_line(campaign)),
                     )
@@ -430,7 +429,7 @@ impl AdCampaignsPanel {
         let field = |label: &'static str, input: &Entity<InputState>, width: f32| {
             v_flex()
                 .gap_1()
-                .w(px(width))
+                .w(scaled(width))
                 .child(div().text_sm().font_medium().child(label))
                 .child(Input::new(input).small())
         };
@@ -886,7 +885,7 @@ impl Render for AdsSettingsSection {
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(220.))
+                            .w(scaled(220.))
                             .child(
                                 div()
                                     .text_sm()

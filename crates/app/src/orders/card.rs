@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Hsla, SharedString, div, px};
+use gpui_kit::{AnyElement, App, Hsla, SharedString, div};
 use mascate_commerce::{
     LineStock, Order, OrderLine, OrderStatus, Receiver, ReturnReceipt, ShipmentStatus, StockShort,
 };
@@ -23,7 +23,7 @@ use crate::sales;
 use crate::sales_channels;
 use crate::shopee_seller;
 use crate::stock::product_label;
-use crate::table::folding_header;
+use crate::table::{folding_header, scaled};
 
 impl OrdersScreen {
     pub(super) fn render_order(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -231,8 +231,16 @@ impl OrdersScreen {
                         .flex_wrap()
                         .gap_2()
                         .items_center()
-                        .child(div().w(px(160.)).child(Input::new(&form.carrier).small()))
-                        .child(div().w(px(220.)).child(Input::new(&form.tracking).small()))
+                        .child(
+                            div()
+                                .w(scaled(160.))
+                                .child(Input::new(&form.carrier).small()),
+                        )
+                        .child(
+                            div()
+                                .w(scaled(220.))
+                                .child(Input::new(&form.tracking).small()),
+                        )
                         .child(
                             Button::new(key("confirm-shipment"))
                                 .label(format!("Confirmar {}", sales_channels::on(channel)))

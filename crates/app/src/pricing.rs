@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, Global, Window, div, px};
+use gpui_kit::{App, Entity, Global, Window, div};
 use mascate_catalog::Catalog;
 use mascate_commerce::{PriceAssumptions, Pricing, PricingError};
 use mascate_finance::Taxes;
@@ -22,6 +22,7 @@ use crate::failures;
 use crate::forms::{Outcome, input, notice, percent_text};
 use crate::kit::Framed as _;
 use crate::promotions::{self, minimum_failure, promotions};
+use crate::table::scaled;
 
 /// The tax rate setting, shared by every screen that works out a margin.
 pub struct AppTaxes(pub Arc<Taxes>);
@@ -199,7 +200,7 @@ impl Render for PricingSection {
         let field = |label: &'static str, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(220.))
+                .w(scaled(220.))
                 .child(div().text_sm().font_medium().child(label))
                 .child(Input::new(input).small())
         };

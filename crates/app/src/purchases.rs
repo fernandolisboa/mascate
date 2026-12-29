@@ -35,6 +35,7 @@ use crate::parts::ScreenParts;
 use crate::sales_channels;
 use crate::stock::inventory_failure;
 use crate::stock_mirror;
+use crate::table::scaled;
 
 /// The app's Purchase Orders; absent when the database did not open.
 pub struct AppPurchaseOrders(pub Arc<PurchaseOrders>);
@@ -772,7 +773,7 @@ impl PurchasesScreen {
                     .gap_3()
                     .items_end()
                     .child(
-                        div().w(px(260.)).child(field(
+                        div().w(scaled(260.)).child(field(
                             "Fornecedor",
                             Select::new(&self.supplier)
                                 .search_placeholder("Buscar")
@@ -787,11 +788,11 @@ impl PurchasesScreen {
                                 .into_any_element(),
                         )),
                     )
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Data da compra",
                         Input::new(&self.ordered_on).small().into_any_element(),
                     )))
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Frete",
                         Input::new(&self.freight).small().into_any_element(),
                     )))
@@ -819,7 +820,7 @@ impl PurchasesScreen {
                     .gap_3()
                     .items_end()
                     .child(
-                        div().w(px(300.)).child(field(
+                        div().w(scaled(300.)).child(field(
                             "Produto",
                             Select::new(&self.product)
                                 .search_placeholder("Buscar")
@@ -834,11 +835,11 @@ impl PurchasesScreen {
                                 .into_any_element(),
                         )),
                     )
-                    .child(div().w(px(100.)).child(field(
+                    .child(div().w(scaled(100.)).child(field(
                         "Quantidade",
                         Input::new(&self.quantity).small().into_any_element(),
                     )))
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Preço unitário",
                         Input::new(&self.unit_price).small().into_any_element(),
                     )))
@@ -960,7 +961,7 @@ impl PurchasesScreen {
                             .gap_1()
                             .items_center()
                             .child(div().text_xs().text_color(t.text2).child("chegaram"))
-                            .child(div().w(px(70.)).child(Input::new(&field).small()))
+                            .child(div().w(scaled(70.)).child(Input::new(&field).small()))
                     }))
                     .into_any_element()
             })

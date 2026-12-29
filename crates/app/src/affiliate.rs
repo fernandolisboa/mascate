@@ -101,19 +101,6 @@ pub(crate) fn recorded_text(recorded: &Recorded) -> String {
     }
 }
 
-/// The Reminders Affiliate raises now. A failure raises nothing.
-pub(crate) async fn raised_reminders(affiliate: Option<Arc<Affiliate>>) -> Vec<&'static str> {
-    let Some(affiliate) = affiliate else {
-        return Vec::new();
-    };
-    affiliate.raised_reminders().await.unwrap_or_else(|error| {
-        mascate_platform::log_error!(
-            "could not check the Commissions for the income Reminder: {error}"
-        );
-        Vec::new()
-    })
-}
-
 /// The statuses the main list shows. Reversals are listed apart, because
 /// the money went back to the buyer, and so are cancelled sales, because
 /// there never was a Commission.

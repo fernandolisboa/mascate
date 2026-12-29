@@ -4,7 +4,7 @@ use chrono::Local;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Window, div, px};
+use gpui_kit::{AnyElement, App, Window, div};
 use mascate_affiliate::{Commission, CommissionStatus, ManualCommission};
 use mascate_kernel::{Currency, Money, RecordId, parse_amount};
 
@@ -14,6 +14,7 @@ use crate::controls::{Button, Input};
 use crate::forms::{Outcome, amount_text, day_text, notice, parse_day};
 use crate::kit::{self, Framed as _};
 use crate::sales::day_start;
+use crate::table::scaled;
 
 impl AffiliateScreen {
     /// The Commission the form describes, or why it cannot be one yet.
@@ -214,14 +215,14 @@ impl AffiliateScreen {
                     .items_end()
                     .child(
                         div()
-                            .w(px(180.))
+                            .w(scaled(180.))
                             .child(field("Plataforma", platform_field(&self.platform, cx))),
                     )
-                    .child(div().w(px(200.)).child(field(
+                    .child(div().w(scaled(200.)).child(field(
                         "Programa",
                         Input::new(&self.program).small().into_any_element(),
                     )))
-                    .child(div().w(px(260.)).child(field(
+                    .child(div().w(scaled(260.)).child(field(
                         "Produto",
                         Input::new(&self.product).small().into_any_element(),
                     ))),
@@ -231,11 +232,11 @@ impl AffiliateScreen {
                     .flex_wrap()
                     .gap_3()
                     .items_end()
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Data da venda",
                         Input::new(&self.sold_on).small().into_any_element(),
                     )))
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Comissão",
                         Input::new(&self.amount).small().into_any_element(),
                     )))

@@ -10,7 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Global, Window, div, px};
+use gpui_kit::{AnyElement, App, Global, Window, div};
 use mascate_commerce::{
     ChannelBilling, ChannelOrders, ChannelPayments, ChannelPriceAutomation, ChannelPromotions,
     ChannelRanking, ChannelShipments, FeaturedOfferPrices, ListingAvailability, ListingPublisher,
@@ -29,6 +29,7 @@ use crate::forms::{Outcome, notice};
 use crate::kit::Framed as _;
 use crate::listings;
 use crate::settings::SettingsTab;
+use crate::table::scaled;
 use crate::work_context::WorkContext;
 
 /// One Sales Channel's adapter, port by port; a port the channel does not
@@ -526,7 +527,7 @@ impl Render for ChannelRankingSection {
                  canal conectado depois entra no fim. Quando o estoque não divide igual entre os \
                  anúncios de um produto, a unidade que sobra vai para o primeiro canal.",
             ))
-            .child(v_flex().gap_1().w(px(320.)).children(rows))
+            .child(v_flex().gap_1().w(scaled(320.)).children(rows))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)))
     }
 }

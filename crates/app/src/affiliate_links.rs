@@ -41,7 +41,7 @@ use crate::promotion_channels::{self, ChannelChanges, promotion_channels};
 use crate::promotion_rules::{practice_name, standing_name};
 use crate::shopee;
 use crate::short_io;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 use crate::work_context;
 
 /// The Platforms whose links the app tags, each through its adapter. Each
@@ -750,7 +750,7 @@ impl AffiliateLinksSection {
             v_flex()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(div().w(px(420.)).child(Input::new(input).small()))
+                .child(div().w(scaled(420.)).child(Input::new(input).small()))
         };
         let chips = self
             .channels
@@ -891,7 +891,7 @@ impl AffiliateLinksSection {
             v_flex()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(div().w(px(420.)).child(Input::new(input).small()))
+                .child(div().w(scaled(420.)).child(Input::new(input).small()))
         };
         let platform = form_platform(&self.platform, cx);
         let single = platform.is_some_and(|platform| platform.own_program().is_some());

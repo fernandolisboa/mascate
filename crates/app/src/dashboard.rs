@@ -488,6 +488,7 @@ impl DashboardScreen {
             (MarginOrder::Name, "Nome"),
         ];
         let sorting = h_flex()
+            .flex_wrap()
             .gap_2()
             .items_center()
             .child(div().text_sm().text_color(t.text2).child("Ordenar por"))

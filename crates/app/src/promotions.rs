@@ -19,7 +19,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Global, Subscription, Task, Window, div};
+use gpui_kit::{AnyElement, App, Global, Subscription, Task, Window, div, px};
 use mascate_catalog::Product;
 use mascate_commerce::{
     CouponDiscount, CouponTerms, Listing, ListingStatus, Offer, Promotion, PromotionCheck,
@@ -755,7 +755,9 @@ impl PromotionsScreen {
             .framed(&t)
             .child(
                 h_flex()
-                    .gap_3()
+                    .flex_wrap()
+                    .gap_x_3()
+                    .gap_y_1()
                     .items_center()
                     .child(kit::tag(
                         kind_name(listed.kind, promotion.channel),
@@ -765,7 +767,7 @@ impl PromotionsScreen {
                     .child(
                         v_flex()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(220.))
                             .gap_0p5()
                             .child(div().font_medium().truncate().child(listed.name.clone()))
                             .child(div().text_xs().text_color(t.text2).child(facts.join(" · "))),
@@ -873,13 +875,17 @@ impl PromotionsScreen {
                     .border_l_2()
                     .border_color(t.border)
                     .child(kit::tag(kind_name(listed.kind, channel), t.accent_text, cx))
-                    .child(div().flex_1().min_w_0().text_sm().truncate().child(
-                        if facts.is_empty() {
-                            listed.name.clone()
-                        } else {
-                            format!("{} · {}", listed.name, facts.join(" · "))
-                        },
-                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .child(if facts.is_empty() {
+                                listed.name.clone()
+                            } else {
+                                format!("{} · {}", listed.name, facts.join(" · "))
+                            }),
+                    )
                     .child(kit::tag(
                         status_name(listed.status),
                         status_ink(listed.status, &t),

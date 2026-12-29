@@ -4,6 +4,7 @@
 
 mod actions;
 mod drawing;
+mod forms;
 mod keyboard;
 
 use std::sync::{Arc, LazyLock};
@@ -15,8 +16,8 @@ use gpui_kit::{
 use mascate_integrations::Connection;
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{
-    Appearance, Build, Environment, LayoutId, Secret, SecretStore as _, TextSize, UiTheme,
-    UiThemePreference,
+    Appearance, Build, Database, Environment, LayoutId, Secret, SecretStore as _, TextSize,
+    UiTheme, UiThemePreference,
 };
 use tempfile::TempDir;
 
@@ -47,6 +48,7 @@ struct Running {
     app: HeadlessAppContext,
     window: AnyWindowHandle,
     reader: Reader,
+    database: Arc<Database>,
     _platforms: FakeHttpServer,
     _folder: TempDir,
 }
@@ -75,6 +77,7 @@ impl Running {
             folder.path().join("produtos"),
         )
         .unwrap();
+        let database = started.database.clone();
         let reader = Reader::default();
         let renderer = reader.clone();
         let mut app =
@@ -126,6 +129,7 @@ impl Running {
             app,
             window,
             reader,
+            database,
             _platforms: platforms,
             _folder: folder,
         }
@@ -218,7 +222,7 @@ fn from_the_sample(screen: &Destination) -> &'static str {
         Destination::Affiliate(tab) => match tab {
             AffiliateTab::Commissions => "Cliques nos links curtos",
             AffiliateTab::Links => "ligado a Produto de exemplo",
-            AffiliateTab::Programs => "1 proibida · 4 não verificadas",
+            AffiliateTab::Programs => "1 proibida · 4 não",
             AffiliateTab::Payouts => "Repasse da Shopee",
         },
         Destination::Promotion(tab) => match tab {
@@ -246,6 +250,30 @@ fn from_the_sample(screen: &Destination) -> &'static str {
     }
 }
 
+/// What is wrong with `painted`: `shows` missing, or a text cut or over
+/// another one.
+fn wrong_in(painted: &Painted, shows: &str, tall: bool) -> Vec<String> {
+    let mut wrong = Vec::new();
+    if !painted.lines().iter().any(|line| line.contains(shows)) {
+        wrong.push(format!("{shows:?} is missing from {:#?}", painted.lines()));
+    }
+    // A window as tall as its content scrolls nowhere, so nothing may be
+    // cut at its foot either.
+    let cut = if tall {
+        painted.cut()
+    } else {
+        painted.cut_at_the_side()
+    };
+    wrong.extend(cut.into_iter().map(|text| format!("{text:?} is cut")));
+    wrong.extend(
+        painted
+            .overlapping()
+            .into_iter()
+            .map(|(one, other)| format!("{one:?} and {other:?} are over one another")),
+    );
+    wrong
+}
+
 /// Draws every screen in both layouts, in a window of `window_size` with
 /// the text at `text_size`, and fails with every text that is missing, cut
 /// or over another one.
@@ -256,22 +284,11 @@ fn check_every_screen(window_size: Size<Pixels>, text_size: TextSize, tall: bool
         let mut app = Running::open(layout, text_size, window_size);
         for (screen, shows) in every_screen() {
             let painted = app.show(&screen);
-            let mut tell = |what: String| wrong.push(format!("{layout:?}, {screen:?}: {what}"));
-            if !painted.lines().iter().any(|line| line.contains(shows)) {
-                tell(format!("{shows:?} is missing from {:#?}", painted.lines()));
-            }
-            // A window as tall as its content scrolls nowhere, so nothing
-            // may be cut at its foot either.
-            let cut = if tall {
-                painted.cut()
-            } else {
-                painted.cut_at_the_side()
-            };
-            cut.into_iter()
-                .for_each(|text| tell(format!("{text:?} is cut")));
-            for (one, other) in painted.overlapping() {
-                tell(format!("{one:?} and {other:?} are over one another"));
-            }
+            wrong.extend(
+                wrong_in(&painted, shows, tall)
+                    .into_iter()
+                    .map(|what| format!("{layout:?}, {screen:?}: {what}")),
+            );
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -300,5 +317,11 @@ fn every_screen_fits_the_smallest_window_from_top_to_bottom() {
 #[test]
 fn every_screen_fits_the_biggest_text_from_top_to_bottom() {
     let window = size(window_size::FIRST.width, TALL);
+    check_every_screen(window, TextSize::Larger, true);
+}
+
+#[test]
+fn every_screen_fits_the_biggest_text_in_the_smallest_window() {
+    let window = size(window_size::LEAST.width, TALL);
     check_every_screen(window, TextSize::Larger, true);
 }

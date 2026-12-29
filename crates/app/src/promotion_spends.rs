@@ -34,7 +34,7 @@ use crate::forms::{Outcome, amount_text, count, day_text, input, notice, parse_d
 use crate::kit::{self, Framed as _};
 use crate::merge_import::file_name;
 use crate::promotion_channels::PromotionTab;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 
 /// The app's Promotion Spends; absent when the database did not open.
 pub struct AppPromotionSpends(pub Arc<PromotionSpends>);
@@ -772,7 +772,7 @@ impl SpendsSection {
             v_flex()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(div().w(px(150.)).child(Input::new(input).small()))
+                .child(div().w(scaled(150.)).child(Input::new(input).small()))
         };
         v_flex()
             .gap_2()
@@ -907,13 +907,13 @@ impl SpendsSection {
                     .py_1()
                     .child(
                         div()
-                            .w(px(200.))
+                            .w(scaled(200.))
                             .text_sm()
                             .child(days_text(spend.first_day, spend.last_day)),
                     )
                     .child(
                         div()
-                            .w(px(110.))
+                            .w(scaled(110.))
                             .text_sm()
                             .font_medium()
                             .child(spend.amount.to_pt_br()),

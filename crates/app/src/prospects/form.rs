@@ -5,7 +5,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, Window, div, px};
+use gpui_kit::{AnyElement, Entity, Window, div};
 use mascate_affiliate::{
     AffiliatePlatform, Affiliation, FoundProspect, Prospect, SignalOrigin, Signals, Support,
     prospect_key_of,
@@ -20,6 +20,7 @@ use crate::controls::{Button, Input};
 use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day, percent_text};
 use crate::kit::Framed as _;
 use crate::preferences;
+use crate::table::scaled;
 
 /// What the owner typed in "Cadastrar à mão", as text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -336,7 +337,7 @@ impl ProspectsScreen {
         let field = |label: &'static str, input: &Entity<InputState>, width: f32| {
             v_flex()
                 .gap_1()
-                .w(px(width))
+                .w(scaled(width))
                 .child(div().text_xs().text_color(t.text2).child(label))
                 .child(Input::new(input).small())
         };
@@ -360,7 +361,13 @@ impl ProspectsScreen {
             h_flex()
                 .gap_1()
                 .items_center()
-                .child(div().w(px(170.)).text_xs().text_color(t.text2).child(label))
+                .child(
+                    div()
+                        .w(scaled(170.))
+                        .text_xs()
+                        .text_color(t.text2)
+                        .child(label),
+                )
                 .child(choice(ids[0], "Não sei", value.is_none(), set[0]))
                 .child(choice(ids[1], "Sim", value == Some(true), set[1]))
                 .child(choice(ids[2], "Não", value == Some(false), set[2]))
@@ -489,7 +496,7 @@ impl ProspectsScreen {
                         .items_center()
                         .child(
                             div()
-                                .w(px(170.))
+                                .w(scaled(170.))
                                 .text_xs()
                                 .text_color(t.text2)
                                 .child("Suporte"),
@@ -519,7 +526,7 @@ impl ProspectsScreen {
                         .items_center()
                         .child(
                             div()
-                                .w(px(170.))
+                                .w(scaled(170.))
                                 .text_xs()
                                 .text_color(t.text2)
                                 .child("Afiliação"),

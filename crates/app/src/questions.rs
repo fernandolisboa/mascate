@@ -43,6 +43,7 @@ use crate::mercado_livre;
 use crate::notification;
 use crate::parts::Place;
 use crate::parts::ScreenParts;
+use crate::table::scaled;
 
 /// The app's questions and reply templates; absent when the database did
 /// not open.
@@ -1054,7 +1055,7 @@ impl QuestionsScreen {
             .child(
                 v_flex()
                     .gap_1()
-                    .w(px(260.))
+                    .w(scaled(260.))
                     .child(
                         div()
                             .text_sm()
@@ -1270,9 +1271,9 @@ fn synced_text(synced: &QuestionSync) -> String {
 
 fn template_area<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> Entity<TextareaState> {
     cx.new(|cx| {
-        TextareaState::new(window, cx).auto_grow(3, 10).placeholder(
-            "Ex.: Olá! O {produto} sai em até {prazo} depois da aprovação do pagamento.",
-        )
+        TextareaState::new(window, cx)
+            .auto_grow(3, 10)
+            .placeholder("Ex.: Olá! O {produto} sai em até {prazo}.")
     })
 }
 

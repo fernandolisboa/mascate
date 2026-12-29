@@ -8,7 +8,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, Global, Window, div, px};
+use gpui_kit::{App, Entity, Global, Window, div};
 use mascate_integrations::{Anthropic, Connection, ConnectionState};
 use mascate_kernel::PlatformError;
 use mascate_marketing::{
@@ -22,6 +22,7 @@ use crate::controls::{Button, Input};
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit::Framed as _;
+use crate::table::scaled;
 
 /// Listing Copy and the Claude API's adapter that writes it.
 pub struct AppListingCopy {
@@ -223,7 +224,7 @@ impl Render for CopySettingsSection {
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(260.))
+                            .w(scaled(260.))
                             .child(div().text_sm().font_medium().child("Modelo"))
                             .child(Input::new(&self.model).small()),
                     )

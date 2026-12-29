@@ -518,6 +518,36 @@ fn ad(listing: &str, month: u32, day: u32, cost: &str) -> AdCost {
     }
 }
 
+#[test]
+fn ads_no_sale_took_are_no_margin_while_no_sale_has_a_cost() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        let now = fx.later(1);
+        let mut before = order("O0", now - TimeDelta::days(2), vec![sold("MLB1", None, 1)]);
+        before.updated_at = now;
+        fx.channel.sells(before);
+        fx.sync().await;
+        let ads = [ad("MLB9", 10, 2, "2.50")];
+
+        let sales = fx.orders.sales(percent("0"), ever(), &ads).await.unwrap();
+        let without_cost = SalesSummary::of(&sales, Currency::Brl).unwrap();
+        let nothing_sold = SalesSummary::of(
+            &SalesPeriod {
+                sales: Vec::new(),
+                ..sales.clone()
+            },
+            Currency::Brl,
+        )
+        .unwrap();
+
+        assert_eq!(without_cost.margin, None);
+        assert!(without_cost.margin_lacks_cost());
+        assert_eq!(without_cost.unplaced_ads, brl("2.50"));
+        // With nothing sold, what the ads cost is all there is.
+        assert_eq!(nothing_sold.margin.unwrap().amount, brl("-2.50"));
+    });
+}
+
 fn sale_of<'a>(period: &'a SalesPeriod, id: &str) -> &'a Sale {
     period
         .sales

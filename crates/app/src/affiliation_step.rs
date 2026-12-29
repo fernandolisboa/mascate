@@ -40,7 +40,7 @@ use crate::kit;
 use crate::ordered_saves::OrderedSaves;
 use crate::promoter_profile::PromoterProfileSection;
 use crate::request_writing::product_of;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 
 use preparing::{Proposal, TextFields};
 
@@ -775,7 +775,7 @@ impl AffiliationSection {
             )
             .child(
                 div()
-                    .w(px(420.))
+                    .w(scaled(420.))
                     .child(Input::new(&self.refusal_reason).small()),
             )
             .child(

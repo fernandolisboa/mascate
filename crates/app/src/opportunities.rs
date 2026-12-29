@@ -34,6 +34,7 @@ use crate::mercado_livre;
 use crate::offers::OpenProduct;
 use crate::parts::{Place, ScreenParts};
 use crate::pricing;
+use crate::table::scaled;
 
 /// The step an Opportunity's row is in, below it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,6 +81,8 @@ impl From<CatalogError> for Failure {
 pub struct OpportunitiesScreen {
     settings: DiscoverySettings,
     listing_type: ListingType,
+    /// Whether the assumptions are open as a form.
+    editing_assumptions: bool,
     fee: Entity<InputState>,
     shipping: Entity<InputState>,
     /// The tax rate every margin uses, set in Settings.
@@ -134,6 +137,7 @@ impl OpportunitiesScreen {
         let mut screen = Self {
             settings: DiscoverySettings::default(),
             listing_type: ListingType::default(),
+            editing_assumptions: false,
             fee: input("14", window, cx),
             shipping: input("20,00", window, cx),
             tax: Percentage::ZERO,
@@ -266,14 +270,9 @@ impl OpportunitiesScreen {
 
     fn show(&mut self, snapshot: Snapshot, window: &mut Window, cx: &mut Context<Self>) {
         // The fields show what is saved until the owner types over them.
-        if self.settings != snapshot.settings || self.reads == 1 {
-            self.listing_type = snapshot.settings.listing_type;
-            let fee = percent_text(snapshot.settings.estimated_fee);
-            let shipping = amount_text(snapshot.settings.estimated_shipping);
-            self.fee
-                .update(cx, |input, cx| input.set_value(fee, window, cx));
-            self.shipping
-                .update(cx, |input, cx| input.set_value(shipping, window, cx));
+        if self.settings != snapshot.settings {
+            self.settings = snapshot.settings;
+            self.fill_assumptions(window, cx);
         }
         self.tax = snapshot.tax;
         if self
@@ -282,7 +281,6 @@ impl OpportunitiesScreen {
         {
             self.step = None;
         }
-        self.settings = snapshot.settings;
         self.followed = snapshot.followed;
         self.opportunities = snapshot.opportunities;
         self.best_sellers = snapshot.best_sellers;
@@ -325,6 +323,17 @@ impl OpportunitiesScreen {
         );
     }
 
+    /// Puts the saved assumptions in the form.
+    fn fill_assumptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.listing_type = self.settings.listing_type;
+        let fee = percent_text(self.settings.estimated_fee);
+        let shipping = amount_text(self.settings.estimated_shipping);
+        self.fee
+            .update(cx, |input, cx| input.set_value(fee, window, cx));
+        self.shipping
+            .update(cx, |input, cx| input.set_value(shipping, window, cx));
+    }
+
     fn save_assumptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fee = Percentage::parse(&self.fee.read(cx).value());
         let shipping = parse_amount(&self.shipping.read(cx).value())
@@ -356,6 +365,7 @@ impl OpportunitiesScreen {
             },
             |this, changed, _, _| {
                 if let Changed::Saved(text) = changed {
+                    this.editing_assumptions = false;
                     this.outcome = Some(Outcome::Done(text.into()));
                 }
             },
@@ -516,10 +526,13 @@ impl OpportunitiesScreen {
 
     fn render_assumptions(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
+        if !self.editing_assumptions {
+            return self.render_saved_assumptions(cx);
+        }
         let field = |label: &'static str, width: f32, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(width))
+                .w(scaled(width))
                 .child(div().text_sm().font_medium().child(label))
                 .child(Input::new(input).small())
         };
@@ -579,7 +592,59 @@ impl OpportunitiesScreen {
                                     this.save_assumptions(window, cx)
                                 }),
                             ),
+                    )
+                    .child(
+                        Button::new("close-assumptions")
+                            .label("Cancelar")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.editing_assumptions = false;
+                                cx.notify();
+                            })),
                     ),
+            )
+            .into_any_element()
+    }
+
+    /// The assumptions as they are saved, and the button that opens them.
+    fn render_saved_assumptions(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = look(cx).tokens;
+        let values = format!(
+            "Anúncio {} · tarifa estimada de {} · frete estimado de {} · imposto de {}",
+            self.settings.listing_type.name(),
+            self.settings.estimated_fee.to_pt_br(),
+            self.settings.estimated_shipping.to_pt_br(),
+            self.tax.to_pt_br()
+        );
+        h_flex()
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_1()
+            .items_center()
+            .p_4()
+            .framed(&t)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(scaled(260.))
+                    .gap_1()
+                    .child(kit::section_heading("Premissas do cálculo"))
+                    .when(self.loaded, |lines| {
+                        lines.child(div().text_sm().text_color(t.text2).child(values))
+                    }),
+            )
+            .child(
+                Button::new("edit-assumptions")
+                    .label("Editar premissas")
+                    .outline()
+                    .small()
+                    .disabled(!self.loaded)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.fill_assumptions(window, cx);
+                        this.editing_assumptions = true;
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }
@@ -616,7 +681,7 @@ impl OpportunitiesScreen {
         let field = |label: &'static str, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(130.))
+                .w(scaled(130.))
                 .child(div().text_xs().text_color(t.text2).child(label))
                 .child(Input::new(input).small())
         };
@@ -799,14 +864,14 @@ impl OpportunitiesScreen {
                         .child(
                             v_flex()
                                 .gap_1()
-                                .w(px(300.))
+                                .w(scaled(300.))
                                 .child(div().text_sm().font_medium().child("Nome do produto"))
                                 .child(Input::new(&self.product_name).small()),
                         )
                         .child(
                             v_flex()
                                 .gap_1()
-                                .w(px(200.))
+                                .w(scaled(200.))
                                 .child(div().text_sm().font_medium().child("SKU"))
                                 .child(Input::new(&self.product_sku).small()),
                         )
@@ -826,7 +891,7 @@ impl OpportunitiesScreen {
                         .child(
                             v_flex()
                                 .gap_1()
-                                .w(px(420.))
+                                .w(scaled(420.))
                                 .child(div().text_sm().font_medium().child("Motivo"))
                                 .child(Input::new(&self.reason).small()),
                         )

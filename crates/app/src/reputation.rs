@@ -42,6 +42,7 @@ use crate::mercado_livre;
 use crate::notification;
 use crate::parts::Place;
 use crate::parts::ScreenParts;
+use crate::table::scaled;
 
 /// The app's Reputation; absent when the database did not open.
 pub struct AppReputation(pub Arc<Reputation>);
@@ -571,14 +572,16 @@ impl ReputationScreen {
                 ),
             };
             h_flex()
-                .gap_3()
+                .flex_wrap()
+                .gap_x_3()
+                .gap_y_1()
                 .items_center()
                 .child(div().w_32().flex_none().font_medium().child(tool.name()))
                 .child(kit::tag(state, ink, cx))
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(scaled(LEAST_DETAIL))
                         .text_sm()
                         .text_color(t.text2)
                         .child(detail),
@@ -760,10 +763,16 @@ fn synced_text(report: &ReputationSync) -> String {
     format!("{color}{reviews}")
 }
 
+/// The least room for what explains a metric or a tool beside it; with less
+/// it goes under them.
+const LEAST_DETAIL: f32 = 240.;
+
 fn render_metric(metric: &MetricStanding, cx: &App) -> AnyElement {
     let t = look(cx).tokens;
     h_flex()
-        .gap_3()
+        .flex_wrap()
+        .gap_x_3()
+        .gap_y_1()
         .items_center()
         .pl_3()
         .border_l_2()
@@ -789,7 +798,7 @@ fn render_metric(metric: &MetricStanding, cx: &App) -> AnyElement {
         .child(
             v_flex()
                 .flex_1()
-                .min_w_0()
+                .min_w(scaled(LEAST_DETAIL))
                 .text_xs()
                 .text_color(t.text2)
                 .child(format!(

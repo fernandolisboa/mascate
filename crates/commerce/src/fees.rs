@@ -281,7 +281,8 @@ pub struct SalesSummary {
     /// The cost of the sales that have one.
     pub cost: Money,
     /// The margin of the sales that have a cost and left money somewhere,
-    /// less the Product Ads no sale took; `None` with neither.
+    /// less the Product Ads no sale took. `None` with neither, and while no
+    /// such sale has a cost: the ads alone would pass for a loss.
     pub margin: Option<Margin>,
     /// Sales whose Fees the channel has not billed yet.
     pub provisional: usize,
@@ -298,7 +299,12 @@ impl SalesSummary {
         let all: Vec<&Sale> = sales.iter().collect();
         let costed: Vec<&Sale> = sales.iter().filter(|sale| sale.margin.counts()).collect();
         let unplaced_ads = Money::sum(currency, period.unplaced_ads.iter().map(|ad| ad.cost))?;
-        let margin = if costed.is_empty() && unplaced_ads.amount().is_zero() {
+        let without_cost = sales
+            .iter()
+            .filter(|sale| sale.margin.cost.is_none())
+            .count();
+        let only_ads = costed.is_empty();
+        let margin = if only_ads && (without_cost > 0 || unplaced_ads.amount().is_zero()) {
             None
         } else {
             Some(Margin::of(
@@ -321,10 +327,7 @@ impl SalesSummary {
             cost: total(&|m| m.cost.unwrap_or(Money::zero(currency)), &costed)?,
             margin,
             provisional: sales.iter().filter(|sale| sale.margin.provisional).count(),
-            without_cost: sales
-                .iter()
-                .filter(|sale| sale.margin.cost.is_none())
-                .count(),
+            without_cost,
         })
     }
 

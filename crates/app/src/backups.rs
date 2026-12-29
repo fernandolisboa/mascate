@@ -14,7 +14,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Global, PathPromptOptions, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, Global, PathPromptOptions, Subscription, Window, div};
 use mascate_platform::{
     AppliedMerge, Backup, BackupError, BackupSettings, Backups, MAX_KEEP, MergeError, MergeImport,
     MergeReport, RestoreError, stage_restore_without_backup,
@@ -31,6 +31,7 @@ use crate::kit;
 use crate::merge_import::{self, MergeFailed};
 use crate::ordered_saves::OrderedSaves;
 use crate::startup::MODULE_MIGRATIONS;
+use crate::table::scaled;
 use crate::updates;
 use crate::work_context::WorkContext;
 
@@ -893,7 +894,7 @@ impl Render for BackupSection {
 
         let label = |text: &'static str| {
             div()
-                .w(px(140.))
+                .w(scaled(140.))
                 .flex_none()
                 .text_sm()
                 .text_color(t.text2)
@@ -927,7 +928,7 @@ impl Render for BackupSection {
             .child(label("Guardar os últimos"))
             .child(
                 div()
-                    .w(px(120.))
+                    .w(scaled(120.))
                     .child(NumberInput::new(&self.keep).small()),
             )
             .child(div().text_sm().text_color(t.text2).child("Backups"));

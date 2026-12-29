@@ -44,7 +44,7 @@ use crate::promotion_rules::PromotionRulesSection;
 use crate::promotion_spends::{self, SpendChanges, SpendsSection, promotion_spends};
 use crate::result_promises::findings_notice;
 use crate::span::{SpanChanged, SpanPicker};
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 
 use progress::{Held, Progress, Step, Underway, paid, step_text, underway};
 use results::Results;
@@ -942,7 +942,7 @@ impl GuidedFlowScreen {
             v_flex()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(div().w(px(360.)).child(Input::new(input).small()))
+                .child(div().w(scaled(360.)).child(Input::new(input).small()))
         };
         v_flex()
             .gap_3()

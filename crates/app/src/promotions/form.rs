@@ -8,7 +8,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, SharedString, Task, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, SharedString, Task, Window, div};
 use mascate_catalog::Product;
 use mascate_commerce::{
     CouponDiscount, CouponTerms, DiscountPlan, Listing, PromotionCheck, PromotionError,
@@ -32,6 +32,7 @@ use crate::kit;
 use crate::listings::breakdown_line;
 use crate::pricing;
 use crate::sales_channels::{on, to};
+use crate::table::scaled;
 
 /// What the owner is filling in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -546,14 +547,14 @@ impl PromotionsScreen {
         let field = |label: &'static str, input: &Entity<InputState>, width: f32| {
             v_flex()
                 .gap_1()
-                .w(px(width))
+                .w(scaled(width))
                 .child(div().text_sm().font_medium().child(label))
                 .child(Input::new(input).small())
         };
         let listing_field = || {
             v_flex()
                 .gap_1()
-                .w(px(320.))
+                .w(scaled(320.))
                 .child(div().text_sm().font_medium().child("Anúncio"))
                 .child(
                     Select::new(&fields.listing)

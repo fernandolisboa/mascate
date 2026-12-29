@@ -8,13 +8,14 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Entity, EventEmitter, SharedString, Window, div, px};
+use gpui_kit::{Entity, EventEmitter, SharedString, Window, div};
 use mascate_kernel::Timestamp;
 
 use crate::appearance::look;
 use crate::controls::{Button, Input};
 use crate::forms::{day_text, input, parse_day};
 use crate::sales::day_start;
+use crate::table::scaled;
 
 /// The days summed up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,7 +138,7 @@ impl Render for SpanPicker {
         let field = |label: &'static str, state: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(130.))
+                .w(scaled(130.))
                 .child(div().text_xs().font_medium().child(label))
                 .child(Input::new(state).small())
         };

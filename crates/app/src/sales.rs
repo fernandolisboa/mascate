@@ -566,7 +566,7 @@ impl SalesScreen {
                 with_figures(
                     table_row(&t),
                     LEAST_NAME,
-                    div().truncate().child(name),
+                    row_name(name),
                     [
                         money_cell(campaign.metrics.cost.to_pt_br()),
                         money_cell(campaign.metrics.clicks.to_string()),
@@ -807,9 +807,13 @@ pub(crate) fn margin_caveats(summary: &SalesSummary) -> Vec<String> {
         ));
     }
     if !summary.unplaced_ads.amount().is_zero() {
+        let counted = if summary.margin_lacks_cost() {
+            "entram na margem do período quando uma venda tiver custo"
+        } else {
+            "entram na margem do período, fora dos pedidos"
+        };
         caveats.push(format!(
-            "{} de Product Ads em anúncios que não venderam no mês: entram na margem do \
-             período, fora dos pedidos.",
+            "{} de Product Ads em anúncios que não venderam no mês: {counted}.",
             summary.unplaced_ads.to_pt_br()
         ));
     }
