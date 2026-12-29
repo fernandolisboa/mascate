@@ -39,6 +39,7 @@ use mascate_marketing::SellerTool;
 use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination;
 use crate::failures;
 use crate::forms::{
     Choice, Outcome, Picker, channel_report, day_text, input, notice, parse_day, picker, refill,
@@ -1471,7 +1472,7 @@ impl PromotionsScreen {
                      {} aparecem depois de Atualizar.",
                     on(self.channel)
                 ),
-                &t,
+                cx,
             )
         } else {
             v_flex()
@@ -1600,7 +1601,7 @@ impl PromotionsScreen {
             }
         }
         let body = if by_listing.is_empty() {
-            muted("Nenhum anúncio em promoção agora.", &t)
+            muted("Nenhum anúncio em promoção agora.", cx)
         } else {
             v_flex()
                 .gap_2()
@@ -1861,11 +1862,12 @@ fn section(title: &str, body: AnyElement, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-fn muted(text: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+#[track_caller]
+fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .text_sm()
-        .text_color(t.text2)
-        .child(text.into())
+        .text_color(look(cx).tokens.text2)
+        .child(destination::text(text, cx))
         .into_any_element()
 }
 

@@ -13,6 +13,7 @@ use mascate_kernel::{Currency, RecordId};
 
 use super::{CHEVRON, LEAST_NAME, Shown, StockScreen, cost_text, product_label};
 use crate::appearance::look;
+use crate::destination;
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::table::{
@@ -97,10 +98,11 @@ impl StockScreen {
             return div()
                 .text_sm()
                 .text_color(t.text2)
-                .child(
+                .child(destination::text(
                     "Nada em estoque ainda. Registre uma ordem de compra em Compras e use \
                      Receber quando ela chegar.",
-                )
+                    cx,
+                ))
                 .into_any_element();
         }
         let sifted = self

@@ -24,6 +24,7 @@ mod crawler_search;
 mod crawlers;
 mod credential_guides;
 mod dashboard;
+mod destination;
 mod drafts;
 mod eduzz;
 mod error_log;

@@ -14,6 +14,7 @@ use mascate_kernel::{Money, RecordId};
 
 use super::ProductsScreen;
 use crate::appearance::look;
+use crate::destination;
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::table::{
@@ -133,10 +134,11 @@ impl ProductsScreen {
             return div()
                 .text_sm()
                 .text_color(t.text2)
-                .child(
+                .child(destination::text(
                     "Nenhum produto ainda. Em Ofertas, registre uma oferta e use \"Criar \
                      produto\".",
-                )
+                    cx,
+                ))
                 .into_any_element();
         }
         let sifted = self

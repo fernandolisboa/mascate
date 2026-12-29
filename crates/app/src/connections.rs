@@ -326,6 +326,8 @@ pub struct ConnectionsSection {
     /// Keeps the term of the token the owner pastes.
     instagram: Option<Arc<Instagram>>,
     cards: Vec<Card>,
+    /// The card a link named, shown above the others.
+    first: Option<Connection>,
     /// The card whose guide is open in place of the list.
     guide: Option<usize>,
     /// A login a Sync found refused shows here too.
@@ -364,6 +366,7 @@ impl ConnectionsSection {
             connections,
             instagram: instagram::adapter(cx),
             cards,
+            first: None,
             guide: None,
             _failures: cx.observe_global::<BackgroundFailures>(|_, cx| cx.notify()),
         };
@@ -376,6 +379,18 @@ impl ConnectionsSection {
     /// The Connection whose guide is open, if any.
     pub fn open_guide(&self) -> Option<Connection> {
         self.guide.map(|index| self.cards[index].connection)
+    }
+
+    /// Puts `connection`'s card above the others, for a link that named it.
+    pub fn show_first(&mut self, connection: Connection, cx: &mut Context<Self>) {
+        self.first = Some(connection);
+        cx.notify();
+    }
+
+    /// Puts every card back in its usual place.
+    pub fn in_order(&mut self, cx: &mut Context<Self>) {
+        self.first = None;
+        cx.notify();
     }
 
     pub fn close_guide(&mut self, cx: &mut Context<Self>) {
@@ -1036,7 +1051,10 @@ impl Render for ConnectionsSection {
             return self.render_guide(index, cx);
         }
         let t = look(cx).tokens;
-        let cards: Vec<AnyElement> = (0..self.cards.len())
+        let mut order: Vec<usize> = (0..self.cards.len()).collect();
+        order.sort_by_key(|index| Some(self.cards[*index].connection) != self.first);
+        let cards: Vec<AnyElement> = order
+            .into_iter()
             .map(|index| self.render_card(index, cx))
             .collect();
         v_flex()

@@ -23,6 +23,7 @@ use mascate_kernel::{Money, RecordId};
 
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -419,7 +420,12 @@ impl StockScreen {
                         Input::new(&self.note).small().into_any_element(),
                     ))),
             )
-            .child(div().text_sm().text_color(t.text2).child(hint))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(t.text2)
+                    .child(destination::text(hint, cx)),
+            )
             .child(
                 h_flex().child(
                     Button::new("adjust-stock")
@@ -433,10 +439,11 @@ impl StockScreen {
             );
         let reorder = card()
             .child(kit::section_heading("Ponto de reposição"))
-            .child(div().text_sm().text_color(t.text2).child(
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "Com o saldo neste número ou abaixo, o produto aparece em Hoje e o app avisa \
                  quando um ajuste ou uma venda o leva até aqui. Vazio, não há alerta.",
-            ))
+                cx,
+            )))
             .child(
                 h_flex()
                     .gap_2()
@@ -569,7 +576,12 @@ impl StockScreen {
                         .flex_1()
                         .min_w_0()
                         .child(div().font_medium().child(what))
-                        .child(div().text_xs().text_color(t.text2).child(detail)),
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(t.text2)
+                                .child(destination::text(detail, cx)),
+                        ),
                 ),
             [
                 count_cell(format!("{:+}", movement.quantity)).text_color(

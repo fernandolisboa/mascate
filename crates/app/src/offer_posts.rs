@@ -49,6 +49,7 @@ use crate::affiliate::{affiliate, failure};
 use crate::affiliate_links::{promotion, warning_text};
 use crate::appearance::look;
 use crate::catalog::{self, day_and_time};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice};
 use crate::kit;
@@ -2086,10 +2087,11 @@ impl OfferPostsSection {
             .bg(t.raised)
             .child(div().font_medium().child("De qual link é o post?"))
             .when(rows.is_empty(), |picker| {
-                picker.child(div().text_sm().text_color(t.text2).child(
+                picker.child(div().text_sm().text_color(t.text2).child(destination::text(
                     "Nenhum link de afiliado ainda: crie um em Afiliação › Links de afiliado ou em \
                      Ofertas › Buscar na Shopee.",
-                ))
+                    cx,
+                )))
             })
             .children(rows)
             .child(
@@ -2135,7 +2137,12 @@ impl OfferPostsSection {
                         .on_click(cx.listener(|this, _, window, cx| this.write_pitch(window, cx))),
                 ),
             )
-            .child(div().text_xs().text_color(t.text2).child(hint))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.text2)
+                    .child(destination::text(hint, cx)),
+            )
             .children(editor.pitching.as_ref().map(|outcome| notice(outcome, cx)))
             .into_any_element()
     }
@@ -2276,7 +2283,7 @@ impl OfferPostsSection {
                 ),
                 None => None,
             })
-            .child(div().text_sm().child(text));
+            .child(div().text_sm().child(destination::text(text, cx)));
         let editing = v_flex()
             .flex_1()
             .min_w(px(360.))

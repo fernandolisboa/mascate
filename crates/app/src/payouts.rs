@@ -30,6 +30,7 @@ use crate::affiliate::{
 use crate::appearance::look;
 use crate::catalog::day;
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::forms::{Outcome, input, notice, parse_day};
 use crate::kit;
 use crate::preferences;
@@ -495,7 +496,12 @@ impl PayoutsSection {
             };
             return v_flex()
                 .gap_2()
-                .child(div().text_sm().text_color(t.text2).child(why))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(why, cx)),
+                )
                 .children(confirm)
                 .children(proposal.of.is_some().then(|| discard_button(cx)))
                 .into_any_element();
@@ -599,8 +605,13 @@ impl PayoutsSection {
             .child(kit::section_heading("Repasse da Shopee"));
         if let Some(off) = shopee::validated_off(state) {
             return Some(
-                card.child(div().text_sm().text_color(t.text2).child(off))
-                    .into_any_element(),
+                card.child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(off, cx)),
+                )
+                .into_any_element(),
             );
         }
         let field = |label: &'static str, input: AnyElement| {

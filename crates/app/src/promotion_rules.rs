@@ -19,6 +19,7 @@ use mascate_kernel::RecordId;
 
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
+use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::preferences;
@@ -355,12 +356,13 @@ impl PromotionRulesSection {
                         }
                     })),
             )
-            .child(div().text_xs().text_color(t.text2).child(
+            .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "Uma regra proibida ou não verificada só avisa antes de divulgar. Link da \
                  Shopee em busca paga, palavra de marca em busca paga e preço da Amazon \
                  digitado por você ficam bloqueados até você ligá-los em Configurações › \
                  Funcionalidades restritas, mesmo que estejam permitidos aqui.",
-            ))
+                cx,
+            )))
             .child(
                 h_flex()
                     .gap_2()

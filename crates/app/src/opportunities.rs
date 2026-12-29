@@ -22,6 +22,7 @@ use mascate_kernel::{Currency, ListingType, Money, Percentage, RecordId, Timesta
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, failure};
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, input, notice, percent_text};
 use crate::kit;
@@ -542,12 +543,15 @@ impl OpportunitiesScreen {
             .border_color(t.frame)
             .bg(t.surface)
             .child(kit::section_heading("Premissas do cálculo"))
-            .child(div().text_sm().text_color(t.text2).child(format!(
-                "A tarifa vem do Mercado Livre para a categoria e o preço; sem ela, vale a \
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
+                format!(
+                    "A tarifa vem do Mercado Livre para a categoria e o preço; sem ela, vale a \
                  tarifa estimada. O frete estimado entra a partir de R$ 79,00, quando o frete \
                  grátis é obrigatório, e vale também para a sugestão de preço dos anúncios. O \
                  imposto ({}) vem de Configurações › Vendas › Preços e margens.",
-                self.tax.to_pt_br()
+                    self.tax.to_pt_br()
+                ),
+                cx,
             )))
             .child(
                 h_flex()
@@ -918,7 +922,12 @@ impl OpportunitiesScreen {
         if self.best_sellers.is_empty() {
             let text = best_sellers_missing(self.followed.len(), self.last_sync.is_some());
             return section
-                .child(div().text_sm().text_color(t.text2).child(text))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(text, cx)),
+                )
                 .into_any_element();
         }
         let chosen = self.best_seller_category;

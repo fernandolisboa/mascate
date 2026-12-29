@@ -28,6 +28,7 @@ use mascate_marketing::{
 
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -1019,7 +1020,7 @@ impl PromotionScreen {
                     .child(div().text_sm().child("Tipo"))
                     .child(h_flex().flex_wrap().gap_1().children(kinds)),
             )
-            .child(div().text_xs().text_color(t.text2).child(kind_note(self.kind)))
+            .child(div().text_xs().text_color(t.text2).child(destination::text(kind_note(self.kind), cx)))
             .child(
                 field("Marcação", &self.tag).child(div().text_xs().text_color(t.text2).child(
                     "Letras minúsculas, números e _, até 20. Vai em cada link de afiliado deste canal e volta nas vendas, ligando cada comissão ao canal.",
@@ -1140,9 +1141,8 @@ impl Render for PromotionScreen {
             v_flex()
                 .gap_3()
                 .child(kit::section_heading("Canais de divulgação"))
-                .child(div().text_sm().text_color(t.text2).child(
-                    "Onde você divulga: canal do Telegram, grupo de WhatsApp, Instagram, TikTok, Pinterest, busca paga, anúncio pago na Meta. Cada canal tem uma marcação, que vai nos links de afiliado criados em Afiliação.",
-                ))
+                .child(div().text_sm().text_color(t.text2).child(destination::text(
+                    "Onde você divulga: canal do Telegram, grupo de WhatsApp, Instagram, TikTok, Pinterest, busca paga, anúncio pago na Meta. Cada canal tem uma marcação, que vai nos links de afiliado criados em Afiliação.", cx)))
                 .when(rows.is_empty(), |list| {
                     list.child(
                         div()

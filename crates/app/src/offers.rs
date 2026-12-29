@@ -20,6 +20,7 @@ use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day, failure, price_and_shipping, product_choice};
 use crate::crawler_search::CrawlerSearch;
 use crate::crawlers::crawlers;
+use crate::destination;
 use crate::forms::{Choice, Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
 use crate::layout;
@@ -741,7 +742,7 @@ impl Render for OffersScreen {
             div()
                 .text_sm()
                 .text_color(t.text2)
-                .child(suppliers_text(context))
+                .child(destination::text(suppliers_text(context), cx))
                 .into_any_element(),
         );
         if selling_on != Some(SalesChannelKind::Shopee) {

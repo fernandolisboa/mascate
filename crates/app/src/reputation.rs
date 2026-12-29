@@ -31,6 +31,7 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
@@ -444,7 +445,7 @@ impl ReputationScreen {
                 muted(
                     "Ainda sem leitura. Conecte a conta do Mercado Livre e clique em Atualizar; \
                      depois o app lê a reputação a cada hora.",
-                    &t,
+                    cx,
                 ),
                 &t,
             );
@@ -468,7 +469,7 @@ impl ReputationScreen {
             lines.push(muted(
                 "O Mercado Livre dá a cor depois das primeiras vendas; até lá as métricas \
                  abaixo já mostram onde você está.",
-                &t,
+                cx,
             ));
         }
         if let Some(until) = reputation.protected_until {
@@ -487,7 +488,7 @@ impl ReputationScreen {
                      contam quando a proteção acaba.{real}",
                     catalog::day(until)
                 ),
-                &t,
+                cx,
             ));
         }
         let body = v_flex()
@@ -569,10 +570,11 @@ impl ReputationScreen {
             v_flex()
                 .gap_2()
                 .children(rows)
-                .child(div().text_xs().text_color(t.text2).child(
+                .child(div().text_xs().text_color(t.text2).child(destination::text(
                     "Quando uma delas é liberada, o app avisa uma vez, aqui, em Hoje e numa \
                      notificação.",
-                ))
+                    cx,
+                )))
                 .into_any_element(),
             &t,
         )
@@ -584,7 +586,7 @@ impl ReputationScreen {
             muted(
                 "Nenhum anúncio aberto. Sincronize em Anúncios; as avaliações de cada um são \
                  lidas junto com a reputação.",
-                &t,
+                cx,
             )
         } else {
             v_flex()
@@ -604,7 +606,7 @@ impl ReputationScreen {
         let body = if self.low.is_empty() {
             muted(
                 format!("Nenhuma avaliação de {} ou menos.", stars_text(LOW_RATING)),
-                &t,
+                cx,
             )
         } else {
             v_flex()
@@ -856,11 +858,12 @@ fn section(title: &str, body: AnyElement, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-fn muted(text: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+#[track_caller]
+fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .text_sm()
-        .text_color(t.text2)
-        .child(text.into())
+        .text_color(look(cx).tokens.text2)
+        .child(destination::text(text, cx))
         .into_any_element()
 }
 

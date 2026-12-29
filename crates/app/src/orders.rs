@@ -48,6 +48,7 @@ use crate::ads;
 use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job, Party};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination;
 use crate::failures;
 use crate::forms::{ChannelLine, Outcome, channel_report, input, notice};
 use crate::kit;
@@ -1135,13 +1136,18 @@ impl Render for OrdersScreen {
                 .children(chips)
                 .map(|list| {
                     if self.orders.is_empty() {
-                        return list.child(div().text_sm().text_color(t.text2).child(format!(
-                            "Nenhum pedido ainda. Com um canal de venda conectado em \
+                        return list.child(div().text_sm().text_color(t.text2).child(
+                            destination::text(
+                                format!(
+                                    "Nenhum pedido ainda. Com um canal de venda conectado em \
                              Configurações › Conexões, o app busca os pedidos ao abrir e a cada \
                              {} minutos, também na bandeja; cada pedido novo dá baixa no estoque \
                              e chega como notificação.",
-                            self.settings.sync_every_minutes
-                        )));
+                                    self.settings.sync_every_minutes
+                                ),
+                                cx,
+                            ),
+                        ));
                     }
                     let list = list.child(self.filter.bar(&sifted, cx));
                     if sifted.rows.is_empty() {
@@ -1282,13 +1288,12 @@ impl Render for OrderSettingsSection {
             .border(t.border_width)
             .border_color(t.frame)
             .bg(t.surface)
-            .child(div().text_sm().text_color(t.text2).child(
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "Com o app aberto ou na bandeja, os pedidos de cada canal de venda conectado chegam \
                  por Sync: ao abrir o app (cobrindo o tempo em que ficou fechado) e depois a cada \
                  intervalo. Do comprador o app guarda só apelido, nome de quem recebe e endereço de entrega, \
                  e apaga esses dados dos pedidos mais antigos que o prazo. Pedidos a despachar \
-                 aparecem em Hoje quando o prazo chega perto, e atrasados quando passa.",
-            ))
+                 aparecem em Hoje quando o prazo chega perto, e atrasados quando passa.", cx)))
             .child(
                 h_flex()
                     .flex_wrap()

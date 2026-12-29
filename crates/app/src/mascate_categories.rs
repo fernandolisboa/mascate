@@ -19,6 +19,7 @@ use mascate_kernel::{PlatformError, RecordId};
 use crate::appearance::look;
 use crate::catalog::{self, failure};
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::mercado_livre;
@@ -499,10 +500,11 @@ impl MascateCategoriesSection {
             return div()
                 .text_sm()
                 .text_color(t.text2)
-                .child(
+                .child(destination::text(
                     "Conecte o Mercado Livre em Configurações › Conexões para buscar e \
                      escolher as categorias dele.",
-                )
+                    cx,
+                ))
                 .into_any_element();
         }
         let chosen = |id: &str| editing.chosen.iter().any(|known| known.id == id);

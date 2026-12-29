@@ -18,6 +18,7 @@ use mascate_marketing::{
 };
 
 use crate::appearance::look;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
 use crate::kit;
@@ -689,10 +690,11 @@ impl CalendarSection {
             )
             .child(rule)
             .child(field("Antecedência em dias", &self.lead_days, 120.).child(
-                div().text_xs().text_color(t.text2).child(
+                div().text_xs().text_color(t.text2).child(destination::text(
                     "Quantos dias antes a data aparece em Hoje, para preparar promoções e posts. \
                      0 avisa só no dia.",
-                ),
+                    cx,
+                )),
             ))
             .child(field("Notas", &self.notes, 480.))
             .children(self.form.as_ref().map(|outcome| notice(outcome, cx)))
@@ -741,11 +743,12 @@ impl Render for CalendarSection {
         v_flex()
             .gap_3()
             .child(kit::section_heading("Calendário"))
-            .child(div().text_sm().text_color(t.text2).child(
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "As datas comerciais em que vale planejar promoções e posts, pela próxima data. \
                  Cada uma aparece em Hoje quando entra na antecedência, e a data é oferecida ao \
                  agendar um post. Nada é criado sozinho a partir de uma data.",
-            ))
+                cx,
+            )))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)))
             .when(rows.is_empty(), |list| {
                 list.child(

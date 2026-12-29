@@ -22,6 +22,7 @@ use mascate_marketing::{
 use crate::ads::{AdsSyncs, ad_campaigns, failure};
 use crate::appearance::look;
 use crate::catalog;
+use crate::destination;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::listings::{self, listings};
@@ -567,7 +568,7 @@ impl AdGroupsPanel {
                     .font_medium()
                     .child("Conferido. Confirme para enviar:"),
             )
-            .child(div().text_sm().child(text))
+            .child(div().text_sm().child(destination::text(text, cx)))
             .children(together)
             .child(
                 h_flex()

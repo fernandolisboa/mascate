@@ -36,6 +36,7 @@ use crate::affiliate_panels::{MarketTexts, panels};
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
 use crate::crawlers::{self, crawlers};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day, percent_text};
 use crate::kit;
@@ -984,10 +985,13 @@ impl ProspectsScreen {
         let Some(market) = self.market(platform) else {
             return card
                 .child(div().font_medium().child(title))
-                .child(div().text_sm().child(format!(
-                    "Ligando \"{}\" em Configurações › Funcionalidades restritas, o Mascate lê \
+                .child(div().text_sm().child(destination::text(
+                    format!(
+                        "Ligando \"{}\" em Configurações › Funcionalidades restritas, o Mascate lê \
                      {} da {name}, com o seu login, quando você clica: {}.",
-                    site.flag.name, site.called, site.reads
+                        site.flag.name, site.called, site.reads
+                    ),
+                    cx,
                 )))
                 .child(div().text_xs().text_color(t.text2).child(format!(
                     "Fica desligado porque: {} {}",
@@ -1096,13 +1100,13 @@ impl ProspectsScreen {
         let Some(source) = self.vitrine.clone() else {
             return Some(
                 card.child(div().font_medium().child("Garimpar na vitrine da Hotmart"))
-                    .child(div().text_sm().child(format!(
+                    .child(div().text_sm().child(destination::text(format!(
                         "Ligando \"{}\" em Configurações › Funcionalidades restritas, o Mascate \
                          lê a vitrine pública da Hotmart quando você clica em Garimpar: nota, \
                          avaliações, quando o produto entrou, aulas, horas, certificado e o \
                          produtor, e dá a nota de cada um.",
                         HOTMART_CRAWLER.name
-                    )))
+                    ), cx)))
                     .child(div().text_xs().text_color(t.text2).child(format!(
                         "Fica desligado porque: {} {}",
                         HOTMART_CRAWLER.reason, HOTMART_CRAWLER.risk

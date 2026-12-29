@@ -47,6 +47,7 @@ use crate::background::{self, Failure, Job, Party};
 use crate::catalog::{NO_DATABASE, day, day_and_time};
 use crate::commission_dashboard::{Clicks, CommissionDashboard};
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, channel_report, day_text, input, notice, parse_day};
 use crate::kit;
@@ -1217,7 +1218,12 @@ impl AffiliateScreen {
             v_flex()
                 .gap_3()
                 .child(kit::section_heading(heading))
-                .child(div().text_sm().text_color(t.text2).child(why))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(why, cx)),
+                )
                 .child(rows)
                 .into_any_element(),
         )
@@ -1561,12 +1567,11 @@ impl Render for AffiliateScreen {
                         .child(self.render_filters(cx)),
                 )
                 .when(count == 0, |list| {
-                    list.child(div().text_sm().text_color(t.text2).child(
+                    list.child(div().text_sm().text_color(t.text2).child(destination::text(
                         "Nenhuma comissão neste período. As da Hotmart, da Kiwify, da Eduzz, \
                          da Monetizze e da Shopee chegam sozinhas com a conexão em Configurações › Conexões; as da \
                          Amazon, pelo relatório importado abaixo; lance à mão as de plataformas \
-                         sem API nem arquivo.",
-                    ))
+                         sem API nem arquivo.", cx)))
                 })
                 .child(listed)
                 .into_any_element(),

@@ -34,6 +34,7 @@ use crate::affiliation_step::{AffiliationChanged, AffiliationSection, standing_t
 use crate::appearance::{Tokens, look};
 use crate::catalog::NO_DATABASE;
 use crate::commission_dashboard::{money_text, pause_text, profit_ink, roas_text};
+use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit::{self, figure};
 use crate::layout;
@@ -1047,7 +1048,12 @@ impl GuidedFlowScreen {
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
             )
             .when(next.is_some() && !ready, |moves| {
-                moves.child(div().text_sm().text_color(t.text2).child(why))
+                moves.child(
+                    div()
+                        .text_sm()
+                        .text_color(t.text2)
+                        .child(destination::text(why, cx)),
+                )
             })
             .into_any_element()
     }
@@ -1163,10 +1169,13 @@ impl GuidedFlowScreen {
             return div()
                 .text_sm()
                 .text_color(t.text2)
-                .child(format!(
-                    "O app ainda não marca links da {}: crie o link na plataforma e lance as \
+                .child(destination::text(
+                    format!(
+                        "O app ainda não marca links da {}: crie o link na plataforma e lance as \
                      comissões em Afiliação.",
-                    program.platform.name()
+                        program.platform.name()
+                    ),
+                    cx,
                 ))
                 .into_any_element();
         }
@@ -1246,7 +1255,7 @@ impl GuidedFlowScreen {
                 div()
                     .text_xs()
                     .text_color(t.text2)
-                    .child(kind_note(form.kind)),
+                    .child(destination::text(kind_note(form.kind), cx)),
             )
             .when(form.kind == ChannelKind::PaidSearch, |fields| {
                 fields.child(field("Palavras-chave", &form.keywords))
@@ -1254,9 +1263,10 @@ impl GuidedFlowScreen {
             .when(form.kind == ChannelKind::TelegramChannel, |fields| {
                 fields.child(field("Chat do Telegram", &form.chat))
             })
-            .child(div().text_xs().text_color(t.text2).child(
+            .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "A marcação sai do nome; mude-a, os horários e o modelo dos posts em Divulgação.",
-            ))
+                cx,
+            )))
             .children(form.outcome.as_ref().map(|outcome| notice(outcome, cx)))
             .child(
                 h_flex()
@@ -1454,12 +1464,13 @@ impl GuidedFlowScreen {
                     ))
                 },
             )
-            .child(div().text_xs().text_color(t.text2).child(
+            .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "Ganho soma as comissões aprovadas e pagas do produto; lucro é o ganho menos a \
                  parte dele no gasto dos canais, e ROAS é o ganho dividido pelo gasto, como em \
                  Afiliação. Os cliques contam só no link curto. O app só sugere pausar: nada é \
                  pausado daqui.",
-            ))
+                cx,
+            )))
             .into_any_element()
     }
 

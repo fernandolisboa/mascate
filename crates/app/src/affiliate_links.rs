@@ -31,6 +31,7 @@ use crate::affiliate::{
     PlatformSelect, affiliate, failure, form_platform, platform_field, platform_select,
 };
 use crate::appearance::look;
+use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::offer_posts::StartPost;
@@ -756,7 +757,10 @@ impl AffiliateLinksSection {
                         div()
                             .text_sm()
                             .text_color(t.text2)
-                            .child("Nenhum canal ainda: crie um em Divulgação.")
+                            .child(destination::text(
+                                "Nenhum canal ainda: crie um em Divulgação.",
+                                cx,
+                            ))
                             .into_any_element()
                     } else {
                         h_flex()
@@ -768,11 +772,12 @@ impl AffiliateLinksSection {
             )
             .child(if shopee {
                 field("Link do produto ou da loja na Shopee", &self.pasted).child(
-                    div().text_xs().text_color(t.text2).child(
+                    div().text_xs().text_color(t.text2).child(destination::text(
                         "O app pede à Shopee o link curto de afiliado, com a marcação do canal, \
                          e manda o link colado como está. Em Ofertas › Buscar na Shopee, \
                          \"Criar link\" faz o mesmo sem colar nada.",
-                    ),
+                        cx,
+                    )),
                 )
             } else {
                 field("Link de afiliado", &self.pasted).child(

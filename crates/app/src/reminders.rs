@@ -24,6 +24,7 @@ use mascate_platform::{Reminder, ReminderError, ReminderTopic, Reminders};
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::destination;
 use crate::failures;
 use crate::finance::{self, VolumeSources};
 use crate::kit;
@@ -202,7 +203,11 @@ impl RemindersArea {
                             .child(kit::tag(topic_name(reminder.topic), t.text2, cx))
                             .child(div().font_medium().child(reminder.title)),
                     )
-                    .child(div().text_color(t.text2).child(reminder.text)),
+                    .child(
+                        div()
+                            .text_color(t.text2)
+                            .child(destination::text(reminder.text, cx)),
+                    ),
             )
             .child(
                 Button::new(reminder.key)

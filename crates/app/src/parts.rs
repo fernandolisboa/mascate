@@ -99,6 +99,14 @@ impl Place {
     /// right side.
     pub const PINNED: [Place; 1] = [Place::Settings];
 
+    /// Every place the navigation can open.
+    pub fn every() -> impl Iterator<Item = Place> {
+        Place::GROUPS
+            .iter()
+            .flat_map(|group| group.places.iter().copied())
+            .chain(Place::PINNED)
+    }
+
     /// Where the app opens in `context`, and what a place the context does
     /// not list gives way to: the Passo a passo on a Platform the owner
     /// only promotes, Hoje elsewhere (ADR 0037, decision 2).

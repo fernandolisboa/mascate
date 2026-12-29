@@ -8,9 +8,9 @@ use mascate_kernel::RecordId;
 
 use crate::affiliate::AffiliateScreen;
 use crate::appearance;
-use crate::background::OpenFix;
 use crate::backups::AppBackups;
 use crate::dashboard::DashboardScreen;
+use crate::destination::{self, Destination};
 use crate::drafts::StartDraft;
 use crate::event_alerts::OpenCalendar;
 use crate::guided_flow::{GuidedFlowScreen, OpenProspects};
@@ -111,6 +111,13 @@ impl Shell {
             appearance::system_mode(window),
             cx,
         );
+        let shell = cx.entity().downgrade();
+        destination::install(
+            move |destination, window, cx| {
+                let _ = shell.update(cx, |shell, cx| shell.open(destination, window, cx));
+            },
+            cx,
+        );
         let subscriptions = vec![
             cx.subscribe_in(
                 &opportunities,
@@ -170,7 +177,7 @@ impl Shell {
             cx.subscribe_in(
                 &home.read(cx).background.clone(),
                 window,
-                |shell, _, fix: &OpenFix, window, cx| shell.open_fix(*fix, window, cx),
+                |shell, _, fix: &Destination, window, cx| shell.open(*fix, window, cx),
             ),
             cx.subscribe_in(
                 &home.read(cx).question_alerts.clone(),
@@ -388,13 +395,19 @@ impl Shell {
         cx.notify();
     }
 
-    /// Opens where a failure of the background is fixed.
-    fn open_fix(&mut self, fix: OpenFix, window: &mut Window, cx: &mut Context<Self>) {
-        let place = match fix {
-            OpenFix::Place(place) => place,
-            OpenFix::Settings(tab) => {
+    /// Goes where a link or a button asked, reading it again.
+    fn open(&mut self, destination: Destination, window: &mut Window, cx: &mut Context<Self>) {
+        let place = match destination {
+            Destination::Place(place) => place,
+            Destination::Settings(tab) => {
                 self.settings
                     .update(cx, |settings, cx| settings.open(tab, cx));
+                Place::Settings
+            }
+            Destination::Connection(connection) => {
+                self.settings.update(cx, |settings, cx| {
+                    settings.open_connection(connection, cx);
+                });
                 Place::Settings
             }
         };

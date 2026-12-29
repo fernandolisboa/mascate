@@ -18,6 +18,7 @@ use mascate_kernel::{RecordId, folded_words};
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
+use crate::destination;
 use crate::forms::{Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
 use crate::preferences;
@@ -385,13 +386,16 @@ impl Render for ProductLinksSection {
         let mut section = v_flex()
             .gap_3()
             .child(kit::section_heading("Produtos divulgados"))
-            .child(div().text_sm().text_color(t.text2).child(if resells {
-                "Ligue o produto que você divulga a um produto do catálogo para ver, na ficha \
+            .child(div().text_sm().text_color(t.text2).child(destination::text(
+                if resells {
+                    "Ligue o produto que você divulga a um produto do catálogo para ver, na ficha \
                  do produto e no Painel, a margem de revendê-lo ao lado das comissões de \
                  divulgá-lo. Cada produto divulgado se liga a um produto do catálogo, no máximo."
-            } else {
-                "Os produtos que já deram comissão, para criar um link de afiliado de cada um."
-            }))
+                } else {
+                    "Os produtos que já deram comissão, para criar um link de afiliado de cada um."
+                },
+                cx,
+            )))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)));
         if !self
             .promoted
@@ -403,12 +407,10 @@ impl Render for ProductLinksSection {
             ));
         }
         if resells && self.products.is_empty() {
-            section = section.child(
-                div()
-                    .text_sm()
-                    .text_color(t.text2)
-                    .child("O catálogo não tem produtos. Crie um em Ofertas para ligar a ele."),
-            );
+            section = section.child(div().text_sm().text_color(t.text2).child(destination::text(
+                "O catálogo não tem produtos. Crie um em Ofertas para ligar a ele.",
+                cx,
+            )));
         }
         let found = self.found(cx);
         let total = found.len();

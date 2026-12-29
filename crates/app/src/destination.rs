@@ -1,0 +1,249 @@
+//! Where the app can take the owner (#262). A text that names another
+//! screen, such as "Configurações › Conexões" or "em Compras", links to it,
+//! and a button for a next step goes to the same places.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, App, ElementId, Global, HighlightStyle, InteractiveText, SharedString, StyledText,
+    UnderlineStyle, Window, px,
+};
+use mascate_integrations::Connection;
+
+use crate::appearance::look;
+use crate::connections::connection_name;
+use crate::parts::Place;
+use crate::settings::SettingsTab;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    Place(Place),
+    Settings(SettingsTab),
+    /// Settings › Conexões, with this one's card first.
+    Connection(Connection),
+}
+
+impl Destination {
+    /// The screen or tab it lands on, as the navigation names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Destination::Place(place) => place.name(),
+            Destination::Settings(tab) => tab.name(),
+            Destination::Connection(connection) => connection_name(connection),
+        }
+    }
+}
+
+type Go = Rc<dyn Fn(Destination, &mut Window, &mut App)>;
+
+struct Navigator(Go);
+
+impl Global for Navigator {}
+
+/// The main window says how it gets to a [`Destination`].
+pub fn install(go: impl Fn(Destination, &mut Window, &mut App) + 'static, cx: &mut App) {
+    cx.set_global(Navigator(Rc::new(go)));
+}
+
+/// Takes the owner to `destination`, once the click that asked is over: the
+/// screen it was made on may be the one to read again.
+pub fn go(destination: Destination, window: &mut Window, cx: &mut App) {
+    let Some(go) = cx
+        .try_global::<Navigator>()
+        .map(|navigator| navigator.0.clone())
+    else {
+        return;
+    };
+    window.defer(cx, move |window, cx| go(destination, window, cx));
+}
+
+/// The button for a next step somewhere else.
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    destination: Destination,
+) -> Button {
+    Button::new(id)
+        .label(label.into())
+        .outline()
+        .small()
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            go(destination, window, cx);
+        })
+}
+
+/// `text`, with each screen it names linked.
+#[track_caller]
+pub fn text(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let text: SharedString = text.into();
+    let found = mentions(&text);
+    if found.is_empty() {
+        return text.into_any_element();
+    }
+    let site = std::panic::Location::caller();
+    let id = ElementId::Name(format!("go:{}:{}:{text}", site.file(), site.line()).into());
+    let link = HighlightStyle {
+        color: Some(look(cx).tokens.accent_text),
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            ..UnderlineStyle::default()
+        }),
+        ..HighlightStyle::default()
+    };
+    let (ranges, destinations): (Vec<Range<usize>>, Vec<Destination>) = found.into_iter().unzip();
+    let styled =
+        StyledText::new(text).with_highlights(ranges.iter().map(|range| (range.clone(), link)));
+    InteractiveText::new(id, styled)
+        .on_click(ranges, move |at, window, cx| {
+            cx.stop_propagation();
+            go(destinations[at], window, cx);
+        })
+        .into_any_element()
+}
+
+const SETTINGS: &str = "Configurações › ";
+/// The words before a screen's name that send the owner there.
+const SENDING: [&str; 5] = ["em ", "Em ", "no ", "na ", "tela "];
+
+/// Each place `text` names, in order: where in it and where to.
+pub fn mentions(text: &str) -> Vec<(Range<usize>, Destination)> {
+    let mut found: Vec<(Range<usize>, Destination)> = Vec::new();
+    for (start, _) in text.match_indices(SETTINGS) {
+        let rest = &text[start + SETTINGS.len()..];
+        let Some(tab) = SettingsTab::ALL
+            .into_iter()
+            .find(|tab| names(rest, tab.name()))
+        else {
+            continue;
+        };
+        let mut end = start + SETTINGS.len() + tab.name().len();
+        let mut destination = Destination::Settings(tab);
+        if let Some(under) = text[end..].strip_prefix(" › ") {
+            if tab == SettingsTab::Connections {
+                if let Some(connection) = Connection::ALL
+                    .into_iter()
+                    .find(|connection| names(under, connection_name(*connection)))
+                {
+                    end += " › ".len() + connection_name(connection).len();
+                    destination = Destination::Connection(connection);
+                }
+            } else if let Some(heading) = tab.headings().find(|heading| names(under, heading)) {
+                end += " › ".len() + heading.len();
+            }
+        }
+        found.push((start..end, destination));
+    }
+    for word in SENDING {
+        for (start, _) in text.match_indices(word) {
+            if text[..start].ends_with(char::is_alphanumeric) {
+                continue;
+            }
+            let at = start + word.len();
+            let rest = &text[at..];
+            let Some(place) = Place::every()
+                .filter(|place| *place != Place::Settings)
+                .find(|place| names(rest, place.name()))
+            else {
+                continue;
+            };
+            let end = at + place.name().len();
+            // "Produtos > Meus produtos" is a menu on a Platform's site.
+            let elsewhere = text[end..].starts_with(" >");
+            let taken = found.iter().any(|(range, _)| range.contains(&at));
+            if !elsewhere && !taken {
+                found.push((at..end, Destination::Place(place)));
+            }
+        }
+    }
+    found.sort_by_key(|(range, _)| range.start);
+    found
+}
+
+/// Whether `text` starts with `name` as a whole word.
+fn names(text: &str, name: &str) -> bool {
+    text.strip_prefix(name)
+        .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn linked(text: &str) -> Vec<(&str, Destination)> {
+        mentions(text)
+            .into_iter()
+            .map(|(range, destination)| (&text[range], destination))
+            .collect()
+    }
+
+    #[test]
+    fn a_settings_path_links_to_its_tab() {
+        assert_eq!(
+            linked("Cole a chave em Configurações › Conexões."),
+            [(
+                "Configurações › Conexões",
+                Destination::Settings(SettingsTab::Connections)
+            )]
+        );
+        assert_eq!(
+            linked("Mude em Configurações › Vendas › Product Ads antes."),
+            [(
+                "Configurações › Vendas › Product Ads",
+                Destination::Settings(SettingsTab::Selling)
+            )]
+        );
+        assert_eq!(
+            linked("Ligue em Configurações › Funcionalidades restritas, e volte."),
+            [(
+                "Configurações › Funcionalidades restritas",
+                Destination::Settings(SettingsTab::Restricted)
+            )]
+        );
+    }
+
+    #[test]
+    fn a_path_to_a_connection_links_to_its_card() {
+        assert_eq!(
+            linked("Cole o token em Configurações › Conexões › Telegram para conferir."),
+            [(
+                "Configurações › Conexões › Telegram",
+                Destination::Connection(Connection::Telegram)
+            )]
+        );
+    }
+
+    #[test]
+    fn a_screen_named_in_a_sentence_links_to_it() {
+        assert_eq!(
+            linked("Registre a compra em Compras e receba-a."),
+            [("Compras", Destination::Place(Place::Purchases))]
+        );
+        assert_eq!(
+            linked("Em Ofertas, registre uma oferta; o aviso fica na tela Hoje."),
+            [
+                ("Ofertas", Destination::Place(Place::Offers)),
+                ("Hoje", Destination::Place(Place::Today)),
+            ]
+        );
+        assert_eq!(
+            linked("Abra no Passo a passo."),
+            [("Passo a passo", Destination::Place(Place::GuidedFlow))]
+        );
+    }
+
+    #[test]
+    fn what_is_on_a_platform_s_own_site_stays_text() {
+        assert_eq!(linked("fica em Produtos > Minhas afiliações."), []);
+        assert_eq!(
+            linked("Em Configurações › Informações da conta, copie o ID."),
+            []
+        );
+        assert_eq!(linked("Sem Estoque, nada feito. Vendas em alta."), []);
+        assert_eq!(linked("Os Pedidosx e o item Compras."), []);
+    }
+}

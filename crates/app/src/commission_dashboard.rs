@@ -27,6 +27,7 @@ use rust_decimal::RoundingStrategy;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::day_and_time;
+use crate::destination;
 use crate::kit::{self, figure};
 use crate::table::{count_cell, money_cell, row_name, table_heading, table_row, with_figures};
 use crate::work_context::WorkContext;
@@ -318,12 +319,13 @@ impl CommissionDashboard {
                             )
                     })
             }))
-            .child(div().text_xs().text_color(t.text2).child(
+            .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "Ganho soma as comissões aprovadas e pagas; os estornos ficam fora dele e as \
                  vendas canceladas não entram em nada. Lucro é o ganho menos o gasto com \
                  divulgação lançado em Divulgação para os mesmos dias, e ROAS é o ganho dividido \
                  pelo gasto. Cada moeda soma à parte, sem conversão.",
-            ))
+                cx,
+            )))
             .into_any_element()
     }
 

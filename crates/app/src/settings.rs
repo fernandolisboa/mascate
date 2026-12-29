@@ -15,6 +15,7 @@ use gpui_kit::{
     AnyElement, ClickEvent, Entity, Hsla, MouseButton, Pixels, SharedString, Subscription, Window,
     div, px,
 };
+use mascate_integrations::Connection;
 use mascate_platform::{Appearance, LayoutId, ThemeFamily, ThemeMode, UiTheme, UiThemePreference};
 
 use crate::ad_campaigns::AdsSettingsSection;
@@ -159,7 +160,7 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    const ALL: [SettingsTab; 7] = [
+    pub const ALL: [SettingsTab; 7] = [
         SettingsTab::Connections,
         SettingsTab::Selling,
         SettingsTab::Restricted,
@@ -174,6 +175,11 @@ impl SettingsTab {
             SettingsTab::Selling => "Vendas",
             tab => tab.sections()[0].heading(),
         }
+    }
+
+    /// What each of its sections is headed.
+    pub fn headings(self) -> impl Iterator<Item = &'static str> {
+        self.sections().iter().map(|section| section.heading())
     }
 
     fn sections(self) -> &'static [Section] {
@@ -281,10 +287,19 @@ impl SettingsScreen {
     /// Shows `tab`, asked from another screen.
     pub fn open(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         self.tab = tab;
-        self.connections
-            .update(cx, |connections, cx| connections.close_guide(cx));
+        self.connections.update(cx, |connections, cx| {
+            connections.close_guide(cx);
+            connections.in_order(cx);
+        });
         self.backup.update(cx, BackupSection::close_report);
         cx.notify();
+    }
+
+    /// Shows Conexões with `connection` first.
+    pub fn open_connection(&mut self, connection: Connection, cx: &mut Context<Self>) {
+        self.open(SettingsTab::Connections, cx);
+        self.connections
+            .update(cx, |connections, cx| connections.show_first(connection, cx));
     }
 
     /// "Follow the system" with the pair this screen keeps.

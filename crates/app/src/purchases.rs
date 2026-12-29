@@ -24,6 +24,7 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, day, product_choice};
+use crate::destination;
 use crate::failures;
 use crate::forms::{Choice, Outcome, Picker, input, notice, parse_day, picker, refill};
 use crate::kit;
@@ -752,11 +753,11 @@ impl PurchasesScreen {
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Escolha o fornecedor")
-                                .empty(|_, _| {
-                                    div()
-                                        .p_2()
-                                        .text_sm()
-                                        .child("Cadastre fornecedores em Ofertas.")
+                                .empty(|_, cx| {
+                                    div().p_2().text_sm().child(destination::text(
+                                        "Cadastre fornecedores em Ofertas.",
+                                        cx,
+                                    ))
                                 })
                                 .into_any_element(),
                         )),
@@ -800,11 +801,11 @@ impl PurchasesScreen {
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Escolha o produto")
-                                .empty(|_, _| {
-                                    div()
-                                        .p_2()
-                                        .text_sm()
-                                        .child("Crie produtos a partir de ofertas em Ofertas.")
+                                .empty(|_, cx| {
+                                    div().p_2().text_sm().child(destination::text(
+                                        "Crie produtos a partir de ofertas em Ofertas.",
+                                        cx,
+                                    ))
                                 })
                                 .into_any_element(),
                         )),

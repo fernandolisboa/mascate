@@ -26,6 +26,7 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination;
 use crate::failures;
 use crate::forms::{ChannelLine, Outcome, channel_report, notice};
 use crate::kit;
@@ -385,21 +386,21 @@ impl QualityScreen {
         let body = match &row.rating {
             Rating::NotChecked => muted(
                 "Ainda sem leitura de qualidade: clique em Atualizar ou sincronize em Anúncios.",
-                &t,
+                cx,
             ),
             Rating::NotRated => muted(
                 format!(
                     "{} ainda não avaliou a qualidade deste anúncio.",
                     sales_channels::opening(kind)
                 ),
-                &t,
+                cx,
             ),
             Rating::Rated(quality) if quality.pending.is_empty() => muted(
                 format!(
                     "Nada pendente: {} não pede mais nada.",
                     sales_channels::the(kind)
                 ),
-                &t,
+                cx,
             ),
             Rating::Rated(quality) => v_flex()
                 .gap_2()
@@ -607,7 +608,7 @@ impl Render for QualityScreen {
                     list.child(muted(
                         "Nenhum anúncio aberto. Sincronize em Anúncios para trazer os seus dos \
                          canais conectados; a qualidade de cada um é lida no mesmo Sync.",
-                        &t,
+                        cx,
                     ))
                 })
                 .child(rows)
@@ -734,11 +735,12 @@ fn performance_ink(rating: PerformanceRating, t: &Tokens) -> Hsla {
     }
 }
 
-fn muted(text: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+#[track_caller]
+fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     div()
         .text_sm()
-        .text_color(t.text2)
-        .child(text.into())
+        .text_color(look(cx).tokens.text2)
+        .child(destination::text(text, cx))
         .into_any_element()
 }
 

@@ -16,6 +16,7 @@ use crate::appearance::look;
 use crate::attention::{Fold, counted, heading};
 use crate::catalog::day_and_time;
 use crate::connections::{AppConnections, connection_name};
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::kit;
 use crate::parts::Place;
@@ -66,19 +67,19 @@ impl Job {
     }
 
     /// Where the owner sees what the job left behind, and runs it again.
-    fn fix(self) -> OpenFix {
+    fn fix(self) -> Destination {
         match self {
-            Job::Orders | Job::Fees | Job::MoneyReleases => OpenFix::Place(Place::Orders),
-            Job::Stock | Job::Repricing => OpenFix::Place(Place::Listings),
-            Job::Questions => OpenFix::Place(Place::Questions),
-            Job::Reputation => OpenFix::Place(Place::Reputation),
-            Job::Promotions => OpenFix::Place(Place::Promotions),
-            Job::Ads => OpenFix::Place(Place::Sales),
-            Job::Commissions | Job::Clicks => OpenFix::Place(Place::Affiliate),
-            Job::Posts => OpenFix::Place(Place::Promotion),
-            Job::BuyerData => OpenFix::Settings(SettingsTab::ErrorLog),
-            Job::Backup => OpenFix::Settings(SettingsTab::Backup),
-            Job::Updates => OpenFix::Settings(SettingsTab::Updates),
+            Job::Orders | Job::Fees | Job::MoneyReleases => Destination::Place(Place::Orders),
+            Job::Stock | Job::Repricing => Destination::Place(Place::Listings),
+            Job::Questions => Destination::Place(Place::Questions),
+            Job::Reputation => Destination::Place(Place::Reputation),
+            Job::Promotions => Destination::Place(Place::Promotions),
+            Job::Ads => Destination::Place(Place::Sales),
+            Job::Commissions | Job::Clicks => Destination::Place(Place::Affiliate),
+            Job::Posts => Destination::Place(Place::Promotion),
+            Job::BuyerData => Destination::Settings(SettingsTab::ErrorLog),
+            Job::Backup => Destination::Settings(SettingsTab::Backup),
+            Job::Updates => Destination::Settings(SettingsTab::Updates),
         }
     }
 }
@@ -294,23 +295,6 @@ pub fn texts(jobs: &[Job], context: WorkContext, cx: &App) -> Vec<String> {
     texts
 }
 
-/// The owner asked to see where a failure is fixed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OpenFix {
-    Place(Place),
-    Settings(SettingsTab),
-}
-
-impl OpenFix {
-    fn label(self) -> String {
-        let name = match self {
-            OpenFix::Place(place) => place.name(),
-            OpenFix::Settings(tab) => tab.name(),
-        };
-        format!("Abrir {name}")
-    }
-}
-
 /// One thing wrong, with every job it stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Trouble {
@@ -318,7 +302,7 @@ struct Trouble {
     text: String,
     jobs: Vec<Job>,
     since: Option<Timestamp>,
-    fix: OpenFix,
+    fix: Destination,
     reconnect: bool,
 }
 
@@ -364,7 +348,7 @@ fn troubles(
                 jobs: vec![entry.job],
                 since: Some(entry.since),
                 fix: match (entry.failure.reconnect, entry.party) {
-                    (true, Party::Connection(_)) => OpenFix::Settings(SettingsTab::Connections),
+                    (true, Party::Connection(_)) => Destination::Settings(SettingsTab::Connections),
                     _ => entry.job.fix(),
                 },
                 reconnect: entry.failure.reconnect,
@@ -386,7 +370,7 @@ fn troubles(
             ),
             jobs: Vec::new(),
             since: None,
-            fix: OpenFix::Settings(SettingsTab::Connections),
+            fix: Destination::Settings(SettingsTab::Connections),
             reconnect: false,
         });
     let expired = states.iter().filter_map(|(connection, state)| {
@@ -401,7 +385,7 @@ fn troubles(
                 .into(),
             jobs: Vec::new(),
             since: None,
-            fix: OpenFix::Settings(SettingsTab::Connections),
+            fix: Destination::Settings(SettingsTab::Connections),
             reconnect: true,
         })
     });
@@ -420,7 +404,7 @@ pub struct BackgroundFailuresArea {
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<OpenFix> for BackgroundFailuresArea {}
+impl EventEmitter<Destination> for BackgroundFailuresArea {}
 
 impl BackgroundFailuresArea {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -499,7 +483,7 @@ impl BackgroundFailuresArea {
                     .gap_0p5()
                     .text_sm()
                     .child(div().font_medium().child(trouble.party.name()))
-                    .child(div().child(trouble.text.clone()))
+                    .child(div().child(destination::text(trouble.text.clone(), cx)))
                     .children(
                         trouble
                             .stopped()
@@ -508,7 +492,7 @@ impl BackgroundFailuresArea {
             )
             .child(
                 Button::new(("open-fix", index))
-                    .label(fix.label())
+                    .label(format!("Abrir {}", fix.name()))
                     .outline()
                     .small()
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(fix))),
@@ -678,8 +662,11 @@ mod tests {
                 MERCADO_LIVRE
             ]
         );
-        assert_eq!(shown[1].fix, OpenFix::Settings(SettingsTab::Connections));
-        assert_eq!(shown[2].fix, OpenFix::Place(Place::Orders));
+        assert_eq!(
+            shown[1].fix,
+            Destination::Settings(SettingsTab::Connections)
+        );
+        assert_eq!(shown[2].fix, Destination::Place(Place::Orders));
         assert!(failures.refuses_login(Connection::Amazon));
         assert!(!failures.refuses_login(Connection::MercadoLivre));
     }

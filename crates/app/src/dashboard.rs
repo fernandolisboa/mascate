@@ -35,6 +35,7 @@ use crate::ads::{self, AdsSyncs};
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::destination;
 use crate::failures;
 use crate::finance::{self, VolumeSources};
 use crate::forms::{Outcome, day_text, notice};
@@ -452,18 +453,20 @@ impl DashboardScreen {
                         ),
                     ),
             )
-            .children(
-                caveats
-                    .into_iter()
-                    .map(|text| div().text_sm().text_color(t.text2).child(text)),
-            )
-            .child(div().text_xs().text_color(t.text2).child(
+            .children(caveats.into_iter().map(|text| {
+                div()
+                    .text_sm()
+                    .text_color(t.text2)
+                    .child(destination::text(text, cx))
+            }))
+            .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "Comissões de afiliado: as aprovadas e pagas das vendas do período, na moeda da \
                  plataforma e sem conversão; estornos e vendas canceladas ficam fora. Resultado \
                  da afiliação: as comissões menos o gasto com divulgação lançado em Divulgação \
                  para os mesmos dias, na mesma moeda. O detalhe fica em Afiliação. Capital em \
                  estoque: as unidades de hoje pelo custo médio, qualquer que seja o período.",
-            ))
+                cx,
+            )))
             .into_any_element()
     }
 
@@ -666,14 +669,11 @@ impl DashboardScreen {
             .gap_2()
             .items_center()
             .text_sm()
-            .child(div().min_w_0().child(text));
+            .child(div().min_w_0().child(destination::text(text, cx)));
         if volume.passed() {
-            row.child(kit::tag(
-                "passou do limite: veja o lembrete em Hoje",
-                t.accent_text,
-                cx,
-            ))
-            .into_any_element()
+            row.child(kit::tag("passou do limite", t.accent_text, cx))
+                .child(destination::text("veja o lembrete em Hoje", cx))
+                .into_any_element()
         } else {
             row.into_any_element()
         }

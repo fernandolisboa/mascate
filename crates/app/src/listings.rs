@@ -41,6 +41,7 @@ use crate::ad_groups;
 use crate::ads;
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, product_choice};
+use crate::destination;
 use crate::drafts::{self, DraftPublished, DraftsSection};
 use crate::failures;
 use crate::forms::{
@@ -1320,12 +1321,12 @@ impl ListingsScreen {
                                 .ok()
                                 .map(|sale| breakdown_line(&sale, cx)),
                         )
-                        .children(
-                            today
-                                .into_iter()
-                                .chain(shared)
-                                .map(|text| div().text_xs().text_color(t.text2).child(text)),
-                        )
+                        .children(today.into_iter().chain(shared).map(|text| {
+                            div()
+                                .text_xs()
+                                .text_color(t.text2)
+                                .child(destination::text(text, cx))
+                        }))
                         .child(
                             h_flex()
                                 .gap_2()
@@ -1732,7 +1733,12 @@ impl ListingsScreen {
                 (listing.channel == SalesChannelKind::MercadoLivre)
                     .then(|| self.ads.get(&listed.id))
                     .flatten()
-                    .map(|line| div().text_xs().text_color(t.text2).child(line.clone())),
+                    .map(|line| {
+                        div()
+                            .text_xs()
+                            .text_color(t.text2)
+                            .child(destination::text(line.clone(), cx))
+                    }),
             )
     }
 
