@@ -9,8 +9,8 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ElementId, Global, HighlightStyle, InteractiveText, SharedString, StyledText,
-    UnderlineStyle, Window, div, px,
+    AnyElement, App, ElementId, Global, HighlightStyle, InteractiveText, MouseButton, SharedString,
+    StyledText, UnderlineStyle, Window, div, px,
 };
 use mascate_integrations::Connection;
 use mascate_kernel::RecordId;
@@ -106,15 +106,16 @@ pub fn text(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     let styled =
         StyledText::new(text).with_highlights(ranges.iter().map(|range| (range.clone(), link)));
     let layout = styled.layout().clone();
-    // `InteractiveText` shows the hand over a link, but drops a click whose
-    // release arrives before the next frame, as a touchpad tap does; the box
-    // around it takes the click.
+    // `InteractiveText` is here for the hand over a link. The box around it
+    // takes the release by itself: a click that waits for the press to be
+    // remembered is lost on a quick touchpad tap, and when two rows of a list
+    // say the same thing and so share an element id.
     let hovered = InteractiveText::new("text", styled).on_click(ranges.clone(), |_, _, _| {});
     div()
         .id(id)
         .child(hovered)
-        .on_click(move |event, window, cx| {
-            let Ok(at) = layout.index_for_position(event.position()) else {
+        .on_mouse_up(MouseButton::Left, move |event, window, cx| {
+            let Ok(at) = layout.index_for_position(event.position) else {
                 return;
             };
             if let Some(found) = ranges.iter().position(|range| range.contains(&at)) {
