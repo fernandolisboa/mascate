@@ -12,6 +12,7 @@ use mascate_platform::{Build, Environment};
 
 use crate::affiliate::failure;
 use crate::connections::AppConnections;
+use crate::failures;
 
 /// Short.io's adapter.
 pub struct AppShortIo(pub Arc<ShortIo>);
@@ -75,11 +76,12 @@ pub fn shorten_failure(error: &AffiliateError) -> String {
             "O Short.io pediu para esperar. Encurte de novo daqui a um minuto.".into()
         }
         PlatformError::Refused(why) => format!(
-            "O Short.io recusou: {why}. Confira o domínio em Configurações › Conexões › \
-             Short.io."
+            "O Short.io recusou: {}. Confira o domínio em Configurações › Conexões › \
+             Short.io.",
+            failures::reason(why)
         ),
         PlatformError::NotFound => "O Short.io não achou o domínio.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com o Short.io: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("o Short.io", why),
     }
 }
 
@@ -95,7 +97,7 @@ pub fn clicks_text(read: &ClicksRead) -> String {
         1 => ", 1 link curto que o Short.io não tem mais".to_owned(),
         count => format!(", {count} links curtos que o Short.io não tem mais"),
     };
-    format!("Cliques do Short.io: {changed}{gone}")
+    format!("{changed}{gone}")
 }
 
 /// Why the clicks could not be read, as the owner reads it: the ones read
@@ -111,10 +113,11 @@ pub fn clicks_failure(error: &AffiliateError) -> String {
             "o Short.io pediu para esperar; o próximo Sync tenta de novo".to_owned()
         }
         AffiliateError::Platform(PlatformError::Refused(why)) => {
-            format!("o Short.io recusou: {why}")
+            format!("o Short.io recusou: {}", failures::reason(why))
         }
         AffiliateError::Platform(PlatformError::Failed(why)) => {
-            format!("não consegui falar com o Short.io: {why}")
+            failures::note("no usable answer from o Short.io", why);
+            "não consegui falar com o Short.io agora; o próximo Sync tenta de novo".to_owned()
         }
         error => failure(error),
     };
@@ -165,17 +168,14 @@ mod tests {
 
     #[test]
     fn a_read_of_the_clicks_says_what_changed() {
-        assert_eq!(
-            clicks_text(&ClicksRead::default()),
-            "Cliques do Short.io: nada novo"
-        );
+        assert_eq!(clicks_text(&ClicksRead::default()), "nada novo");
         assert_eq!(
             clicks_text(&ClicksRead {
                 links: 3,
                 changed: 2,
                 gone: 1
             }),
-            "Cliques do Short.io: 2 dias novos ou mudados, 1 link curto que o Short.io não tem \
+            "2 dias novos ou mudados, 1 link curto que o Short.io não tem \
              mais"
         );
     }

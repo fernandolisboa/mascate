@@ -118,7 +118,7 @@ impl SalesChannel for Magalu {
     /// crossed out. Magalu answers 202 and applies it later.
     fn set_price(&self, id: &str, price: Money) -> Result<(), PlatformError> {
         if price.currency() != Currency::Brl {
-            return Err(PlatformError::Refused("Magalu sells in reais only".into()));
+            return Err(PlatformError::Refused("a Magalu só vende em reais".into()));
         }
         let cents = (price.rounded().amount() * Decimal::ONE_HUNDRED).normalize();
         let body = serde_json::json!({

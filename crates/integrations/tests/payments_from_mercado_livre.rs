@@ -10,7 +10,7 @@ use std::sync::Arc;
 use chrono::{TimeZone, Utc};
 use mascate_commerce::{ChannelPayments, PaymentRelease};
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::ManualClock;
+use mascate_kernel::testing::{ManualClock, RecordedPauses};
 use mascate_kernel::{Currency, Money, PlatformError};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{Secret, SecretStore};
@@ -54,6 +54,7 @@ impl Fake {
             Utc.with_ymd_and_hms(2026, 10, 5, 12, 0, 0).unwrap(),
         ));
         let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock)
+            .with_pause(Arc::new(RecordedPauses::default()))
             .with_payments_api(server.url());
         server.serve("/oauth/token", 200, fixture("token.json"));
         for order in [FONE, CARRINHO, CAMISETA] {

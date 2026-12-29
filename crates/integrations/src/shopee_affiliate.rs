@@ -148,7 +148,11 @@ impl ShopeeAffiliates {
                 return Attempt::Again(PlatformError::Failed(format!("Shopee answered {status}")));
             }
             401 => return Attempt::Done(Err(PlatformError::Expired)),
-            403 => return Attempt::Done(Err(PlatformError::Refused("access denied".into()))),
+            403 => {
+                return Attempt::Done(Err(PlatformError::Refused(
+                    "a conta não tem acesso à Open API".into(),
+                )));
+            }
             status => {
                 return Attempt::Done(Err(PlatformError::Failed(format!(
                     "Shopee answered {status}"

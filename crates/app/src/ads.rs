@@ -21,11 +21,14 @@ use mascate_marketing::{
     ProductAds, Reputation, SellerTool,
 };
 
+use crate::background::{self, Failure, Job};
 use crate::catalog;
+use crate::failures;
 use crate::listings::{self, listings};
 use crate::pricing;
 use crate::reputation::{self, reputation};
 use crate::sales_channels;
+use crate::side_by_side::side_by_side;
 
 /// The app's Product Ads; absent when the database did not open.
 pub struct AppProductAds(pub Arc<ProductAds>);
@@ -103,7 +106,7 @@ pub(crate) fn channel_failure(kind: SalesChannelKind, error: &AdsError) -> Strin
         AdsError::Sending => {
             "Essa mudança já está a caminho do Mercado Livre; aguarde a resposta.".into()
         }
-        error => format!("Não consegui ler ou gravar o Product Ads no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar o Product Ads no banco", error),
     }
 }
 
@@ -123,25 +126,23 @@ pub(crate) async fn unlocked(reputation: &Reputation) -> Result<Option<bool>, St
 }
 
 /// Runs a Sync of the ads of each connected Sales Channel that has them,
-/// off the UI thread, once a day or when `forced`: each channel's apart, so
-/// one failing leaves the others read. Mercado Livre's only while the
+/// all at once and off the UI thread, once a day or when `forced`. Mercado Livre's only while the
 /// Reputation unlocks Product Ads.
 pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Vec<AdsRound>>> {
     let ads = product_ads(cx)?;
     let reputation = reputation(cx);
     let reach = sales_channels::reach(cx).only(|channel| channel.ads.is_some());
     Some(cx.background_executor().spawn(async move {
-        let mut rounds = Vec::new();
-        for channel in reach.connected().await {
-            let Some(port) = &channel.ads else {
-                continue;
-            };
-            rounds.push(AdsRound {
-                channel: channel.kind(),
-                outcome: sync_channel(&ads, port.as_ref(), reputation.as_deref(), forced).await,
-            });
-        }
-        rounds
+        let channels = reach.connected().await;
+        side_by_side(&channels, async |channel| AdsRound {
+            channel: channel.kind(),
+            outcome: match &channel.ads {
+                Some(port) => {
+                    sync_channel(&ads, port.as_ref(), reputation.as_deref(), forced).await
+                }
+                None => Ok(None),
+            },
+        })
     }))
 }
 
@@ -149,7 +150,7 @@ pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Vec<AdsRound>>> {
 /// locked or nothing was due.
 pub struct AdsRound {
     pub channel: SalesChannelKind,
-    pub outcome: Result<Option<AdsSync>, String>,
+    pub outcome: Result<Option<AdsSync>, Failure>,
 }
 
 async fn sync_channel(
@@ -157,7 +158,7 @@ async fn sync_channel(
     port: &dyn ChannelAds,
     reputation: Option<&Reputation>,
     forced: bool,
-) -> Result<Option<AdsSync>, String> {
+) -> Result<Option<AdsSync>, Failure> {
     let kind = port.advertised_channel();
     if kind == SalesChannelKind::MercadoLivre {
         let Some(reputation) = reputation else {
@@ -167,23 +168,29 @@ async fn sync_channel(
             return Ok(None);
         }
     }
-    let failed = |error: AdsError| channel_failure(kind, &error);
+    let failed = |error: AdsError| {
+        let why = channel_failure(kind, &error);
+        match &error {
+            AdsError::Platform(refused) => Failure::of(refused, why),
+            _ => why.into(),
+        }
+    };
     if !forced && !ads.is_due(kind).await.map_err(failed)? {
         return Ok(None);
     }
     ads.sync(port).await.map(Some).map_err(failed)
 }
 
-/// Tells the screens a Sync ran.
+/// Keeps what failed for Hoje, and tells the screens a Sync ran.
 pub fn finished(rounds: &[AdsRound], cx: &mut App) {
-    for round in rounds {
-        if let Err(error) = &round.outcome {
-            mascate_platform::log_error!(
-                "could not sync the ads of {}: {error}",
-                round.channel.name()
-            );
-        }
-    }
+    let failed = rounds
+        .iter()
+        .filter_map(|round| {
+            let failure = round.outcome.as_ref().err()?;
+            Some((round.channel.into(), failure.clone()))
+        })
+        .collect();
+    background::ran(Job::Ads, failed, cx);
     cx.default_global::<AdsSyncs>().finished += 1;
 }
 

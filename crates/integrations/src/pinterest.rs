@@ -29,10 +29,10 @@ use mascate_platform::{Secret, SecretStore, http_agent, slow_http_agent};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use crate::answers::https_link;
+use crate::answers::{NO_REASON, https_link};
 use crate::base64::encoded;
 use crate::escaped::escaped;
-use crate::posting::{before_sending, never_sent, read_photo};
+use crate::posting::{before_sending, never_sent, read_photo, unconfirmed, unsent};
 use crate::retry::{Attempt, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 use crate::single_use_tokens::{Fresh, Tokens};
 use answers::{BoardAnswer, BoardsPage, ErrorAnswer, PinAnswer, TokenAnswer};
@@ -217,7 +217,7 @@ impl Pinterest {
                 400 | 401 | 403 => Attempt::Done(Ok(Err(read_json::<ErrorAnswer>(response)
                     .ok()
                     .and_then(ErrorAnswer::why)
-                    .unwrap_or_else(|| "refused".into())))),
+                    .unwrap_or_else(|| NO_REASON.into())))),
                 429 => Attempt::Again(PlatformError::RateLimited),
                 status @ 500..=599 => Attempt::Again(PlatformError::Failed(format!(
                     "Pinterest answered {status} for the login"
@@ -390,9 +390,9 @@ impl PostDestination for Pinterest {
                 .send(&body);
             let response = sent.map_err(|error| {
                 if never_sent(&error) {
-                    PublishFailure::NotSent(error.to_string())
+                    unsent("o Pinterest", &error.to_string())
                 } else {
-                    PublishFailure::Unconfirmed(error.to_string())
+                    unconfirmed("o Pinterest", error.to_string())
                 }
             })?;
             match response.status().as_u16() {
@@ -416,7 +416,8 @@ impl PostDestination for Pinterest {
                 }
                 429 => return Err(PublishFailure::RateLimited),
                 status @ 500..=599 => {
-                    return Err(PublishFailure::Unconfirmed(
+                    return Err(unconfirmed(
+                        "o Pinterest",
                         refusal(response)
                             .unwrap_or_else(|| format!("o Pinterest respondeu {status}")),
                     ));
@@ -442,7 +443,7 @@ fn attempt(
         401 => Attempt::Done(Err(PlatformError::Expired)),
         // The login lacks a scope the call needs.
         403 => Attempt::Done(Err(PlatformError::Refused(
-            refusal(response).unwrap_or_else(|| "refused".into()),
+            refusal(response).unwrap_or_else(|| NO_REASON.into()),
         ))),
         404 => Attempt::Done(Err(PlatformError::NotFound)),
         429 => Attempt::Again(PlatformError::RateLimited),

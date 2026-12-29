@@ -9,7 +9,7 @@ use mascate_catalog::{
     DemandCategory, DemandSource, OfferOrder, OfferSearch, OfferSource, ProductSource,
 };
 use mascate_integrations::{MercadoLivre, SellerAuthorization};
-use mascate_kernel::testing::ManualClock;
+use mascate_kernel::testing::{ManualClock, RecordedPauses};
 use mascate_kernel::{Currency, ListingType, Money, PlatformError};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{Secret, SecretStore};
@@ -35,6 +35,7 @@ struct Fake {
     server: FakeHttpServer,
     store: Arc<MemorySecretStore>,
     clock: Arc<ManualClock>,
+    pauses: Arc<RecordedPauses>,
     adapter: MercadoLivre,
 }
 
@@ -73,11 +74,14 @@ impl Fake {
         let clock = Arc::new(ManualClock::at(
             Utc.with_ymd_and_hms(2026, 10, 4, 12, 0, 0).unwrap(),
         ));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store.clone(), clock.clone());
+        let pauses = Arc::new(RecordedPauses::default());
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store.clone(), clock.clone())
+            .with_pause(pauses.clone());
         Self {
             server,
             store,
             clock,
+            pauses,
             adapter,
         }
     }
@@ -264,7 +268,8 @@ fn the_seller_authorizes_the_app_on_mercado_livres_page_with_the_registered_addr
         "Mascate/test",
         fake.store.clone(),
         fake.clock.clone(),
-    );
+    )
+    .with_pause(Arc::new(RecordedPauses::default()));
 
     assert_eq!(
         page.authorization_url(REDIRECT).unwrap(),
@@ -378,7 +383,7 @@ fn keys_mercado_livre_does_not_know_are_refused_as_such() {
             REDIRECT
         ),
         Err(PlatformError::Refused(
-            "Mercado Livre does not know this app".into()
+            "o Mercado Livre não reconhece o Client ID ou o Client Secret".into()
         ))
     );
 }
@@ -454,6 +459,91 @@ fn rate_limits_and_refusals_are_reported_as_such() {
         fake.adapter.competition("MLB404"),
         Err(PlatformError::NotFound)
     );
+}
+
+#[test]
+fn a_read_that_fails_for_a_moment_is_asked_again_a_little_later() {
+    for status in [429, 500, 503] {
+        let fake = Fake::connected();
+        fake.server.serve("/sites/MLB/categories", status, "{}");
+        fake.server.then_serve("/sites/MLB/categories", 502, "{}");
+        fake.server
+            .then_serve("/sites/MLB/categories", 200, fixture("categories.json"));
+
+        assert_eq!(
+            fake.adapter.categories().map(|found| found.len()),
+            Ok(4),
+            "{status}"
+        );
+        assert_eq!(fake.pauses.seconds(), [5, 10], "{status}");
+    }
+}
+
+#[test]
+fn a_read_that_keeps_failing_gives_up_past_a_minute() {
+    let limited = Fake::connected();
+    limited
+        .server
+        .serve("/sites/MLB/categories", 429, fixture("error-429.json"));
+    let dropped = Fake::connected();
+    dropped.server.hang_up("/sites/MLB/categories");
+
+    assert_eq!(
+        limited.adapter.categories(),
+        Err(PlatformError::RateLimited)
+    );
+    assert!(matches!(
+        dropped.adapter.categories(),
+        Err(PlatformError::Failed(_))
+    ));
+    for fake in [limited, dropped] {
+        assert_eq!(fake.pauses.seconds(), [5, 10, 20, 40]);
+    }
+}
+
+#[test]
+fn a_refusal_is_not_asked_again() {
+    let fake = Fake::connected();
+    fake.server
+        .serve("/categories/MLB3697", 403, fixture("error-403.json"));
+
+    assert!(matches!(
+        fake.adapter.root_category("MLB3697"),
+        Err(PlatformError::Refused(_))
+    ));
+    assert!(fake.pauses.seconds().is_empty());
+}
+
+#[test]
+fn a_login_renewal_that_fails_for_a_moment_is_tried_again() {
+    let fake = Fake::with_keys();
+    fake.store
+        .write("ML_REFRESH_TOKEN", &Secret::new("TG-first"))
+        .unwrap();
+    fake.server.serve("/oauth/token", 503, "{}");
+    fake.server
+        .then_serve("/oauth/token", 200, fixture("token.json"));
+    fake.serve("/sites/MLB/categories", "categories.json");
+
+    assert_eq!(fake.adapter.categories().map(|found| found.len()), Ok(4));
+    assert_eq!(fake.renewals(), 2);
+    assert_eq!(fake.pauses.seconds(), [5]);
+}
+
+#[test]
+fn an_authorization_code_that_may_have_been_used_is_not_sent_again() {
+    let fake = Fake::with_keys();
+    fake.server.serve("/oauth/token", 500, "{}");
+
+    let authorized = fake.adapter.authorize(
+        &SellerAuthorization {
+            code: "TG-new".into(),
+        },
+        REDIRECT,
+    );
+
+    assert!(matches!(authorized, Err(PlatformError::Failed(_))));
+    assert_eq!(fake.renewals(), 1);
 }
 
 #[test]

@@ -24,6 +24,7 @@ use mascate_platform::{Secret, SecretStore, http_agent};
 use rust_decimal::Decimal;
 use serde::de::DeserializeOwned;
 
+use crate::answers::NO_REASON;
 use crate::escaped::escaped;
 use crate::retry::{Attempt, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 use crate::single_use_tokens::{Fresh, Tokens};
@@ -206,7 +207,7 @@ impl Magalu {
                 400 | 401 | 403 => Attempt::Done(Ok(Err(read_json::<TokenAnswer>(response)
                     .ok()
                     .and_then(TokenAnswer::refusal)
-                    .unwrap_or_else(|| "refused".into())))),
+                    .unwrap_or_else(|| NO_REASON.into())))),
                 429 => Attempt::Again(PlatformError::RateLimited),
                 status @ 500..=599 => Attempt::Again(PlatformError::Failed(format!(
                     "ID Magalu answered {status} for the login"
@@ -381,7 +382,7 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> String {
     read_json::<ErrorAnswer>(response)
         .ok()
         .and_then(ErrorAnswer::why)
-        .unwrap_or_else(|| "refused".into())
+        .unwrap_or_else(|| NO_REASON.into())
 }
 
 /// `value` in units of its currency, Magalu sending it times `normalizer`

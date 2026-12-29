@@ -23,6 +23,7 @@ use mascate_kernel::RecordId;
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day, failure};
 use crate::drafts::StartDraft;
+use crate::failures;
 use crate::forms::{Outcome, notice, percent_text};
 use crate::kit;
 use crate::layout;
@@ -610,7 +611,10 @@ fn added_outcome(added: &AddedFiles) -> Outcome {
             match reason {
                 NotCopied::Folder => format!("{name} é uma pasta (arraste os arquivos dela)"),
                 NotCopied::AlreadyThere => format!("{name} já está na pasta"),
-                NotCopied::Failed(why) => format!("{name}: {why}"),
+                NotCopied::Failed(why) => {
+                    failures::note("could not copy a file into the Product's folder", why);
+                    format!("{name} não abriu ou não coube no disco (o detalhe está no registro de erros)")
+                }
             }
         })
         .collect();

@@ -10,7 +10,9 @@ use mascate_kernel::{Clock, PlatformError, Timestamp};
 use mascate_platform::{Secret, SecretStore};
 
 use super::answers::{ErrorAnswer, TokenAnswer};
-use super::read_json;
+use super::{attempt, failed, read_json};
+use crate::answers::NO_REASON;
+use crate::retry::{PAST_A_MINUTE, Pause, Repeats, retrying};
 
 const CLIENT_ID: &str = "ML_CLIENT_ID";
 const CLIENT_SECRET: &str = "ML_CLIENT_SECRET";
@@ -43,7 +45,12 @@ impl Tokens {
 
     /// A valid access token, renewed first when there is none or it is
     /// about to expire.
-    pub fn access_token(&self, agent: &ureq::Agent, api: &str) -> Result<Secret, PlatformError> {
+    pub fn access_token(
+        &self,
+        agent: &ureq::Agent,
+        api: &str,
+        pause: &dyn Pause,
+    ) -> Result<Secret, PlatformError> {
         let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(token) = current
             .as_ref()
@@ -51,7 +58,7 @@ impl Tokens {
         {
             return Ok(token.value.clone());
         }
-        let renewed = self.renew(agent, api)?;
+        let renewed = self.renew(agent, api, pause)?;
         let value = renewed.value.clone();
         *current = Some(renewed);
         Ok(value)
@@ -73,6 +80,7 @@ impl Tokens {
         &self,
         agent: &ureq::Agent,
         api: &str,
+        pause: &dyn Pause,
         code: &str,
         redirect: &str,
     ) -> Result<(), PlatformError> {
@@ -80,9 +88,12 @@ impl Tokens {
         let (client_id, client_secret) = (self.read(CLIENT_ID)?, self.read(CLIENT_SECRET)?);
         // Refused: a code past its time, already used, or given for another
         // address; or keys Mercado Livre does not know.
-        let answer = self.trade(
+        let answer = trade(
             agent,
             api,
+            pause,
+            // The code serves once.
+            Repeats::AfterLimit,
             &[
                 ("grant_type", "authorization_code"),
                 ("client_id", client_id.expose()),
@@ -95,15 +106,24 @@ impl Tokens {
         Ok(())
     }
 
-    fn renew(&self, agent: &ureq::Agent, api: &str) -> Result<AccessToken, PlatformError> {
+    fn renew(
+        &self,
+        agent: &ureq::Agent,
+        api: &str,
+        pause: &dyn Pause,
+    ) -> Result<AccessToken, PlatformError> {
         let (client_id, client_secret, refresh_token) = (
             self.read(CLIENT_ID)?,
             self.read(CLIENT_SECRET)?,
             self.read(REFRESH_TOKEN)?,
         );
-        let answer = self.trade(
+        let answer = trade(
             agent,
             api,
+            pause,
+            // A lost answer may have used the refresh token up; then asking
+            // again only finds out now what the next request would.
+            Repeats::Freely,
             &[
                 ("grant_type", "refresh_token"),
                 ("client_id", client_id.expose()),
@@ -131,42 +151,6 @@ impl Tokens {
         }
     }
 
-    /// Mercado Livre's answer to a token request with `form`.
-    fn trade(
-        &self,
-        agent: &ureq::Agent,
-        api: &str,
-        form: &[(&str, &str)],
-    ) -> Result<TokenAnswer, Refusal> {
-        let response = agent
-            .post(format!("{api}/oauth/token"))
-            .header("Accept", "application/json")
-            .send_form(form.iter().copied())
-            .map_err(|error| Refusal::Platform(PlatformError::Failed(error.to_string())))?;
-        match response.status().as_u16() {
-            200 => read_json(response).map_err(Refusal::Platform),
-            400 | 401 | 403 => {
-                let answer = read_json::<ErrorAnswer>(response).ok();
-                Err(match answer {
-                    Some(answer) if answer.error.as_deref() == Some("invalid_client") => {
-                        Refusal::UnknownApp
-                    }
-                    answer => Refusal::Turned(
-                        answer
-                            .and_then(|answer| {
-                                answer.error_description.or(answer.message).or(answer.error)
-                            })
-                            .unwrap_or_else(|| "refused".into()),
-                    ),
-                })
-            }
-            429 => Err(Refusal::Platform(PlatformError::RateLimited)),
-            status => Err(Refusal::Platform(PlatformError::Failed(format!(
-                "Mercado Livre answered {status} to the login"
-            )))),
-        }
-    }
-
     /// Stores the new single-use refresh token before its access token is
     /// handed out.
     fn keep(&self, answer: TokenAnswer) -> Result<AccessToken, PlatformError> {
@@ -182,6 +166,44 @@ impl Tokens {
     }
 }
 
+/// Mercado Livre's answer to a token request with `form`.
+fn trade(
+    agent: &ureq::Agent,
+    api: &str,
+    pause: &dyn Pause,
+    repeats: Repeats,
+    form: &[(&str, &str)],
+) -> Result<TokenAnswer, Refusal> {
+    let path = "/oauth/token";
+    let response = retrying(pause, PAST_A_MINUTE, || {
+        let sent = agent
+            .post(format!("{api}{path}"))
+            .header("Accept", "application/json")
+            .send_form(form.iter().copied());
+        attempt(sent, path, repeats)
+    })
+    .map_err(Refusal::Platform)?;
+    match response.status().as_u16() {
+        200 => read_json(response).map_err(Refusal::Platform),
+        400 | 401 | 403 => {
+            let answer = read_json::<ErrorAnswer>(response).ok();
+            Err(match answer {
+                Some(answer) if answer.error.as_deref() == Some("invalid_client") => {
+                    Refusal::UnknownApp
+                }
+                answer => Refusal::Turned(
+                    answer
+                        .and_then(|answer| {
+                            answer.error_description.or(answer.message).or(answer.error)
+                        })
+                        .unwrap_or_else(|| NO_REASON.into()),
+                ),
+            })
+        }
+        _ => Err(Refusal::Platform(failed(response, path))),
+    }
+}
+
 /// Why a token request gave no tokens.
 enum Refusal {
     /// `invalid_client`: the Client ID or Secret is wrong.
@@ -194,9 +216,9 @@ enum Refusal {
 impl From<Refusal> for PlatformError {
     fn from(refusal: Refusal) -> Self {
         match refusal {
-            Refusal::UnknownApp => {
-                PlatformError::Refused("Mercado Livre does not know this app".into())
-            }
+            Refusal::UnknownApp => PlatformError::Refused(
+                "o Mercado Livre não reconhece o Client ID ou o Client Secret".into(),
+            ),
             Refusal::Turned(why) => PlatformError::Refused(why),
             Refusal::Platform(error) => error,
         }

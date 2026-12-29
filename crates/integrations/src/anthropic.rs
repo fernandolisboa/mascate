@@ -99,7 +99,7 @@ impl Anthropic {
             status @ (400 | 402..=499) => Attempt::Done(Err(PlatformError::Refused(
                 read_json::<ErrorAnswer>(response, "Anthropic")
                     .map(|answer| answer.error.message)
-                    .unwrap_or_else(|_| format!("Anthropic answered {status}")),
+                    .unwrap_or_else(|_| format!("a Anthropic respondeu {status}")),
             ))),
             status => Attempt::Done(Err(PlatformError::Failed(format!(
                 "Anthropic answered {status}"
@@ -302,14 +302,14 @@ fn written_in(answer: MessageAnswer, shape: CopyShape) -> Result<Written, Platfo
             ));
         }
         Some("max_tokens") => {
-            return Err(PlatformError::Failed(
-                "the answer reached its maximum size before it ended".into(),
+            return Err(PlatformError::Refused(
+                "o texto passou do tamanho máximo antes de terminar; gere de novo".into(),
             ));
         }
         // A 200 whose JSON may be cut or missing; asking again is another
         // billed call, so it is left to the owner's click.
         Some("schema_enforcement_failed") => {
-            return Err(PlatformError::Failed(
+            return Err(PlatformError::Refused(
                 "o texto veio fora do formato pedido; gere de novo".into(),
             ));
         }

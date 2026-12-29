@@ -250,7 +250,7 @@ impl ShopeeSeller {
             .filter(|reason| !reason.trim().is_empty())
             .collect();
         Err(PlatformError::Refused(if reasons.is_empty() {
-            "Shopee did not take the change".into()
+            "a Shopee não aceitou a mudança".into()
         } else {
             reasons.join("; ")
         }))

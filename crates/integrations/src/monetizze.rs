@@ -23,7 +23,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::answers::{decimal, numeric_id, read_json};
+use crate::answers::{NO_REASON, decimal, numeric_id, read_json};
 use crate::link_tags::UrlTagger;
 use crate::retry::{Attempt, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 
@@ -310,7 +310,7 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> PlatformError {
         .map(|said| said.trim().to_owned())
         .filter(|said| !said.is_empty());
     let Some(said) = said else {
-        return PlatformError::Refused("refused".into());
+        return PlatformError::Refused(NO_REASON.into());
     };
     let lower = said.to_lowercase();
     if ["token", "chave", "credenciais", "consumer key"]

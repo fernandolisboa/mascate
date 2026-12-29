@@ -35,7 +35,7 @@ use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::offer_posts::StartPost;
 use crate::preferences;
-use crate::promotion_channels::{ChannelChanges, promotion_channels};
+use crate::promotion_channels::{self, ChannelChanges, promotion_channels};
 use crate::promotion_rules::{practice_name, standing_name};
 use crate::sales::table_row;
 use crate::shopee;
@@ -295,7 +295,10 @@ impl AffiliateLinksSection {
         let working = cx.background_executor().spawn(async move {
             let changed = change(affiliate.clone()).await;
             let channels = match channels {
-                Some(channels) => channels.channels().await.map_err(|error| error.to_string()),
+                Some(channels) => channels
+                    .channels()
+                    .await
+                    .map_err(|error| promotion_channels::failure(&error)),
                 None => Ok(Vec::new()),
             };
             (changed, read(&affiliate).await, channels)
@@ -315,11 +318,7 @@ impl AffiliateLinksSection {
                     }
                     match channels {
                         Ok(channels) => this.channels = channels,
-                        Err(error) => {
-                            this.outcome = Some(Outcome::Failed(
-                                format!("Não consegui ler os canais de divulgação: {error}").into(),
-                            ))
-                        }
+                        Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
                     }
                 }
                 match changed {

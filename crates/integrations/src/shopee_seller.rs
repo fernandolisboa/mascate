@@ -198,7 +198,7 @@ impl ShopeeSeller {
             Ok(shop.to_owned())
         } else {
             Err(PlatformError::Refused(
-                "the Shopee shop id has only digits".into(),
+                "o ID da loja da Shopee só tem números; entre na Shopee de novo em Configurações › Conexões".into(),
             ))
         }
     }
@@ -208,7 +208,8 @@ impl ShopeeSeller {
         let id = id.expose().trim();
         if !is_numeric_id(id) {
             return Err(PlatformError::Refused(
-                "the Shopee partner id has only digits".into(),
+                "o Partner ID da Shopee só tem números; confira-o em Configurações › Conexões"
+                    .into(),
             ));
         }
         Ok(Partner {

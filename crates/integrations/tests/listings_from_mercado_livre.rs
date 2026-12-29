@@ -13,7 +13,7 @@ use mascate_commerce::{
     SaleFee, SalesChannel, Variation,
 };
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::{ManualClock, SequentialIds};
+use mascate_kernel::testing::{ManualClock, RecordedPauses, SequentialIds};
 use mascate_kernel::{Currency, ListingType, Money, Percentage, PlatformError};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{Database, Secret, SecretStore, migrate};
@@ -62,7 +62,8 @@ impl Fake {
         let clock = Arc::new(ManualClock::at(
             Utc.with_ymd_and_hms(2026, 10, 4, 12, 0, 0).unwrap(),
         ));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock.clone());
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock.clone())
+            .with_pause(Arc::new(RecordedPauses::default()));
         let fake = Self {
             server,
             clock,
@@ -289,7 +290,8 @@ fn without_a_connection_nothing_is_read() {
         "Mascate/test",
         Arc::new(MemorySecretStore::default()),
         Arc::new(ManualClock::at(Utc::now())),
-    );
+    )
+    .with_pause(Arc::new(RecordedPauses::default()));
 
     assert_eq!(adapter.listing_ids(), Err(PlatformError::NotConnected));
     assert!(server.requests().is_empty());
@@ -746,6 +748,37 @@ fn a_stock_mercado_livre_refuses_says_why() {
             "The item is closed and its stock cannot change".into()
         ))
     );
+}
+
+/// A sale while the app waited would be undone by the units counted before.
+#[test]
+fn a_stock_mercado_livre_says_to_wait_for_is_left_to_the_next_sync() {
+    let fake = Fake::connected();
+    fake.serve("/items/MLB4100000001", "item-MLB4100000001.json");
+    fake.server
+        .serve_method("PUT", "/items/MLB4100000001", 429, "{}");
+
+    let limited = fake.adapter.set_stock("MLB4100000001", &[stock(None, 3)]);
+
+    assert_eq!(limited, Err(PlatformError::RateLimited));
+    assert_eq!(fake.puts().len(), 1);
+}
+
+#[test]
+fn a_price_goes_again_after_a_limit_and_never_after_an_answer_that_failed() {
+    for (status, sent, expected) in [(429, 2, Ok(())), (500, 1, Err(()))] {
+        let fake = Fake::connected();
+        fake.serve("/items/MLB4100000001", "item-MLB4100000001.json");
+        let put = "PUT /items/MLB4100000001";
+        fake.server
+            .serve_method("PUT", "/items/MLB4100000001", status, "{}");
+        fake.server.then_serve(put, 200, "{}");
+
+        let changed = fake.adapter.set_price("MLB4100000001", brl("90"));
+
+        assert_eq!(changed.map_err(|_| ()), expected, "{status}");
+        assert_eq!(fake.puts().len(), sent, "{status}");
+    }
 }
 
 #[test]

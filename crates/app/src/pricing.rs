@@ -18,8 +18,9 @@ use rust_decimal::Decimal;
 
 use crate::appearance::look;
 use crate::catalog;
+use crate::failures;
 use crate::forms::{Outcome, input, notice, percent_text};
-use crate::promotions::{self, promotions};
+use crate::promotions::{self, minimum_failure, promotions};
 
 /// The tax rate setting, shared by every screen that works out a margin.
 pub struct AppTaxes(pub Arc<Taxes>);
@@ -42,10 +43,9 @@ pub fn pricing(cx: &App) -> Option<Arc<Pricing>> {
 /// The tax from Finanças and the shipping estimate from Oportunidades.
 pub async fn assumptions(catalog: &Catalog, taxes: &Taxes) -> Result<PriceAssumptions, String> {
     Ok(PriceAssumptions {
-        tax: taxes
-            .rate()
-            .await
-            .map_err(|error| format!("Não consegui ler o imposto nas configurações: {error}"))?,
+        tax: taxes.rate().await.map_err(|error| {
+            failures::technical("Não consegui ler o imposto nas configurações", &error)
+        })?,
         estimated_shipping: catalog
             .discovery_settings()
             .await
@@ -63,7 +63,7 @@ pub fn parse_target(text: &str) -> Option<Percentage> {
 pub fn target_failure(error: &PricingError) -> String {
     match error {
         PricingError::InvalidTarget => "A margem alvo vai de 0 até menos de 100%.".into(),
-        error => format!("Não consegui ler ou gravar no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar no banco", error),
     }
 }
 
@@ -95,15 +95,17 @@ impl PricingSection {
             return;
         };
         let reading = cx.background_executor().spawn(async move {
-            let tax = taxes.rate().await.map_err(|error| error.to_string())?;
+            let tax = taxes.rate().await.map_err(|error| {
+                failures::technical("Não consegui ler o imposto nas configurações", &error)
+            })?;
             let target = pricing
                 .default_target_margin()
                 .await
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| target_failure(&error))?;
             let minimum = promotions
                 .minimum_margin()
                 .await
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| minimum_failure(&error))?;
             Ok::<_, String>((tax, target, minimum))
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -122,9 +124,7 @@ impl PricingSection {
                         });
                     }
                     Err(error) => {
-                        this.outcome = Some(Outcome::Failed(
-                            format!("Não consegui ler os preços e margens: {error}").into(),
-                        ));
+                        this.outcome = Some(Outcome::Failed(error.into()));
                     }
                 }
                 cx.notify();
@@ -157,7 +157,7 @@ impl PricingSection {
             taxes
                 .save_rate(tax)
                 .await
-                .map_err(|error| format!("Não consegui salvar o imposto: {error}"))?;
+                .map_err(|error| failures::technical("Não consegui salvar o imposto", &error))?;
             pricing
                 .save_default_target_margin(target)
                 .await

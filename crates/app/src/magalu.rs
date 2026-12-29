@@ -8,6 +8,8 @@ use mascate_integrations::Magalu;
 use mascate_kernel::PlatformError;
 use mascate_platform::{Build, Environment};
 
+use crate::failures;
+
 /// The Magalu adapter, for the login in Configurações › Conexões.
 pub struct AppMagalu(pub Arc<Magalu>);
 
@@ -45,14 +47,15 @@ pub fn login_failure(error: &PlatformError) -> String {
                 .into()
         }
         PlatformError::Refused(why) => format!(
-            "A Magalu recusou o código ({why}). Ele vale uma vez só e só para o endereço \
-             cadastrado no cliente: clique em Entrar na Magalu de novo e cole o endereço novo."
+            "A Magalu recusou o código ({}). Ele vale uma vez só e só para o endereço \
+             cadastrado no cliente: clique em Entrar na Magalu de novo e cole o endereço novo.",
+            failures::reason(why)
         ),
         PlatformError::RateLimited => {
             "A Magalu pediu para esperar. Tente de novo daqui a alguns minutos.".into()
         }
         PlatformError::NotFound => "A Magalu não encontrou o cliente ou a loja.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com a Magalu: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("a Magalu", why),
     }
 }
 
@@ -78,6 +81,7 @@ mod tests {
     use crate::orders;
     use crate::sales_channels::ChannelPorts;
     use crate::startup::MODULE_MIGRATIONS;
+    use crate::testing::only_sync;
 
     fn fixture(name: &str) -> String {
         let path: PathBuf = [
@@ -267,9 +271,8 @@ mod tests {
                 availability: None,
             };
 
-            let round = orders::round(&orders, &mirror, &catalog, &[ports])
+            let round = orders::round(&orders, &mirror, &catalog, &[ports], |_| {})
                 .await
-                .unwrap()
                 .unwrap();
 
             assert_eq!((round.sent.sent, round.sent.failed), (2, 0));
@@ -363,9 +366,8 @@ mod tests {
                 ads: None,
                 availability: None,
             };
-            orders::round(&self.orders, &self.mirror, &self.catalog, &[ports])
+            orders::round(&self.orders, &self.mirror, &self.catalog, &[ports], |_| {})
                 .await
-                .unwrap()
                 .unwrap()
         }
 
@@ -390,14 +392,14 @@ mod tests {
             // The first Order Sync, at noon, finds nothing.
             let shop = SellingStore::new().await;
             shop.sold("orders-empty.json");
-            assert_eq!(shop.round().await.synced.taken, 0);
+            assert_eq!(only_sync(&shop.round().await).taken, 0);
 
             // By two o'clock a camiseta and three fones sold, and a cup sold
             // and was cancelled before it shipped.
             shop.store.manual.advance(TimeDelta::hours(2));
             shop.sold("orders-page.json");
             let second = shop.round().await;
-            assert_eq!((second.synced.new, second.synced.taken), (4, 3));
+            assert_eq!((only_sync(&second).new, only_sync(&second).taken), (4, 3));
             let units = |left: u32| {
                 Some(format!(
                     r#"{{"quantity":{left},"type":"AVAILABLE","channel":{{"id":"9fe0d853-732b-4e4a-a0b0-cff988ed043d"}}}}"#
@@ -411,7 +413,11 @@ mod tests {
             shop.store.manual.advance(TimeDelta::minutes(5));
             let third = shop.round().await;
             assert_eq!(
-                (third.synced.new, third.synced.changed, third.synced.taken),
+                (
+                    only_sync(&third).new,
+                    only_sync(&third).changed,
+                    only_sync(&third).taken
+                ),
                 (0, 0, 0)
             );
             let stock = shop.store.inventory.stock().await.unwrap();
@@ -544,7 +550,7 @@ mod tests {
     fn a_refused_code_says_to_log_in_again() {
         assert!(
             login_failure(&PlatformError::Refused("invalid_grant".into()))
-                .starts_with("A Magalu recusou o código (invalid_grant).")
+                .starts_with("A Magalu recusou o código (a explicação está em")
         );
     }
 }

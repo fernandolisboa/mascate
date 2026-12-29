@@ -8,6 +8,8 @@ use mascate_integrations::ShopeeSeller;
 use mascate_kernel::PlatformError;
 use mascate_platform::{Build, Environment};
 
+use crate::failures;
+
 /// Shopee's Seller Center, where the owner sends an Order's NF-e and
 /// arranges a shipment the app cannot.
 pub const SELLER_CENTER: &str = "https://seller.shopee.com.br";
@@ -42,14 +44,15 @@ pub fn login_failure(error: &PlatformError) -> String {
                 .into()
         }
         PlatformError::Refused(why) => format!(
-            "A Shopee recusou o código ({why}). Ele vale 10 minutos e uma vez só: clique em \
-             Entrar na Shopee de novo e cole o endereço novo."
+            "A Shopee recusou o código ({}). Ele vale 10 minutos e uma vez só: clique em \
+             Entrar na Shopee de novo e cole o endereço novo.",
+            failures::reason(why)
         ),
         PlatformError::RateLimited => {
             "A Shopee pediu para esperar. Tente de novo daqui a alguns minutos.".into()
         }
         PlatformError::NotFound => "A Shopee não encontrou o app ou a loja.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com a Shopee: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("a Shopee", why),
     }
 }
 
@@ -76,6 +79,7 @@ mod tests {
     use crate::orders;
     use crate::sales_channels::ChannelPorts;
     use crate::startup::MODULE_MIGRATIONS;
+    use crate::testing::only_sync;
 
     fn fixture(name: &str) -> String {
         let path: PathBuf = [
@@ -264,9 +268,9 @@ mod tests {
                 &self.mirror,
                 &self.catalog,
                 &[self.ports(with_orders)],
+                |_| {},
             )
             .await
-            .unwrap()
             .unwrap()
         }
 
@@ -339,7 +343,7 @@ mod tests {
             let shop = Selling::at(Utc.with_ymd_and_hms(2026, 10, 13, 12, 0, 0).unwrap()).await;
             shop.sold(&[]);
             let first = shop.round(true).await;
-            assert_eq!(first.synced.taken, 0);
+            assert_eq!(only_sync(&first).taken, 0);
             assert_eq!(shop.stock_sent(), [FONE, CAMISETA]);
 
             // Two fones sold on Shopee since: the round reads them before
@@ -349,7 +353,7 @@ mod tests {
             shop.sold(&["260920DNE0005E", "261014RDY0001A", "261010CNC0003C"]);
             let second = shop.round(true).await;
 
-            assert_eq!((second.synced.new, second.synced.taken), (3, 1));
+            assert_eq!((only_sync(&second).new, only_sync(&second).taken), (3, 1));
             assert_eq!(
                 shop.stock_sent().last().map(String::as_str),
                 Some(
@@ -380,7 +384,7 @@ mod tests {
     fn a_refused_code_says_to_log_in_again() {
         assert!(
             login_failure(&PlatformError::Refused("Invalid code.".into()))
-                .starts_with("A Shopee recusou o código (Invalid code.).")
+                .starts_with("A Shopee recusou o código (a explicação está em")
         );
     }
 

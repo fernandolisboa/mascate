@@ -4,13 +4,13 @@
 //! database: what each kind of post sends, how each answer leaves the
 //! post, and that a post whose fate is unknown is never sent twice.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{TimeDelta, TimeZone, Utc};
 use futures::executor::block_on;
-use mascate_integrations::{Pause, Telegram};
-use mascate_kernel::testing::{ManualClock, SequentialIds};
+use mascate_integrations::Telegram;
+use mascate_kernel::testing::{ManualClock, RecordedPauses, SequentialIds};
 use mascate_kernel::{PlatformError, RecordId};
 use mascate_marketing::{
     ChannelKind, DestinationStanding, MIGRATIONS, NewPromotionChannel, OfferFacts, OfferPost,
@@ -35,27 +35,6 @@ fn fixture(name: &str) -> String {
 
 fn path(method: &str) -> String {
     format!("/bot{TOKEN}/{method}")
-}
-
-/// Remembers each pause instead of sleeping.
-#[derive(Default)]
-struct RecordedPauses(Mutex<Vec<Duration>>);
-
-impl Pause for RecordedPauses {
-    fn pause(&self, duration: Duration) {
-        self.0.lock().unwrap().push(duration);
-    }
-}
-
-impl RecordedPauses {
-    fn seconds(&self) -> Vec<u64> {
-        self.0
-            .lock()
-            .unwrap()
-            .iter()
-            .map(Duration::as_secs)
-            .collect()
-    }
 }
 
 struct Fixture {
@@ -509,6 +488,31 @@ fn a_telegram_out_of_reach_publishes_nothing_and_says_so() {
         let failure = failed.failure.unwrap();
         assert!(matches!(failure, PublishFailure::NotSent(_)), "{failure:?}");
         assert!(!failure.to_string().contains(TOKEN), "{failure}");
+        // Nothing left this computer, so trying again could not publish twice.
+        assert_eq!(f.pauses.seconds(), [2, 4, 8]);
+    });
+}
+
+#[test]
+fn checking_a_channel_is_tried_again_when_telegram_fails_for_a_moment() {
+    block_on(async {
+        let f = Fixture::new().await;
+        f.server
+            .serve(&path("getMe"), 500, fixture("error-500.json"));
+        f.server
+            .then_serve(&path("getMe"), 502, fixture("error-502.html"));
+        f.server
+            .then_serve(&path("getMe"), 200, fixture("get-me.json"));
+        f.server
+            .serve(&path("getChat"), 200, fixture("get-chat-public.json"));
+        f.server.serve(
+            &path("getChatMember"),
+            200,
+            fixture("chat-member-administrator.json"),
+        );
+
+        assert!(f.telegram.check(PUBLIC).is_ok());
+        assert_eq!(f.pauses.seconds(), [2, 4]);
     });
 }
 

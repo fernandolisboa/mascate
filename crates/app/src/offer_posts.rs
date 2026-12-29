@@ -49,6 +49,7 @@ use crate::affiliate::{affiliate, failure};
 use crate::affiliate_links::{promotion, warning_text};
 use crate::appearance::look;
 use crate::catalog::{self, day_and_time};
+use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice};
 use crate::kit;
 use crate::listing_copy::{anthropic_state, listing_copy, writer_failure, writing_off};
@@ -320,9 +321,9 @@ pub(crate) fn post_failure(error: &PostError) -> String {
                                       hora, ou defina os horários do canal em Canais de \
                                       divulgação."
             .into(),
-        PostError::FateUnread(why) => format!("Não consegui conferir o post: {why}"),
+        PostError::FateUnread(why) => failures::technical("Não consegui conferir o post", why),
         PostError::Unreadable(_) | PostError::Sql(_) => {
-            format!("Não consegui ler ou gravar os posts no banco: {error}")
+            failures::technical("Não consegui ler ou gravar os posts no banco", error)
         }
     }
 }
@@ -609,10 +610,9 @@ impl OfferPostsSection {
                 .await
                 .map_err(|error: PostError| post_failure(&error));
             let links = affiliate.links().await.map_err(|error| failure(&error));
-            let channels = channels
-                .channels()
-                .await
-                .map_err(|error| format!("Não consegui ler os canais de divulgação: {error}"));
+            let channels = channels.channels().await.map_err(|error| {
+                failures::technical("Não consegui ler os canais de divulgação", &error)
+            });
             (posts, links, channels)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -1775,9 +1775,9 @@ impl OfferPostsSection {
                         )));
                         Outcome::Done("Foto copiada: cole junto com o texto.".into())
                     }
-                    Err(error) => {
-                        Outcome::Failed(format!("Não consegui ler a foto: {error}").into())
-                    }
+                    Err(error) => Outcome::Failed(
+                        failures::technical("Não consegui ler a foto", &error).into(),
+                    ),
                 };
                 if let Some(editor) = this.editor.as_mut() {
                     editor.form = Some(outcome);

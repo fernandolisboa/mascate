@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use chrono::{TimeZone, Utc};
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::ManualClock;
+use mascate_kernel::testing::{ManualClock, RecordedPauses};
 use mascate_kernel::{Percentage, PlatformError, Timestamp};
 use mascate_marketing::{
     ChannelReputation, ChannelReview, ListingReviews, MetricReading, ReputationColor,
@@ -70,7 +70,8 @@ impl Fake {
         let clock = Arc::new(ManualClock::at(
             Utc.with_ymd_and_hms(2026, 10, 5, 15, 0, 0).unwrap(),
         ));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock);
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock)
+            .with_pause(Arc::new(RecordedPauses::default()));
         server.serve("/oauth/token", 200, fixture("token.json"));
         Self { server, adapter }
     }

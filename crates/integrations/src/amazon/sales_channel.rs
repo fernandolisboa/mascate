@@ -273,7 +273,7 @@ impl Amazon {
                 .filter_map(|issue| issue.message)
                 .collect();
             return Err(PlatformError::Refused(if issues.is_empty() {
-                "Amazon found the change invalid".into()
+                "a Amazon considerou a mudança inválida, sem dizer o motivo".into()
             } else {
                 issues.join("; ")
             }));

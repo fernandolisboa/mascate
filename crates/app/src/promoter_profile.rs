@@ -19,6 +19,7 @@ use mascate_marketing::{
 };
 
 use crate::appearance::look;
+use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::promotion_channels::ChannelChanges;
@@ -68,7 +69,7 @@ fn failure(error: &ProfileError) -> String {
             "Um dos canais foi apagado; a lista foi atualizada. Salve de novo.".into()
         }
         ProfileError::Unreadable(_) | ProfileError::Sql(_) => {
-            format!("Não consegui ler ou gravar o perfil no banco: {error}")
+            failures::technical("Não consegui ler ou gravar o perfil no banco", error)
         }
     }
 }

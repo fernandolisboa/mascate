@@ -27,7 +27,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::affiliate_panel::{Panel, PanelState, lands_on_login};
-use crate::browser::BrowserSession;
+use crate::browser::{BrowserSession, failed};
 
 /// Pages one click reads at most, cached ones aside.
 pub const PAGES_PER_CLICK: usize = 5;
@@ -380,9 +380,8 @@ impl MarketReader {
         let read = self.panel.evaluate(url, &self.script, &drawn);
         let read_at = self.clock.now();
         self.pacing().last_read = Some(read_at);
-        let page = MarketPage::deserialize(&read?).map_err(|error| {
-            PlatformError::Failed(format!("a leitura do mercado voltou sem a página: {error}"))
-        })?;
+        let page = MarketPage::deserialize(&read?)
+            .map_err(|error| failed("a leitura do mercado voltou sem a página", error))?;
         let logged_out = lands_on_login(&page.url);
         self.panel.set_logged_out(logged_out);
         let stop = if logged_out {

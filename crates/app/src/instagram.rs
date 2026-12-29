@@ -11,6 +11,7 @@ use mascate_platform::{Build, Environment};
 
 use crate::catalog::day;
 use crate::connections::AppConnections;
+use crate::failures;
 
 /// Instagram's adapter.
 pub struct AppInstagram(pub Arc<Instagram>);
@@ -80,7 +81,10 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
                                     › Instagram."
             .into(),
         PublishFailure::Refused(why) => {
-            format!("Nada saiu: o Instagram recusou o post ({why}). Confira a foto e o texto.")
+            format!(
+                "Nada saiu: o Instagram recusou o post ({}). Confira a foto e o texto.",
+                failures::reason(why)
+            )
         }
         PublishFailure::RateLimited => {
             "Nada saiu: o Instagram pediu para esperar mais do que o app espera. Publique de \
@@ -91,11 +95,12 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
                                       que o Instagram deixa em 24 horas. Publique de novo mais \
                                       tarde."
             .into(),
-        PublishFailure::NotSent(why) => format!("Nada saiu: {why}."),
-        PublishFailure::Unconfirmed(why) => format!(
-            "O post pode ter saído: o pedido chegou ao Instagram, mas a resposta não ({why}). \
+        PublishFailure::NotSent(why) => format!("Nada saiu: {}.", failures::reason(why)),
+        PublishFailure::Unconfirmed(_) => {
+            "O post pode ter saído: o pedido chegou ao Instagram, mas a resposta não. \
              Use Conferir no Instagram antes de publicar de novo."
-        ),
+                .into()
+        }
         PublishFailure::Interrupted => "O post pode ter saído: o app fechou enquanto ele era \
                                         enviado. Use Conferir no Instagram antes de publicar de \
                                         novo."
@@ -119,9 +124,11 @@ pub fn fate_failure(error: &PlatformError) -> String {
         PlatformError::RateLimited => {
             "O Instagram pediu para esperar. Confira de novo daqui a um minuto.".into()
         }
-        PlatformError::Refused(why) => format!("O Instagram recusou a consulta: {why}."),
+        PlatformError::Refused(why) => {
+            format!("O Instagram recusou a consulta: {}.", failures::reason(why))
+        }
         PlatformError::NotFound => "O Instagram não achou o post preparado.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com o Instagram: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("o Instagram", why),
     }
 }
 

@@ -23,6 +23,7 @@ use mascate_platform::{
     load_update_settings, load_work_context, open_and_migrate, undo_applied_restore,
 };
 
+use crate::failures;
 use crate::work_context::WorkContext;
 
 /// Every module's migrations, in dependency order. Modules add theirs here.
@@ -183,9 +184,9 @@ pub fn prepare() -> Outcome {
         Ok(true) => Some(Ok(())),
         Ok(false) => None,
         // The swap puts the current database back when it fails.
-        Err(error) => Some(Err(format!(
-            "Não consegui restaurar o Backup escolhido; o banco continua o de antes. \
-             Tente restaurar de novo: {error}"
+        Err(error) => Some(Err(failures::technical(
+            "Não consegui restaurar o Backup escolhido; o banco continua o de antes",
+            &error,
         ))),
     };
     let backup_folder = default_backup_folder()
@@ -203,18 +204,22 @@ pub fn prepare() -> Outcome {
         let opened = match open(&path, &backup_folder).await {
             Err(error) if matches!(restore, Some(Ok(()))) => {
                 undo_applied_restore(&path).map_err(|undo| {
+                    failures::note("the restored file did not open", &error);
                     Problem::new(
-                        format!(
-                            "O arquivo restaurado não abriu ({error}) e não consegui pôr o \
-                             banco de antes de volta: {undo}"
+                        failures::technical(
+                            "O arquivo restaurado não abriu, e não consegui pôr o banco de \
+                             antes de volta",
+                            undo,
                         ),
                         Some(&path),
                     )
                 })?;
-                restore = Some(Err(format!(
-                    "O arquivo restaurado não abriu nesta versão do app, então o banco de \
-                     antes voltou: {error}"
-                )));
+                failures::note("the restored file did not open", &error);
+                restore = Some(Err(
+                    "O arquivo restaurado não abriu nesta versão do app, então o banco de antes \
+                     voltou. Escolha outro Backup para restaurar."
+                        .into(),
+                ));
                 open(&path, &backup_folder).await
             }
             opened => opened,
@@ -444,9 +449,9 @@ pub fn prepare() -> Outcome {
         };
         ready.await.map_err(|error| {
             Problem::new(
-                format!(
-                    "Não consegui preparar o banco em {}: {error}",
-                    path.display()
+                failures::technical(
+                    &format!("Não consegui preparar o banco em {}", path.display()),
+                    error,
                 ),
                 Some(&path),
             )
@@ -471,27 +476,34 @@ fn not_opened(error: OpenError, path: &Path) -> Problem {
         OpenError::PutBack { .. } | OpenError::NotPutBack { .. }
     );
     let message = match error {
-        OpenError::PutBack { error, backup } => format!(
-            "Esta versão não conseguiu migrar o banco ({error}). O banco voltou exatamente \
-             como estava, a partir do Backup {}.",
-            backup.path.display()
-        ),
+        OpenError::PutBack { error, backup } => {
+            failures::note("could not migrate the database", error);
+            format!(
+                "Esta versão não conseguiu migrar o banco, que voltou exatamente como estava, a \
+                 partir do Backup {}. O detalhe técnico está no registro de erros.",
+                backup.path.display()
+            )
+        }
         OpenError::NotPutBack {
             error,
             backup,
             put_back,
-        } => format!(
-            "Esta versão não conseguiu migrar o banco ({error}) nem pôr de volta o Backup \
-             feito antes ({put_back}). Restaure {} em Configurações › Backup.",
-            backup.path.display()
+        } => {
+            failures::note("could not migrate the database", error);
+            failures::note("could not put the Backup back", put_back);
+            format!(
+                "Esta versão não conseguiu migrar o banco nem pôr de volta o Backup feito \
+                 antes. Restaure {} em Configurações › Backup.",
+                backup.path.display()
+            )
+        }
+        OpenError::NoBackupBeforeMigrating(error) => failures::technical(
+            "Não consegui fazer o Backup antes de migrar o banco, então não mexi nele. Confira a pasta de Backups",
+            &error,
         ),
-        OpenError::NoBackupBeforeMigrating(error) => format!(
-            "Não consegui fazer o Backup antes de migrar o banco, então não mexi nele. \
-             Confira a pasta de Backups e abra o app de novo: {error}"
-        ),
-        error => format!(
-            "Não consegui preparar o banco em {}: {error}",
-            path.display()
+        error => failures::technical(
+            &format!("Não consegui preparar o banco em {}", path.display()),
+            error,
         ),
     };
     Problem {

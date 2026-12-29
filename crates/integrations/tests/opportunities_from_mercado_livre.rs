@@ -10,7 +10,7 @@ use mascate_catalog::{
     Catalog, DemandCategory, MascateCategoryDraft, NewSupplierOffer, OpportunityFilter,
 };
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::{ManualClock, SequentialIds};
+use mascate_kernel::testing::{ManualClock, RecordedPauses, SequentialIds};
 use mascate_kernel::{Currency, Money, Percentage};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{Database, Secret, SecretStore, migrate};
@@ -74,7 +74,8 @@ fn a_supplier_offer_becomes_an_opportunity_priced_from_mercado_livre() {
             "/sites/MLB/listing_prices?price=103.23&listing_type_id=gold_special&category_id=MLB3697",
             "listing-prices.json",
         );
-        let mercado_livre = MercadoLivre::new(server.url(), "Mascate/test", store, clock);
+        let mercado_livre = MercadoLivre::new(server.url(), "Mascate/test", store, clock)
+            .with_pause(Arc::new(RecordedPauses::default()));
 
         let shop = catalog.add_supplier("Loja Fones").await.unwrap();
         catalog

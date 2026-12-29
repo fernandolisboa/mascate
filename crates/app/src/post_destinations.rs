@@ -11,6 +11,7 @@ use mascate_marketing::{ChannelKind, PostDestination, PostDestinations, PublishF
 
 use mascate_kernel::PlatformError;
 
+use crate::failures;
 use crate::{instagram, pinterest, telegram};
 
 /// Whether posts of a channel of `kind` go out through the app.
@@ -100,7 +101,7 @@ pub(crate) fn checks_fate(kind: ChannelKind) -> bool {
 pub(crate) fn fate_failure(kind: ChannelKind, error: &PlatformError) -> String {
     match kind {
         ChannelKind::Instagram => instagram::fate_failure(error),
-        _ => format!("Não consegui conferir: {error}"),
+        _ => failures::technical("Não consegui conferir", error),
     }
 }
 

@@ -14,9 +14,14 @@
 //! live in Commerce.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use futures::executor::block_on;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
@@ -38,8 +43,10 @@ use mascate_platform::default_owner_folder;
 
 use crate::ads;
 use crate::appearance::{Tokens, look};
+use crate::background::{self, Failure, Job, Party};
 use crate::catalog::{self, NO_DATABASE};
-use crate::forms::{Outcome, input, notice};
+use crate::failures;
+use crate::forms::{ChannelLine, Outcome, channel_report, input, notice};
 use crate::kit;
 use crate::layout;
 use crate::low_stock;
@@ -55,6 +62,7 @@ use crate::reputation;
 use crate::sales;
 use crate::sales_channels::{self, ChannelFilter, ChannelPorts};
 use crate::shopee_seller;
+use crate::side_by_side::joined;
 use crate::stock::product_label;
 use crate::stock_mirror;
 use crate::work_context;
@@ -73,25 +81,44 @@ pub fn orders(cx: &App) -> Option<Arc<Orders>> {
 #[derive(Default)]
 pub struct OrderSyncs {
     pub finished: u64,
-    /// Why the last one failed, until one goes through.
-    pub failure: Option<String>,
 }
 
 impl Global for OrderSyncs {}
 
-/// What one Order Sync did, with the Products its notifications name.
-pub struct Round {
-    pub synced: OrderSync,
-    /// The stock sent after the Orders.
-    pub sent: StockSend,
-    products: Vec<Product>,
-    /// Why a channel's Sync failed while the others went through.
-    failures: Vec<String>,
+/// What the Order Sync of one Sales Channel came to.
+pub struct ChannelRound {
+    pub kind: SalesChannelKind,
+    /// Absent on a channel whose Orders the app does not read.
+    pub orders: Option<Result<OrderSync, Failure>>,
+    pub fees: Option<Failure>,
+    pub releases: Option<Failure>,
 }
 
-/// What a round of Orders and stock came to: `None` when no channel is
-/// connected.
-pub type RoundOutcome = Result<Option<Round>, String>;
+/// What one round of Orders and stock did.
+pub struct Round {
+    /// Each connected channel, in the owner's order.
+    pub channels: Vec<ChannelRound>,
+    /// The stock sent after the Orders.
+    pub sent: StockSend,
+    /// Why the stock did not get to every listing.
+    pub stock: Vec<(Party, Failure)>,
+}
+
+/// `None` when no channel is connected.
+pub type RoundOutcome = Option<Round>;
+
+/// What a channel's Order Sync has to tell the owner, with the Products its
+/// notifications name.
+pub struct Arrived {
+    synced: OrderSync,
+    products: Vec<Product>,
+}
+
+/// One channel's answer about its Orders, or why there was none.
+pub struct Answer {
+    kind: SalesChannelKind,
+    orders: Result<Arrived, Failure>,
+}
 
 /// Why reading or saving the Orders failed, as the owner reads it.
 pub fn failure(error: &OrderError) -> String {
@@ -114,7 +141,7 @@ pub fn failure(error: &OrderError) -> String {
         OrderError::NoTracking => "Digite a transportadora e o código de rastreio, cada um com \
                                    até 64 caracteres."
             .into(),
-        error => format!("Não consegui ler ou gravar os pedidos no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar os pedidos no banco", error),
     }
 }
 
@@ -141,12 +168,12 @@ fn failure_on(kind: SalesChannelKind, error: &OrderError) -> String {
     }
 }
 
-/// Erases the buyer data past its time, then runs an Order Sync now and
-/// every few minutes after, for as long as the app runs, window open or
-/// not, each followed by a round of Automatic Repricing (#135), a Sync of
-/// the buyers' questions (#24) and, hourly, of the Reputation and the
-/// Reviews (#25) and the Promotions (#26). The first one covers the time
-/// the app was closed.
+/// Erases the buyer data past its time, then keeps each Sync running for as
+/// long as the app runs, window open or not: the Orders, each round of them
+/// followed by one of Automatic Repricing (#135), and apart from them the
+/// buyers' questions (#24) and, when due, the Reputation and the Reviews
+/// (#25), the Promotions (#26) and the ads (#27), so none waits for another
+/// (ADR 0042). The first Sync covers the time the app was closed.
 pub fn start_polling(cx: &mut App) {
     let Some(orders) = orders(cx) else {
         return;
@@ -154,36 +181,71 @@ pub fn start_polling(cx: &mut App) {
     cx.set_global(OrderSyncs::default());
     let executor = cx.background_executor().clone();
     cx.spawn(async move |cx| {
-        let erasing = orders.clone();
-        if let Err(error) = executor
-            .spawn(async move { erasing.erase_expired_buyer_data().await })
-            .await
-        {
-            mascate_platform::log_error!("could not erase the expired buyer data: {error}");
-        }
+        let erased = executor
+            .spawn(async move { orders.erase_expired_buyer_data().await })
+            .await;
+        let failed = erased.err().map(|error| {
+            let what = "Não consegui apagar os dados de compradores que passaram do prazo";
+            (Party::App, failures::technical(what, &error).into())
+        });
+        cx.update(|cx| background::ran(Job::BuyerData, failed.into_iter().collect(), cx));
+        // Only now: the first Sync writes to the same Orders.
+        cx.update(|cx| {
+            keep_syncing(cx, |cx| {
+                let round = sync_now(cx)?;
+                Some(cx.spawn(async move |cx| {
+                    let outcome = round.await;
+                    cx.update(|cx| finished(&outcome, cx));
+                    if let Some(round) = cx.update(repricing::sync_now) {
+                        let outcome = round.await;
+                        cx.update(|cx| repricing::finished(&outcome, cx));
+                    }
+                }))
+            });
+            keep_syncing(cx, |cx| {
+                let round = questions::sync_now(cx)?;
+                Some(cx.spawn(async move |cx| {
+                    let outcome = round.await;
+                    cx.update(|cx| questions::finished(&outcome, cx));
+                }))
+            });
+            keep_syncing(cx, |cx| {
+                let round = reputation::sync_now(cx, false)?;
+                Some(cx.spawn(async move |cx| {
+                    let outcome = round.await;
+                    cx.update(|cx| reputation::finished(&outcome, cx));
+                }))
+            });
+            keep_syncing(cx, |cx| {
+                let rounds = promotions::sync_now(cx, false)?;
+                Some(cx.spawn(async move |cx| {
+                    let rounds = rounds.await;
+                    cx.update(|cx| promotions::finished(&rounds, cx));
+                }))
+            });
+            keep_syncing(cx, |cx| {
+                let rounds = ads::sync_now(cx, false)?;
+                Some(cx.spawn(async move |cx| {
+                    let rounds = rounds.await;
+                    cx.update(|cx| ads::finished(&rounds, cx));
+                }))
+            });
+        });
+    })
+    .detach();
+}
+
+/// Runs `sync` now and again after the minutes the owner chose, each time
+/// once the one before is done.
+fn keep_syncing(cx: &mut App, sync: fn(&mut App) -> Option<Task<()>>) {
+    let Some(orders) = orders(cx) else {
+        return;
+    };
+    let executor = cx.background_executor().clone();
+    cx.spawn(async move |cx| {
         loop {
-            if let Some(round) = cx.update(sync_now) {
-                let outcome = round.await;
-                cx.update(|cx| finished(&outcome, cx));
-            }
-            if let Some(round) = cx.update(repricing::sync_now) {
-                repricing::finished(&round.await);
-            }
-            if let Some(round) = cx.update(questions::sync_now) {
-                let outcome = round.await;
-                cx.update(|cx| questions::finished(&outcome, cx));
-            }
-            if let Some(round) = cx.update(|cx| reputation::sync_now(cx, false)) {
-                let outcome = round.await;
-                cx.update(|cx| reputation::finished(&outcome, cx));
-            }
-            if let Some(round) = cx.update(|cx| promotions::sync_now(cx, false)) {
-                let outcome = round.await;
-                cx.update(|cx| promotions::finished(&outcome, cx));
-            }
-            if let Some(round) = cx.update(|cx| ads::sync_now(cx, false)) {
-                let outcome = round.await;
-                cx.update(|cx| ads::finished(&outcome, cx));
+            if let Some(running) = cx.update(sync) {
+                running.await;
             }
             let reading = orders.clone();
             let every = executor
@@ -209,131 +271,165 @@ pub fn sync_now(cx: &mut App) -> Option<Task<RoundOutcome>> {
         return None;
     };
     let reach = sales_channels::reach(cx);
-    Some(
-        cx.background_executor().spawn(async move {
-            round(&orders, &mirror, &catalog, &reach.connected().await).await
-        }),
-    )
+    let tell = announcer(cx);
+    Some(cx.background_executor().spawn(async move {
+        let channels = reach.connected().await;
+        round(&orders, &mirror, &catalog, &channels, tell).await
+    }))
 }
 
-/// An Order Sync of each of `channels`, in the owner's channel order, and
-/// only then the stock still to send: a send right after every channel's
-/// Orders never puts back on sale a unit a buyer took since the last Sync
-/// (ADR 0017, ADR 0033), so every stock send goes through here. `Ok(None)`
-/// when no channel is connected; a channel that fails leaves the others'
-/// Sync standing.
+/// Hands each channel's Orders, or why they failed, to the owner as soon as
+/// it answers: the round goes on while the others do.
+pub fn announcer(cx: &mut App) -> impl Fn(Answer) + Send + Sync + 'static {
+    let (tell, mut told) = mpsc::unbounded::<Answer>();
+    cx.spawn(async move |cx| {
+        while let Some(Answer { kind, orders }) = told.next().await {
+            cx.update(|cx| {
+                if let Ok(arrived) = &orders {
+                    notify(arrived, cx);
+                }
+                background::answered(Job::Orders, kind.into(), orders.err(), cx);
+                cx.default_global::<OrderSyncs>().finished += 1;
+            });
+        }
+    })
+    .detach();
+    move |answer| {
+        // Only fails once the app is closing.
+        let _ = tell.unbounded_send(answer);
+    }
+}
+
+/// An Order Sync of each of `channels`, all at once so a slow or failing
+/// one holds back no other (ADR 0042), each telling `answered` how it went
+/// and then asking for the Fees and Money Releases. The stock still
+/// to send goes only after every channel answered about its Orders: a send
+/// before that could put back on sale a unit a buyer took since the last
+/// Sync (ADR 0017, ADR 0033), so every stock send goes through here.
 pub async fn round(
     orders: &Orders,
     mirror: &StockMirror,
     catalog: &Catalog,
     channels: &[ChannelPorts],
+    answered: impl Fn(Answer) + Sync,
 ) -> RoundOutcome {
     if channels.is_empty() {
-        return Ok(None);
+        return None;
     }
-    let mut synced = OrderSync::default();
-    let mut failures = Vec::new();
-    let mut syncing = 0;
-    for channel in channels {
-        if let Some(channel_orders) = &channel.orders {
-            syncing += 1;
-            match orders.sync(channel_orders.as_ref()).await {
-                Ok(part) => add(&mut synced, part),
-                Err(OrderError::Platform(error)) => {
-                    failures.push(sales_channels::failure(channel.kind(), &error))
-                }
-                Err(error) => failures.push(on_channel(channel.kind(), &failure(&error), channels)),
-            }
-        }
-        if let Some(billing) = &channel.billing
-            && let Err(error) = orders.import_fees(billing.as_ref()).await
-        {
-            mascate_platform::log_error!("could not read the Orders' Fees: {error}");
-        }
-        if let Some(payments) = &channel.payments
-            && let Err(error) = orders.import_releases(payments.as_ref()).await
-        {
-            mascate_platform::log_error!("could not read the Orders' Money Releases: {error}");
-        }
-    }
-    for failure in &failures {
-        mascate_platform::log_error!("could not sync the Orders: {failure}");
-    }
-    let sent = match stock_mirror::send(mirror, channels).await {
-        Ok(sent) => sent,
-        Err(error) => {
-            mascate_platform::log_error!("could not send the listings' stock: {error}");
-            StockSend::default()
-        }
-    };
-    if syncing > 0 && failures.len() == syncing {
-        return Err(failures.join(" "));
-    }
-    let products = if synced.reached_reorder_point.is_empty() {
-        Vec::new()
-    } else {
-        catalog.products().await.unwrap_or_default()
-    };
-    Ok(Some(Round {
-        synced,
+    let answered = &answered;
+    let (synced, stock) = thread::scope(|scope| {
+        // Each channel drops its end once its Orders are in, or panics.
+        let (answering, all_answered) = std::sync::mpsc::channel::<Infallible>();
+        let syncing: Vec<_> = channels
+            .iter()
+            .map(|channel| {
+                let answering = answering.clone();
+                scope.spawn(move || {
+                    block_on(sync_channel(orders, catalog, channel, answered, answering))
+                })
+            })
+            .collect();
+        drop(answering);
+        let sending = scope.spawn(move || {
+            let _ = all_answered.recv();
+            block_on(stock_mirror::send(mirror, channels))
+        });
+        let synced = syncing.into_iter().map(joined).collect();
+        (synced, joined(sending))
+    });
+    let (sent, stock) = stock;
+    Some(Round {
+        channels: synced,
         sent,
-        products,
-        failures,
-    }))
+        stock,
+    })
 }
 
-/// One channel's Sync added to the others'; the new Orders stay newest
-/// first.
-fn add(total: &mut OrderSync, part: OrderSync) {
-    total.read += part.read;
-    total.new += part.new;
-    total.changed += part.changed;
-    total.arrived.extend(part.arrived);
-    total
-        .arrived
-        .sort_by_key(|order| std::cmp::Reverse(order.sold.ordered_at));
-    total.taken += part.taken;
-    total.short += part.short;
-    total.sold_without_stock.extend(part.sold_without_stock);
-    total.sold_on_order.extend(part.sold_on_order);
-    total
-        .reached_reorder_point
-        .extend(part.reached_reorder_point);
-    total.restocked += part.restocked;
-}
-
-/// A failure of the app's own, named after its channel when more than one
-/// is connected.
-fn on_channel(kind: SalesChannelKind, text: &str, channels: &[ChannelPorts]) -> String {
-    if channels.len() > 1 {
-        format!("{}: {text}", kind.name())
-    } else {
-        text.to_owned()
-    }
-}
-
-/// Tells the owner what an Order Sync brought, and the screens that it ran.
-pub fn finished(outcome: &RoundOutcome, cx: &mut App) {
-    if let Ok(Some(round)) = outcome {
-        notify_arrived(&round.synced.arrived, cx);
-        for sold in &round.synced.sold_without_stock {
-            notify_sold_without_stock(sold, cx);
-        }
-        for sold in &round.synced.sold_on_order {
-            notify_sold_on_order(sold, cx);
-        }
-        for low in &round.synced.reached_reorder_point {
-            low_stock::notify(*low, &round.products, cx);
-        }
-    }
-    let failure = match outcome {
-        Ok(Some(round)) if !round.failures.is_empty() => Some(round.failures.join(" ")),
-        Ok(_) => None,
-        Err(failure) => Some(failure.clone()),
+/// One channel's part of a round; `answering` drops as soon as its Orders
+/// are in.
+async fn sync_channel(
+    orders: &Orders,
+    catalog: &Catalog,
+    channel: &ChannelPorts,
+    answered: &(impl Fn(Answer) + Sync),
+    answering: std::sync::mpsc::Sender<Infallible>,
+) -> ChannelRound {
+    let kind = channel.kind();
+    let failed = |error: OrderError| match &error {
+        OrderError::Platform(refused) => Failure::of(refused, failure_on(kind, &error)),
+        error => failure(error).into(),
     };
-    let syncs = cx.default_global::<OrderSyncs>();
-    syncs.finished += 1;
-    syncs.failure = failure;
+    let synced = match &channel.orders {
+        Some(port) => Some(orders.sync(port.as_ref()).await.map_err(failed)),
+        None => None,
+    };
+    drop(answering);
+    if let Some(synced) = &synced {
+        let orders = match synced {
+            Ok(synced) => Ok(Arrived {
+                synced: synced.clone(),
+                products: if synced.reached_reorder_point.is_empty() {
+                    Vec::new()
+                } else {
+                    catalog.products().await.unwrap_or_default()
+                },
+            }),
+            Err(failure) => Err(failure.clone()),
+        };
+        answered(Answer { kind, orders });
+    }
+    let fees = match &channel.billing {
+        Some(billing) => orders.import_fees(billing.as_ref()).await.err(),
+        None => None,
+    };
+    let releases = match &channel.payments {
+        Some(payments) => orders.import_releases(payments.as_ref()).await.err(),
+        None => None,
+    };
+    ChannelRound {
+        kind,
+        orders: synced,
+        fees: fees.map(failed),
+        releases: releases.map(failed),
+    }
+}
+
+/// Keeps what failed in a round for Hoje, and tells the screens it ran.
+pub fn finished(outcome: &RoundOutcome, cx: &mut App) {
+    let channels = outcome.iter().flat_map(|round| &round.channels);
+    let failed = |why: fn(&ChannelRound) -> Option<&Failure>| -> Vec<(Party, Failure)> {
+        channels
+            .clone()
+            .filter_map(|channel| Some((channel.kind.into(), why(channel)?.clone())))
+            .collect()
+    };
+    let orders = failed(|channel| channel.orders.as_ref()?.as_ref().err());
+    let fees = failed(|channel| channel.fees.as_ref());
+    let releases = failed(|channel| channel.releases.as_ref());
+    let stock = outcome
+        .iter()
+        .flat_map(|round| round.stock.clone())
+        .collect();
+    background::ran(Job::Orders, orders, cx);
+    background::ran(Job::Fees, fees, cx);
+    background::ran(Job::MoneyReleases, releases, cx);
+    background::ran(Job::Stock, stock, cx);
+    cx.default_global::<OrderSyncs>().finished += 1;
+}
+
+/// Tells the owner what one channel's Order Sync brought.
+fn notify(arrived: &Arrived, cx: &mut App) {
+    let Arrived { synced, products } = arrived;
+    notify_arrived(&synced.arrived, cx);
+    for sold in &synced.sold_without_stock {
+        notify_sold_without_stock(sold, cx);
+    }
+    for sold in &synced.sold_on_order {
+        notify_sold_on_order(sold, cx);
+    }
+    for low in &synced.reached_reorder_point {
+        low_stock::notify(*low, products, cx);
+    }
 }
 
 /// Above this many new Orders in one Sync, as after days closed, one
@@ -471,6 +567,44 @@ pub fn sold_text(order: &Order) -> String {
     text
 }
 
+/// What a round did with each channel's Orders, one line per channel, and
+/// each thing that failed with its own.
+pub fn round_lines(round: &Round) -> Vec<ChannelLine> {
+    let mut lines: Vec<ChannelLine> = Vec::new();
+    for channel in &round.channels {
+        let name = channel.kind.name().to_owned();
+        if let Some(synced) = &channel.orders {
+            let line = match synced {
+                Ok(synced) => Ok(synced_text(synced)),
+                Err(failure) => Err(failure.text.clone()),
+            };
+            lines.push((name.clone(), line));
+        }
+        // What stopped the Orders stops these too, and says so once.
+        let told = channel
+            .orders
+            .as_ref()
+            .and_then(|orders| orders.as_ref().err());
+        let fees = channel.fees.as_ref().filter(|why| Some(*why) != told);
+        let releases = channel.releases.as_ref().filter(|why| Some(*why) != told);
+        let unread =
+            |what: &str, why: &Failure| (name.clone(), Err(format!("não li {what}. {}", why.text)));
+        match (fees, releases) {
+            (Some(fees), Some(releases)) if fees == releases => {
+                lines.push(unread("as tarifas nem os repasses", fees));
+            }
+            _ => {
+                lines.extend(fees.map(|why| unread("as tarifas", why)));
+                lines.extend(releases.map(|why| unread("os repasses", why)));
+            }
+        }
+    }
+    for (party, failure) in &round.stock {
+        lines.push((party.name(), Err(failure.text.clone())));
+    }
+    lines
+}
+
 /// "3 pedidos novos. 2 itens baixados do estoque." What is still short
 /// shows on the screen, with its reason.
 fn synced_text(synced: &OrderSync) -> String {
@@ -523,9 +657,9 @@ pub fn print_label(
         std::fs::create_dir_all(&folder)
             .and_then(|()| std::fs::write(folder.join(&label.file_name), &label.pdf))
             .map_err(|error| {
-                format!(
-                    "Não consegui salvar a etiqueta em {}: {error}",
-                    folder.display()
+                failures::technical(
+                    &format!("Não consegui salvar a etiqueta em {}", folder.display()),
+                    &error,
                 )
             })?;
         Ok::<_, String>(folder.join(&label.file_name))
@@ -640,7 +774,7 @@ impl OrdersScreen {
             let tax = taxes
                 .rate()
                 .await
-                .map_err(|e| format!("Não consegui ler a alíquota de imposto: {e}"))?;
+                .map_err(|e| failures::technical("Não consegui ler a alíquota de imposto", &e))?;
             let ad_costs = ads::costs(product_ads.as_deref()).await?;
             Ok::<_, String>(Snapshot {
                 sales: orders
@@ -694,13 +828,12 @@ impl OrdersScreen {
             let _ = this.update(cx, |this, cx| {
                 this.syncing = false;
                 this.outcome = Some(match &outcome {
-                    Ok(Some(round)) => Outcome::Done(synced_text(&round.synced).into()),
-                    Ok(None) => Outcome::Failed(
+                    Some(round) => channel_report(round_lines(round)),
+                    None => Outcome::Failed(
                         "Conecte uma conta de vendedor em Configurações › Conexões para \
                          sincronizar."
                             .into(),
                     ),
-                    Err(error) => Outcome::Failed(error.clone().into()),
                 });
                 // Reads the Orders again, through the screen's observer.
                 finished(&outcome, cx);
@@ -1330,10 +1463,10 @@ impl Render for OrdersScreen {
         match &self.outcome {
             Some(outcome) => parts.notices.push(notice(outcome, cx)),
             None => parts.notices.extend(
-                cx.try_global::<OrderSyncs>()
-                    .and_then(|syncs| syncs.failure.clone())
+                background::texts(&[Job::Orders, Job::Fees, Job::MoneyReleases], context, cx)
+                    .into_iter()
                     .map(|error| {
-                        kit::error_notice(format!("O último Sync de pedidos falhou: {error}"), cx)
+                        kit::error_notice(format!("No último Sync de pedidos: {error}"), cx)
                             .into_any_element()
                     }),
             ),
@@ -1654,27 +1787,353 @@ mod tests {
                 .starts_with("Este pedido não está esperando envio")
         );
     }
+}
+
+/// A round of Orders and stock over fake channels, on a real database.
+#[cfg(test)]
+mod round_tests {
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, channel};
+
+    use chrono::NaiveDate;
+    use mascate_commerce::{
+        BilledOrder, ChannelBilling, ChannelCategory, ChannelListing, ChannelOrder, ChannelOrders,
+        ChannelStock, FeeBasis, ListingStatus, Listings, NewPurchaseLine, NewPurchaseOrder,
+        OnSalesChannel, PurchaseOrders, Receiving, SaleFee, SalesChannel,
+    };
+    use mascate_integrations::Connection;
+    use mascate_inventory::HOME_LOCATION;
+    use mascate_kernel::{Money, PlatformError};
+
+    use super::*;
+    use crate::testing::{Store, brl, late_order};
+
+    const PRODUCT: RecordId = RecordId::from_u128(0xf0);
+
+    /// A Sales Channel with one listing that shows 5 units of the 2 there
+    /// are, and one Order.
+    struct Shop {
+        kind: SalesChannelKind,
+        orders: Result<Vec<ChannelOrder>, PlatformError>,
+        fees: Result<(), PlatformError>,
+        stock: Result<(), PlatformError>,
+        /// Answers about the Orders only once told to.
+        waits_for: Option<Mutex<Receiver<()>>>,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Shop {
+        fn new(kind: SalesChannelKind, log: &Arc<Mutex<Vec<String>>>) -> Self {
+            Self {
+                kind,
+                orders: Ok(vec![late_order(kind.code(), "Fone Bluetooth", 90)]),
+                fees: Ok(()),
+                stock: Ok(()),
+                waits_for: None,
+                log: log.clone(),
+            }
+        }
+
+        fn note(&self, what: &str) {
+            let line = format!("{}: {what}", self.kind.name());
+            self.log.lock().unwrap().push(line);
+        }
+
+        fn ports(self) -> ChannelPorts {
+            let shop = Arc::new(self);
+            ChannelPorts {
+                connection: Connection::MercadoLivre,
+                listings: shop.clone(),
+                orders: Some(shop.clone()),
+                billing: Some(shop),
+                payments: None,
+                labels: None,
+                shipments: None,
+                publisher: None,
+                repricing: None,
+                quality: None,
+                promotions: None,
+                ads: None,
+                availability: None,
+            }
+        }
+    }
+
+    impl OnSalesChannel for Shop {
+        fn sales_channel(&self) -> SalesChannelKind {
+            self.kind
+        }
+    }
+
+    impl ChannelOrders for Shop {
+        fn orders_changed_since(&self, _: Timestamp) -> Result<Vec<ChannelOrder>, PlatformError> {
+            if let Some(told) = &self.waits_for {
+                told.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(20))
+                    .expect("the other channel's Orders were held back");
+            }
+            self.note("orders");
+            self.orders.clone()
+        }
+    }
+
+    impl ChannelBilling for Shop {
+        fn billed_fees(&self, _: &[String]) -> Result<Vec<BilledOrder>, PlatformError> {
+            self.fees.clone().map(|()| Vec::new())
+        }
+    }
+
+    impl SalesChannel for Shop {
+        fn listing_ids(&self) -> Result<Vec<String>, PlatformError> {
+            Ok(vec![format!("{}-1", self.kind.code())])
+        }
+
+        fn listings(&self, ids: &[String]) -> Result<Vec<ChannelListing>, PlatformError> {
+            let listing = |id: &String| ChannelListing {
+                id: id.clone(),
+                variation: None,
+                title: "Fone Bluetooth".into(),
+                price: brl(90),
+                available_quantity: 5,
+                status: ListingStatus::Active,
+                link: None,
+                listing_type: None,
+                category: None,
+                seller_sku: None,
+            };
+            Ok(ids.iter().map(listing).collect())
+        }
+
+        fn set_stock(&self, _: &str, _: &[ChannelStock]) -> Result<(), PlatformError> {
+            self.note("stock");
+            self.stock.clone()
+        }
+
+        fn sale_fee(&self, _: &FeeBasis, _: Money) -> Result<SaleFee, PlatformError> {
+            unreachable!("a round asks for no sale fee")
+        }
+
+        fn set_price(&self, _: &str, _: Money) -> Result<(), PlatformError> {
+            unreachable!("a round changes no price")
+        }
+
+        fn pause(&self, _: &str) -> Result<(), PlatformError> {
+            unreachable!("a round pauses nothing")
+        }
+
+        fn activate(&self, _: &str) -> Result<(), PlatformError> {
+            unreachable!("a round reactivates nothing")
+        }
+
+        fn category(&self, _: &str) -> Result<ChannelCategory, PlatformError> {
+            unreachable!("a round reads no category")
+        }
+    }
+
+    /// Two units on hand, each shop's listing linked to them, then a round.
+    async fn round_over(shops: Vec<Shop>, answered: impl Fn(Answer) + Sync) -> Round {
+        let store = Store::selling_and_promoting().await;
+        let (database, clock, ids) = (&store.database, &store.clock, &store.ids);
+        let purchases = PurchaseOrders::new(
+            database.clone(),
+            store.inventory.clone(),
+            clock.clone(),
+            ids.clone(),
+        );
+        let bought = purchases
+            .create(NewPurchaseOrder {
+                supplier: RecordId::from_u128(0x5),
+                ordered_on: NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+                freight: brl(0),
+                lines: vec![NewPurchaseLine {
+                    product: PRODUCT,
+                    quantity: 2,
+                    unit_price: brl(20),
+                }],
+            })
+            .await
+            .unwrap();
+        let received = Receiving {
+            line: bought.lines[0].id,
+            quantity: 2,
+        };
+        purchases
+            .receive(bought.id, HOME_LOCATION, &[received])
+            .await
+            .unwrap();
+        let channels: Vec<ChannelPorts> = shops.into_iter().map(Shop::ports).collect();
+        let listings = Listings::new(database.clone(), clock.clone(), ids.clone());
+        for channel in &channels {
+            listings.sync(channel.listings.as_ref()).await.unwrap();
+        }
+        for listing in listings.listings().await.unwrap() {
+            listings.link(listing.id, PRODUCT).await.unwrap();
+        }
+        let mirror = StockMirror::new(
+            database.clone(),
+            store.inventory.clone(),
+            clock.clone(),
+            ids.clone(),
+        );
+        let catalog = Catalog::new(database.clone(), store.files(), clock.clone(), ids.clone());
+        round(&store.orders, &mirror, &catalog, &channels, answered)
+            .await
+            .unwrap()
+    }
 
     #[test]
-    fn the_syncs_of_every_channel_add_up() {
-        let mut total = OrderSync::default();
-        add(&mut total, sync(2, 1, 3, 0));
-        add(
-            &mut total,
-            OrderSync {
-                read: 4,
-                restocked: 1,
-                ..sync(1, 0, 1, 2)
-            },
-        );
+    fn a_slow_channel_holds_back_the_stock_but_no_other_channels_orders() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (tell, told) = channel();
+        let slow = Shop {
+            waits_for: Some(Mutex::new(told)),
+            ..Shop::new(SalesChannelKind::Amazon, &log)
+        };
+        let quick = Shop::new(SalesChannelKind::MercadoLivre, &log);
+
+        // Amazon answers only after Mercado Livre's Orders got to the owner.
+        let round = block_on(round_over(vec![slow, quick], |answer| {
+            assert_eq!(answer.orders.ok().unwrap().synced.new, 1);
+            let _ = tell.send(());
+        }));
 
         assert_eq!(
-            total,
-            OrderSync {
-                read: 4,
-                restocked: 1,
-                ..sync(3, 1, 4, 2)
-            }
+            log.lock().unwrap()[..2],
+            ["Mercado Livre: orders", "Amazon: orders"]
         );
+        assert_eq!((round.sent.sent, round.sent.failed), (2, 0));
+        let kinds: Vec<SalesChannelKind> =
+            round.channels.iter().map(|channel| channel.kind).collect();
+        assert_eq!(
+            kinds,
+            [SalesChannelKind::Amazon, SalesChannelKind::MercadoLivre]
+        );
+    }
+
+    #[test]
+    fn a_failing_channel_is_told_while_another_still_answers() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (tell, told) = channel();
+        let slow = Shop {
+            waits_for: Some(Mutex::new(told)),
+            ..Shop::new(SalesChannelKind::MercadoLivre, &log)
+        };
+        let refused = Shop {
+            orders: Err(PlatformError::Expired),
+            ..Shop::new(SalesChannelKind::Amazon, &log)
+        };
+        let failed = Mutex::new(Vec::new());
+
+        // Mercado Livre answers only after the refusal got to the owner.
+        block_on(round_over(vec![slow, refused], |answer| {
+            if let Err(failure) = answer.orders {
+                failed
+                    .lock()
+                    .unwrap()
+                    .push((answer.kind, failure.reconnect));
+                let _ = tell.send(());
+            }
+        }));
+
+        assert_eq!(*failed.lock().unwrap(), [(SalesChannelKind::Amazon, true)]);
+    }
+
+    #[test]
+    fn a_failing_channel_is_told_beside_what_the_others_brought() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let down = Shop {
+            orders: Err(PlatformError::Failed("Amazon answered 500".into())),
+            ..Shop::new(SalesChannelKind::Amazon, &log)
+        };
+        let up = Shop {
+            stock: Err(PlatformError::RateLimited),
+            ..Shop::new(SalesChannelKind::MercadoLivre, &log)
+        };
+
+        let round = block_on(round_over(vec![up, down], |_| {}));
+
+        let Outcome::Failed(text) = channel_report(round_lines(&round)) else {
+            panic!("a failure reads as a success");
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "Mercado Livre: 1 pedido novo.");
+        assert!(
+            lines[1].starts_with("Amazon: Não consegui falar com a Amazon agora."),
+            "{text}"
+        );
+        assert!(
+            lines[2]
+                .starts_with("Mercado Livre: 1 anúncio está no Mercado Livre com o estoque antigo"),
+            "{text}"
+        );
+        assert_eq!(lines.len(), 3, "{text}");
+        assert!(!text.contains("answered"), "{text}");
+    }
+
+    #[test]
+    fn a_refused_login_asks_to_reconnect_once_whatever_it_stopped() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let refused = Shop {
+            orders: Err(PlatformError::Expired),
+            stock: Err(PlatformError::Expired),
+            ..Shop::new(SalesChannelKind::Amazon, &log)
+        };
+
+        let round = block_on(round_over(vec![refused], |_| {}));
+
+        assert!(matches!(
+            &round.channels[0].orders,
+            Some(Err(failure)) if failure.reconnect
+        ));
+        assert!(round.stock[0].1.reconnect);
+        let Outcome::Failed(text) = channel_report(round_lines(&round)) else {
+            panic!("a failure reads as a success");
+        };
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains("Configurações › Conexões"), "{text}");
+    }
+
+    #[test]
+    fn fees_and_releases_stopped_by_one_reason_share_a_line() {
+        let down = || Some(Failure::from("Fora do ar.".to_owned()));
+        let round = Round {
+            channels: vec![ChannelRound {
+                kind: SalesChannelKind::MercadoLivre,
+                orders: Some(Ok(OrderSync::default())),
+                fees: down(),
+                releases: down(),
+            }],
+            sent: StockSend::default(),
+            stock: Vec::new(),
+        };
+
+        let Outcome::Failed(text) = channel_report(round_lines(&round)) else {
+            panic!("a failure reads as a success");
+        };
+        assert_eq!(
+            text.lines().last(),
+            Some("Mercado Livre: não li as tarifas nem os repasses. Fora do ar.")
+        );
+        assert_eq!(text.lines().count(), 2, "{text}");
+    }
+
+    #[test]
+    fn fees_that_fail_are_told_though_the_orders_came() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let unbilled = Shop {
+            fees: Err(PlatformError::Refused("sem acesso ao faturamento".into())),
+            ..Shop::new(SalesChannelKind::Shopee, &log)
+        };
+
+        let round = block_on(round_over(vec![unbilled], |_| {}));
+
+        assert!(round.channels[0].orders.as_ref().unwrap().is_ok());
+        let fees = round.channels[0].fees.as_ref().unwrap();
+        assert!(fees.text.contains("sem acesso ao faturamento"));
+        assert!(matches!(
+            channel_report(round_lines(&round)),
+            Outcome::Failed(text) if text.contains("não li as tarifas")
+        ));
     }
 }

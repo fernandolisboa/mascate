@@ -301,16 +301,13 @@ fn logging_in_again_opens_the_panel_in_the_window_and_the_next_reading_goes_thro
 }
 
 #[test]
-fn a_page_that_does_not_open_fails_with_the_browsers_words() {
+fn a_page_that_does_not_open_fails_without_the_browsers_technical_words() {
     let s = setup();
     s.devtools.fail_navigation("net::ERR_INTERNET_DISCONNECTED");
 
     let error = read(&s.panel).unwrap_err();
 
-    assert!(
-        matches!(&error, PlatformError::Failed(why) if why.contains("ERR_INTERNET_DISCONNECTED")),
-        "{error:?}"
-    );
+    assert_eq!(error, PlatformError::Failed("a página não abriu".into()));
     assert_eq!(
         s.devtools.tab_requests().last().unwrap(),
         "GET /json/close/T1"

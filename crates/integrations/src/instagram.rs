@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::answers::{https_link, page_on};
-use crate::posting::{before_sending, never_sent};
+use crate::posting::{before_sending, never_sent, unconfirmed, unsent};
 use crate::retry::{Attempt, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 use answers::{
     Account, ContainerAnswer, Created, ErrorAnswer, GraphError, LimitAnswer, MeAnswer, MediaAnswer,
@@ -489,13 +489,13 @@ impl PostDestination for Instagram {
             Err(Posting::Login(error)) => Err(before_sending(error)),
             // An unanswered container publishes nothing.
             Err(Posting::NeverSent(why) | Posting::NoAnswer(why)) => {
-                Err(PublishFailure::NotSent(why))
+                Err(unsent("o Instagram", &why))
             }
             Err(Posting::Refused(refusal)) => Err(match refusal {
                 Refusal::Expired => PublishFailure::Expired,
                 Refusal::Throttled => PublishFailure::RateLimited,
                 Refusal::QuotaUsed => PublishFailure::QuotaUsed,
-                Refusal::Transient(why) => PublishFailure::NotSent(why),
+                Refusal::Transient(why) => unsent("o Instagram", &why),
                 Refusal::Refused(why) => PublishFailure::Refused(why),
             }),
         }
@@ -523,14 +523,14 @@ impl PostDestination for Instagram {
         let media = match published {
             Ok(media) => media.id,
             Err(Posting::Login(error)) => return Err(before_sending(error)),
-            Err(Posting::NeverSent(why)) => return Err(PublishFailure::NotSent(why)),
-            Err(Posting::NoAnswer(why)) => return Err(PublishFailure::Unconfirmed(why)),
+            Err(Posting::NeverSent(why)) => return Err(unsent("o Instagram", &why)),
+            Err(Posting::NoAnswer(why)) => return Err(unconfirmed("o Instagram", why)),
             Err(Posting::Refused(refusal)) => {
                 return Err(match refusal {
                     Refusal::Expired => PublishFailure::Expired,
                     Refusal::Throttled => PublishFailure::RateLimited,
                     Refusal::QuotaUsed => PublishFailure::QuotaUsed,
-                    Refusal::Transient(why) => PublishFailure::Unconfirmed(why),
+                    Refusal::Transient(why) => unconfirmed("o Instagram", why),
                     Refusal::Refused(why) => PublishFailure::Refused(why),
                 });
             }

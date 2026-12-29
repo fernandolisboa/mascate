@@ -26,12 +26,15 @@ use mascate_finance::Taxes;
 use mascate_kernel::{Currency, Money, RecordId, SalesChannelKind, parse_amount};
 
 use crate::appearance::look;
+use crate::background::{self, Failure, Job};
 use crate::catalog;
+use crate::failures;
 use crate::forms::{Outcome, amount_text, input, notice};
 use crate::kit;
 use crate::listings::{breakdown_line, channel_failure, price_failure};
 use crate::pricing;
 use crate::sales_channels::{self, ChannelPorts, ChannelRepricing};
+use crate::side_by_side::side_by_side;
 
 /// The app's Automatic Repricing; absent when the database did not open.
 pub struct AppRepricing(pub Arc<Repricing>);
@@ -48,7 +51,7 @@ pub struct RepricingOutcome {
     /// Prices the app sent to follow a featured offer.
     pub sent: usize,
     /// Why a channel, or a listing on it, failed; the others went on.
-    pub failures: Vec<String>,
+    pub failures: Vec<(SalesChannelKind, Failure)>,
 }
 
 /// A round of Automatic Repricing off the UI thread, right after an Order
@@ -77,51 +80,79 @@ pub async fn round(
     taxes: &Taxes,
     channels: &[ChannelPorts],
 ) -> RepricingOutcome {
+    let parts = side_by_side(channels, |channel| {
+        reprice_on(repricing, catalog, taxes, channel)
+    });
     let mut outcome = RepricingOutcome::default();
-    for channel in channels {
-        let kind = channel.kind();
-        let done = match &channel.repricing {
-            None => continue,
-            Some(ChannelRepricing::Automation(port)) => {
-                repricing.check_automations(port.as_ref()).await
-            }
-            Some(ChannelRepricing::FeaturedOffer(port)) => {
-                match pricing::assumptions(catalog, taxes).await {
-                    Ok(assumptions) => {
-                        repricing
-                            .follow_featured_offers(
-                                port.as_ref(),
-                                channel.listings.as_ref(),
-                                assumptions,
-                            )
-                            .await
-                    }
-                    Err(error) => {
-                        outcome.failures.push(error);
-                        continue;
-                    }
-                }
-            }
-        };
-        match done {
-            Ok(done) => {
-                outcome.sent += done.sent;
-                outcome.failures.extend(
-                    done.failed
-                        .iter()
-                        .map(|(_, error)| sales_channels::failure(kind, error)),
-                );
-            }
-            Err(error) => outcome.failures.push(failure(&error, kind, None, &[])),
-        }
+    for part in parts {
+        outcome.sent += part.sent;
+        outcome.failures.extend(part.failures);
     }
     outcome
 }
 
-pub fn finished(outcome: &RepricingOutcome) {
-    for failure in &outcome.failures {
-        mascate_platform::log_error!("automatic repricing: {failure}");
+/// One channel's part of a round.
+async fn reprice_on(
+    repricing: &Repricing,
+    catalog: &Catalog,
+    taxes: &Taxes,
+    channel: &ChannelPorts,
+) -> RepricingOutcome {
+    let kind = channel.kind();
+    let failed = |why: Failure| RepricingOutcome {
+        sent: 0,
+        failures: vec![(kind, why)],
+    };
+    let done = match &channel.repricing {
+        None => return RepricingOutcome::default(),
+        Some(ChannelRepricing::Automation(port)) => {
+            repricing.check_automations(port.as_ref()).await
+        }
+        Some(ChannelRepricing::FeaturedOffer(port)) => {
+            match pricing::assumptions(catalog, taxes).await {
+                Ok(assumptions) => {
+                    repricing
+                        .follow_featured_offers(
+                            port.as_ref(),
+                            channel.listings.as_ref(),
+                            assumptions,
+                        )
+                        .await
+                }
+                Err(error) => return failed(error.into()),
+            }
+        }
+    };
+    match done {
+        Ok(done) => RepricingOutcome {
+            sent: done.sent,
+            failures: done
+                .failed
+                .iter()
+                .map(|(_, error)| {
+                    let why = sales_channels::failure(kind, error);
+                    (kind, Failure::of(error, why))
+                })
+                .collect(),
+        },
+        Err(error) => {
+            let why = failure(&error, kind, None, &[]);
+            failed(match &error {
+                RepricingError::Platform(refused) => Failure::of(refused, why),
+                _ => why.into(),
+            })
+        }
     }
+}
+
+/// Keeps what failed in a round for Hoje.
+pub fn finished(outcome: &RepricingOutcome, cx: &mut App) {
+    let failures = outcome
+        .failures
+        .iter()
+        .map(|(kind, failure)| ((*kind).into(), failure.clone()))
+        .collect();
+    background::ran(Job::Repricing, failures, cx);
 }
 
 /// " 2 preços seguiram a oferta em destaque.": what a round adds to a Sync's
@@ -171,11 +202,14 @@ pub fn failure(
         RepricingError::Listing(error) => channel_failure(kind, error),
         RepricingError::Pricing(error) => match listing {
             Some(listing) => price_failure(error, kind, listing, products),
-            None => format!("Não consegui calcular a margem: {error}"),
+            None => failures::technical("Não consegui calcular a margem", error),
         },
         RepricingError::Platform(error) => sales_channels::failure(kind, error),
         RepricingError::Flag(_) | RepricingError::Unreadable(_) | RepricingError::Sql(_) => {
-            format!("Não consegui ler ou gravar a reprecificação no banco: {error}")
+            failures::technical(
+                "Não consegui ler ou gravar a reprecificação no banco",
+                error,
+            )
         }
     }
 }
@@ -199,7 +233,13 @@ pub fn status_text(kind: SalesChannelKind, repriced: &RepricedListing) -> String
         RepricingStatus::Paused(why) if why.is_empty() => {
             format!("Pausada {}.", sales_channels::by(kind))
         }
-        RepricingStatus::Paused(why) => format!("Pausada {}: {why}", sales_channels::by(kind)),
+        RepricingStatus::Paused(why) => {
+            format!(
+                "Pausada {}: {}.",
+                sales_channels::by(kind),
+                failures::reason(why)
+            )
+        }
         RepricingStatus::NoCompetition => {
             "Nenhuma outra oferta disputa o destaque; o preço fica como está.".into()
         }
@@ -740,7 +780,7 @@ mod tests {
                     None
                 )
             ),
-            "Pausada pelo Mercado Livre: Item paused message"
+            "Pausada pelo Mercado Livre: a explicação está em Configurações › Registro de erros."
         );
         let amazon = SalesChannelKind::Amazon;
         assert_eq!(

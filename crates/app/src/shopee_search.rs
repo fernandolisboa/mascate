@@ -27,6 +27,7 @@ use crate::affiliate_links::{
 use crate::appearance::look;
 use crate::catalog;
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::found_offers;
 use crate::kit;
@@ -291,7 +292,8 @@ impl ShopeeSearch {
                     Ok(channels) => panel.channels = channels,
                     Err(error) => {
                         panel.outcome = Some(Outcome::Failed(
-                            format!("Não consegui ler os canais de divulgação: {error}").into(),
+                            failures::technical("Não consegui ler os canais de divulgação", &error)
+                                .into(),
                         ))
                     }
                 }

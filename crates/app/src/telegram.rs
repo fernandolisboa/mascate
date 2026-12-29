@@ -10,6 +10,7 @@ use mascate_marketing::{DestinationCheck, DestinationStanding, PublishFailure};
 use mascate_platform::{Build, Environment};
 
 use crate::connections::AppConnections;
+use crate::failures;
 
 /// The Bot API's adapter.
 pub struct AppTelegram(pub Arc<Telegram>);
@@ -93,10 +94,11 @@ pub fn check_failure(error: &PlatformError) -> String {
             "O Telegram pediu para esperar. Confira de novo daqui a um minuto.".into()
         }
         PlatformError::Refused(why) => format!(
-            "O Telegram recusou: {why}. Confira o chat do canal e se o bot foi adicionado a ele."
+            "O Telegram recusou: {}. Confira o chat do canal e se o bot foi adicionado a ele.",
+            failures::reason(why)
         ),
         PlatformError::NotFound => "O Telegram não achou o canal.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com o Telegram: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("o Telegram", why),
     }
 }
 
@@ -110,8 +112,9 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
                                     token atual em Configurações › Conexões › Telegram."
             .into(),
         PublishFailure::Refused(why) => format!(
-            "Nada saiu: o Telegram recusou o post ({why}). Confira o canal e se o bot pode \
-             publicar nele."
+            "Nada saiu: o Telegram recusou o post ({}). Confira o canal e se o bot pode \
+             publicar nele.",
+            failures::reason(why)
         ),
         PublishFailure::RateLimited => {
             "Nada saiu: o Telegram pediu para esperar mais do que o app espera. Publique de \
@@ -123,11 +126,12 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
              de novo mais tarde."
                 .into()
         }
-        PublishFailure::NotSent(why) => format!("Nada saiu: {why}."),
-        PublishFailure::Unconfirmed(why) => format!(
-            "O post pode ter saído: o pedido chegou ao Telegram, mas a resposta não ({why}). \
+        PublishFailure::NotSent(why) => format!("Nada saiu: {}.", failures::reason(why)),
+        PublishFailure::Unconfirmed(_) => {
+            "O post pode ter saído: o pedido chegou ao Telegram, mas a resposta não. \
              Confira o canal antes de publicar de novo."
-        ),
+                .into()
+        }
         PublishFailure::Interrupted => "O post pode ter saído: o app fechou enquanto ele era \
                                         enviado. Confira o canal antes de publicar de novo."
             .into(),

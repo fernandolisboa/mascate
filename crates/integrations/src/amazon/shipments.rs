@@ -48,7 +48,7 @@ impl ChannelShipments for Amazon {
             .map(|fulfillment| fulfillment.fulfillment_status.as_str());
         if items.is_empty() || !matches!(status, Some("UNSHIPPED" | "PARTIALLY_SHIPPED")) {
             return Err(PlatformError::Refused(
-                "Amazon has nothing left to ship in this Order".into(),
+                "a Amazon não tem mais nada a enviar neste pedido".into(),
             ));
         }
         // Unique within the Order, and only positive numbers.

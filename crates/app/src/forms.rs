@@ -72,6 +72,29 @@ pub fn notice(outcome: &Outcome, cx: &App) -> AnyElement {
     }
 }
 
+/// What a Sync did on one channel, under the channel's name, or why not.
+pub(crate) type ChannelLine = (String, Result<String, String>);
+
+/// What a Sync the owner ran did, channel by channel (#254), one line each,
+/// in red when any of them failed. The same failure on the same channel
+/// says so once.
+pub(crate) fn channel_report(lines: Vec<ChannelLine>) -> Outcome {
+    let failed = lines.iter().any(|(_, line)| line.is_err());
+    let mut shown: Vec<String> = Vec::new();
+    for (name, Ok(text) | Err(text)) in lines {
+        let line = format!("{name}: {text}");
+        if !shown.contains(&line) {
+            shown.push(line);
+        }
+    }
+    let text = shown.join("\n");
+    if failed {
+        Outcome::Failed(text.into())
+    } else {
+        Outcome::Done(text.into())
+    }
+}
+
 /// "1 venda", "3 vendas".
 pub(crate) fn count(count: usize, one: &str, many: &str) -> String {
     match count {

@@ -7,6 +7,7 @@ use std::path::Path;
 
 use mascate_kernel::PlatformError;
 use mascate_marketing::PublishFailure;
+use mascate_platform::log_error;
 
 /// A failure before the post's request left, getting the login or reading
 /// what the destination needs first: nothing went out.
@@ -15,9 +16,27 @@ pub(crate) fn before_sending(error: PlatformError) -> PublishFailure {
         PlatformError::NotConnected => PublishFailure::NotConnected,
         PlatformError::Expired => PublishFailure::Expired,
         PlatformError::RateLimited => PublishFailure::RateLimited,
-        PlatformError::Refused(why) | PlatformError::Failed(why) => PublishFailure::NotSent(why),
-        PlatformError::NotFound => PublishFailure::NotSent(error.to_string()),
+        PlatformError::Refused(why) => PublishFailure::NotSent(why),
+        PlatformError::Failed(why) => unsent("o destino do post", &why),
+        PlatformError::NotFound => {
+            PublishFailure::NotSent("o destino do post não encontrou a sua conta".into())
+        }
     }
+}
+
+/// A post that did not leave because `whom` could not be reached: the owner
+/// reads that, and `why` goes to the error log.
+pub(crate) fn unsent(whom: &str, why: &str) -> PublishFailure {
+    log_error!("nothing was published, {whom} did not answer: {why}");
+    PublishFailure::NotSent(format!(
+        "não consegui falar com {whom}; confira a internet e publique de novo"
+    ))
+}
+
+/// A post whose request left and got no answer to use from `whom`.
+pub(crate) fn unconfirmed(whom: &str, why: String) -> PublishFailure {
+    log_error!("a post may be out, {whom} did not confirm it: {why}");
+    PublishFailure::Unconfirmed(why)
 }
 
 /// Whether ureq failed before any of the request left: the address did
@@ -76,7 +95,8 @@ pub(crate) fn read_photo(
         }
     };
     let unreadable = |error: std::io::Error| {
-        PublishFailure::NotSent(format!("não consegui ler a foto: {error}"))
+        log_error!("could not read the photo of a post: {error}");
+        PublishFailure::NotSent("não consegui abrir o arquivo da foto; escolha outra foto".into())
     };
     if std::fs::metadata(path).map_err(unreadable)?.len() > max_bytes {
         return Err(PublishFailure::NotSent(format!(

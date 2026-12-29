@@ -11,7 +11,7 @@ use futures::executor::block_on;
 use mascate_commerce::{ListingAvailability, ListingError, Listings, OnOrderTerms};
 use mascate_integrations::MercadoLivre;
 use mascate_kernel::PlatformError;
-use mascate_kernel::testing::{ManualClock, SequentialIds};
+use mascate_kernel::testing::{ManualClock, RecordedPauses, SequentialIds};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{Database, Secret, SecretStore, migrate};
 
@@ -57,7 +57,8 @@ impl Fake {
         let clock = Arc::new(ManualClock::at(
             Utc.with_ymd_and_hms(2026, 10, 28, 12, 0, 0).unwrap(),
         ));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock.clone());
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock.clone())
+            .with_pause(Arc::new(RecordedPauses::default()));
         server.serve("/oauth/token", 200, fixture("token.json"));
         server.serve(ITEM, 200, fixture("item-MLB4100000001.json"));
         server.serve(SALE_TERMS, 200, fixture("category-sale-terms-MLB3697.json"));

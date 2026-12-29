@@ -8,6 +8,7 @@ use mascate_integrations::{ConnectionState, MercadoLivre};
 use mascate_kernel::{PlatformError, SalesChannelKind};
 use mascate_platform::{Build, Environment};
 
+use crate::failures;
 use crate::sales_channels;
 
 /// Mercado Livre's adapter, shared by the screens that read it.
@@ -67,10 +68,11 @@ pub fn login_failure(error: &PlatformError) -> String {
             "Salve o Client ID e o Client Secret antes de entrar no Mercado Livre.".into()
         }
         PlatformError::Refused(why) => format!(
-            "O Mercado Livre recusou o código ({why}). Ele vale uma vez só, por poucos minutos, \
+            "O Mercado Livre recusou o código ({}). Ele vale uma vez só, por poucos minutos, \
              e só para o endereço cadastrado na aplicação do DevCenter: clique em Entrar no \
              Mercado Livre de novo e cole o endereço novo. Se o motivo for a aplicação, confira \
-             o Client ID e o Client Secret."
+             o Client ID e o Client Secret.",
+            failures::reason(why)
         ),
         PlatformError::RateLimited => {
             "O Mercado Livre pediu para esperar. Tente de novo daqui a alguns minutos.".into()

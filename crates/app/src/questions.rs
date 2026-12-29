@@ -20,7 +20,7 @@ use gpui_kit::{Window, div, px};
 use mascate_catalog::Catalog;
 use mascate_commerce::Listings;
 use mascate_integrations::{Connection, ConnectionState};
-use mascate_kernel::{PlatformError, RecordId, Timestamp};
+use mascate_kernel::{PlatformError, RecordId, SalesChannelKind, Timestamp};
 use mascate_marketing::{
     ANSWER_MAX_CHARS, AnswerRequest, ChannelQuestion, DEADLINE_VARIABLE, MAX_DISPATCH_DAYS,
     NewReplyTemplate, PRODUCT_VARIABLE, Question, QuestionError, QuestionSettings, QuestionStatus,
@@ -28,8 +28,10 @@ use mascate_marketing::{
 };
 
 use crate::appearance::{Tokens, look};
+use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
@@ -90,7 +92,7 @@ pub fn failure(error: &QuestionError) -> String {
         QuestionError::InvalidSettings => {
             format!("O prazo de despacho vai de 1 a {MAX_DISPATCH_DAYS} dias úteis.")
         }
-        error => format!("Não consegui ler ou gravar as perguntas no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar as perguntas no banco", error),
     }
 }
 
@@ -130,7 +132,7 @@ pub(crate) async fn product_names(
 
 /// Runs a Sync of questions off the UI thread. `Ok(None)` when the
 /// Connection is not up.
-pub fn sync_now(cx: &mut App) -> Option<Task<Result<Option<Round>, String>>> {
+pub fn sync_now(cx: &mut App) -> Option<Task<Result<Option<Round>, Failure>>> {
     let (Some(questions), Some(channel), Some(listings), Some(catalog)) = (
         questions(cx),
         mercado_livre::adapter(cx),
@@ -147,7 +149,7 @@ pub fn sync_now(cx: &mut App) -> Option<Task<Result<Option<Round>, String>>> {
         let synced = questions
             .sync(channel.as_ref())
             .await
-            .map_err(|e| failure(&e))?;
+            .map_err(|e| sync_failure(&e))?;
         let names = if synced.arrived.is_empty() {
             BTreeMap::new()
         } else {
@@ -157,15 +159,23 @@ pub fn sync_now(cx: &mut App) -> Option<Task<Result<Option<Round>, String>>> {
     }))
 }
 
+/// Why a Sync failed, with whether the login did it.
+fn sync_failure(error: &QuestionError) -> Failure {
+    match error {
+        QuestionError::Platform(refused) => Failure::of(refused, failure(error)),
+        error => failure(error).into(),
+    }
+}
+
 /// Tells the owner about the questions that arrived, and the screens that
 /// a Sync ran.
-pub fn finished(outcome: &Result<Option<Round>, String>, cx: &mut App) {
+pub fn finished(outcome: &Result<Option<Round>, Failure>, cx: &mut App) {
     if let Ok(Some(round)) = outcome {
         notify_arrived(&round.synced.arrived, &round.names, cx);
     }
-    if let Err(error) = outcome {
-        mascate_platform::log_error!("could not sync the questions: {error}");
-    }
+    let failed = outcome.as_ref().err().cloned();
+    let failed = failed.map(|failure| (SalesChannelKind::MercadoLivre.into(), failure));
+    background::ran(Job::Questions, failed.into_iter().collect(), cx);
     cx.default_global::<QuestionSyncs>().finished += 1;
 }
 
@@ -404,7 +414,7 @@ impl QuestionsScreen {
                     Ok(None) => {
                         Outcome::Failed(mercado_livre::failure(&PlatformError::NotConnected).into())
                     }
-                    Err(error) => Outcome::Failed(error.clone().into()),
+                    Err(error) => Outcome::Failed(error.text.clone().into()),
                 });
                 finished(&outcome, cx);
                 cx.notify();

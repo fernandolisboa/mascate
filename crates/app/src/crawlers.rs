@@ -18,6 +18,8 @@ use mascate_integrations::{
 use mascate_kernel::{PlatformError, SalesChannelKind, Timestamp};
 use mascate_platform::{Build, Environment, Flag, FlagError, Flags};
 
+use crate::failures;
+
 /// The engine every crawler shares, so turns, memory and breakers hold per
 /// host, the sites Ofertas can search with it and where the Hotmart
 /// vitrine is.
@@ -224,12 +226,12 @@ pub fn until_text(until: Timestamp) -> String {
 pub fn failure(the_site: &str, error: &PlatformError) -> String {
     let site = capitalized(the_site);
     match error {
-        PlatformError::Refused(why) => format!("Não li a busca: {why}."),
+        PlatformError::Refused(why) => format!("Não li a busca: {}.", failures::reason(why)),
         PlatformError::NotFound => format!("{site} não tem página para essa busca."),
         PlatformError::RateLimited => {
             format!("Há buscas demais na fila para {the_site}; espere um pouco e busque de novo.")
         }
-        PlatformError::Failed(why) => format!("Não consegui falar com {the_site}: {why}"),
+        PlatformError::Failed(why) => failures::unreachable(the_site, why),
         PlatformError::NotConnected | PlatformError::Expired => {
             format!("{site} não respondeu à busca.")
         }

@@ -4,6 +4,7 @@ use gpui_kit::{AnyElement, Entity, SharedString, Subscription, Window, div};
 
 use crate::affiliation_alerts::AffiliationAlertsArea;
 use crate::appearance::look;
+use crate::background::BackgroundFailuresArea;
 use crate::backups;
 use crate::event_alerts::EventAlertsArea;
 use crate::layout;
@@ -21,6 +22,7 @@ use crate::work_context::WorkContext;
 /// One part of Hoje that may need attention.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Area {
+    Background,
     Orders,
     Questions,
     Reputation,
@@ -31,7 +33,8 @@ enum Area {
 }
 
 impl Area {
-    const ALL: [Area; 7] = [
+    const ALL: [Area; 8] = [
+        Area::Background,
         Area::Orders,
         Area::Questions,
         Area::Reputation,
@@ -42,8 +45,9 @@ impl Area {
     ];
 
     /// Whether the area shows in `context` (ADR 0037, decision 3): an area
-    /// wherever its screen does, and the Sales Events, which every seller
-    /// and affiliate plans around, always.
+    /// wherever its screen does, and always the Sales Events, which every
+    /// seller and affiliate plans around, and what failed in the background,
+    /// which picks what to show by itself.
     fn shows_in(self, context: WorkContext) -> bool {
         match self {
             Area::Orders => Place::Orders.shows_in(context),
@@ -51,12 +55,13 @@ impl Area {
             Area::Reputation | Area::OnOrderRisk => Place::Reputation.shows_in(context),
             Area::LowStock => Place::Stock.shows_in(context),
             Area::Affiliations => Place::Prospects.shows_in(context),
-            Area::SalesEvents => true,
+            Area::Background | Area::SalesEvents => true,
         }
     }
 }
 
-/// The first screen: what needs attention today (Orders to dispatch or
+/// The first screen: what needs attention today (what failed in the
+/// background and the logins to redo, Orders to dispatch or
 /// returns to receive, questions waiting for an answer, tools the
 /// Reputation unlocked, low Reviews, the Reputation close to losing the
 /// green while On-Order Listings sell, low stock, Affiliation Requests to
@@ -67,6 +72,7 @@ pub struct Home {
     /// Why the database is not ready, if it isn't.
     problem: Option<SharedString>,
     update: Entity<UpdateNotice>,
+    pub background: Entity<BackgroundFailuresArea>,
     pub order_alerts: Entity<OrderAlertsArea>,
     pub question_alerts: Entity<QuestionAlertsArea>,
     pub reputation_alerts: Entity<ReputationAlertsArea>,
@@ -80,6 +86,7 @@ pub struct Home {
 
 impl Home {
     pub fn new(problem: Option<SharedString>, cx: &mut Context<Self>) -> Self {
+        let background = cx.new(BackgroundFailuresArea::new);
         let low_stock = cx.new(LowStockArea::new);
         let order_alerts = cx.new(OrderAlertsArea::new);
         let question_alerts = cx.new(QuestionAlertsArea::new);
@@ -89,6 +96,7 @@ impl Home {
         let event_alerts = cx.new(EventAlertsArea::new);
         // Whether anything needs attention decides what the screen shows.
         let subscriptions = vec![
+            cx.observe(&background, |_, _, cx| cx.notify()),
             cx.observe(&low_stock, |_, _, cx| cx.notify()),
             cx.observe(&order_alerts, |_, _, cx| cx.notify()),
             cx.observe(&question_alerts, |_, _, cx| cx.notify()),
@@ -100,6 +108,7 @@ impl Home {
         Self {
             problem,
             update: cx.new(UpdateNotice::new),
+            background,
             order_alerts,
             question_alerts,
             reputation_alerts,
@@ -114,6 +123,7 @@ impl Home {
 
     /// Reads what needs attention again, as when the screen comes into view.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.background.update(cx, BackgroundFailuresArea::refresh);
         self.order_alerts.update(cx, OrderAlertsArea::refresh);
         self.question_alerts.update(cx, QuestionAlertsArea::refresh);
         self.reputation_alerts
@@ -134,7 +144,8 @@ impl Render for Home {
                 SharedString::from("Nada precisa da sua atenção agora"),
                 SharedString::from(
                     "Pedidos, perguntas, avaliações baixas, estoque baixo, afiliações sem \
-                     resposta e datas de venda chegando vão aparecer aqui.",
+                     resposta, datas de venda chegando e o que falhar em segundo plano vão \
+                     aparecer aqui.",
                 ),
             ),
             Some(problem) => ("O app não conseguiu iniciar".into(), problem.clone()),
@@ -147,6 +158,10 @@ impl Render for Home {
             .into_iter()
             .filter(|area| area.shows_in(context))
             .map(|area| match area {
+                Area::Background => (
+                    self.background.read(cx).is_empty_in(context, cx),
+                    self.background.clone().into_any_element(),
+                ),
                 Area::Orders => (
                     self.order_alerts.read(cx).is_empty_in(context),
                     self.order_alerts.clone().into_any_element(),
@@ -228,7 +243,12 @@ mod tests {
         ] {
             assert_eq!(
                 shown(context),
-                [Area::Orders, Area::LowStock, Area::SalesEvents],
+                [
+                    Area::Background,
+                    Area::Orders,
+                    Area::LowStock,
+                    Area::SalesEvents
+                ],
                 "{}",
                 context.name()
             );
@@ -241,7 +261,7 @@ mod tests {
         ] {
             assert_eq!(
                 shown(context),
-                [Area::Affiliations, Area::SalesEvents],
+                [Area::Background, Area::Affiliations, Area::SalesEvents],
                 "{}",
                 context.name()
             );

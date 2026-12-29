@@ -37,8 +37,12 @@ use mascate_kernel::{
 use mascate_marketing::SellerTool;
 
 use crate::appearance::{Tokens, look};
+use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
-use crate::forms::{Choice, Outcome, Picker, day_text, input, notice, parse_day, picker, refill};
+use crate::failures;
+use crate::forms::{
+    Choice, Outcome, Picker, channel_report, day_text, input, notice, parse_day, picker, refill,
+};
 use crate::kit;
 use crate::layout;
 use crate::listings::{self, breakdown_line, listings, price_failure};
@@ -47,6 +51,7 @@ use crate::preferences;
 use crate::pricing;
 use crate::reputation::reputation;
 use crate::sales_channels::{self, ChannelPorts, of_channel, on, opening, to};
+use crate::side_by_side::side_by_side;
 
 /// The app's Promotions; absent when the database did not open.
 pub struct AppPromotions(pub Arc<Promotions>);
@@ -124,7 +129,7 @@ pub(crate) fn failure(
         ),
         PromotionError::Pricing(error) => match listing {
             Some(listing) => price_failure(error, channel, listing, products),
-            None => format!("Não consegui calcular a margem: {error}"),
+            None => failures::technical("Não consegui calcular a margem", error),
         },
         PromotionError::Platform(error) => sales_channels::failure(channel, error),
         PromotionError::Currencies(_) => "Os valores estão em moedas diferentes.".into(),
@@ -137,56 +142,69 @@ pub(crate) fn failure(
 pub(crate) fn minimum_failure(error: &PromotionError) -> String {
     match error {
         PromotionError::InvalidMinimum => "A margem mínima vai de 0 até menos de 100%.".into(),
-        error => format!("Não consegui ler ou gravar as promoções no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar as promoções no banco", error),
     }
 }
 
 /// Runs a Sync of the Promotions of every connected channel that has them,
-/// off the UI thread: when `forced`, or when its last one is an hour old.
-/// `Ok(None)` when none is connected or nothing was due; one channel
-/// failing leaves the others read.
-pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Result<Option<PromotionSync>, String>>> {
+/// all at once and off the UI thread: when `forced`, or when its last one
+/// is an hour old.
+pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Vec<PromotionRound>>> {
     let promotions = promotions(cx)?;
     let reach = sales_channels::reach(cx).only(|channel| channel.promotions.is_some());
     Some(cx.background_executor().spawn(async move {
-        let mut read: Option<PromotionSync> = None;
-        let mut failures = Vec::new();
-        for channel in reach.connected().await {
-            let (kind, Some(port)) = (channel.kind(), channel.promotions) else {
-                continue;
-            };
-            let why = |error: PromotionError| failure(&error, kind, None, &[]);
-            let synced = async {
-                if !forced && !promotions.is_due(kind).await? {
-                    return Ok(None);
-                }
-                promotions.sync(port.as_ref()).await.map(Some)
-            }
-            .await;
-            match synced {
-                Ok(Some(report)) => {
-                    let total = read.get_or_insert_with(PromotionSync::default);
-                    total.promotions += report.promotions;
-                    total.offers += report.offers;
-                    total.ended += report.ended;
-                }
-                Ok(None) => {}
-                Err(error) => failures.push(why(error)),
-            }
-        }
-        if failures.is_empty() {
-            Ok(read)
-        } else {
-            Err(failures.join(" "))
-        }
+        let channels = reach.connected().await;
+        side_by_side(&channels, |channel| {
+            sync_channel(&promotions, channel, forced)
+        })
     }))
 }
 
-/// Tells the screen a Sync ran.
-pub fn finished(outcome: &Result<Option<PromotionSync>, String>, cx: &mut App) {
-    if let Err(error) = outcome {
-        mascate_platform::log_error!("could not sync the promotions: {error}");
+/// What one channel's Sync of Promotions did: `Ok(None)` when it was not
+/// due.
+pub struct PromotionRound {
+    channel: SalesChannelKind,
+    outcome: Result<Option<PromotionSync>, Failure>,
+}
+
+async fn sync_channel(
+    promotions: &Promotions,
+    channel: &ChannelPorts,
+    forced: bool,
+) -> PromotionRound {
+    let kind = channel.kind();
+    let synced = async {
+        let Some(port) = &channel.promotions else {
+            return Ok(None);
+        };
+        if !forced && !promotions.is_due(kind).await? {
+            return Ok(None);
+        }
+        promotions.sync(port.as_ref()).await.map(Some)
     }
+    .await;
+    PromotionRound {
+        channel: kind,
+        outcome: synced.map_err(|error| {
+            let why = failure(&error, kind, None, &[]);
+            match &error {
+                PromotionError::Platform(refused) => Failure::of(refused, why),
+                _ => why.into(),
+            }
+        }),
+    }
+}
+
+/// Keeps what failed for Hoje, and tells the screen a Sync ran.
+pub fn finished(rounds: &[PromotionRound], cx: &mut App) {
+    let failed = rounds
+        .iter()
+        .filter_map(|round| {
+            let failure = round.outcome.as_ref().err()?;
+            Some((round.channel.into(), failure.clone()))
+        })
+        .collect();
+    background::ran(Job::Promotions, failed, cx);
     cx.default_global::<PromotionSyncs>().finished += 1;
 }
 
@@ -624,17 +642,16 @@ impl PromotionsScreen {
         self.syncing = true;
         self.outcome = None;
         cx.spawn(async move |this, cx| {
-            let outcome = round.await;
+            let rounds = round.await;
             let _ = this.update(cx, |this, cx| {
                 this.syncing = false;
-                this.outcome = Some(match &outcome {
-                    Ok(Some(report)) => Outcome::Done(synced_text(report).into()),
-                    Ok(None) => Outcome::Failed(
-                        sales_channels::failure(this.channel, &PlatformError::NotConnected).into(),
-                    ),
-                    Err(error) => Outcome::Failed(error.clone().into()),
+                this.outcome = Some(if rounds.is_empty() {
+                    let why = sales_channels::failure(this.channel, &PlatformError::NotConnected);
+                    Outcome::Failed(why.into())
+                } else {
+                    rounds_report(&rounds)
                 });
-                finished(&outcome, cx);
+                finished(&rounds, cx);
                 cx.notify();
             });
         })
@@ -1758,7 +1775,23 @@ impl Render for PromotionsScreen {
     }
 }
 
-/// One Sync's line for the screen that ran it.
+/// What a Sync of every channel did, for the screen that ran it.
+fn rounds_report(rounds: &[PromotionRound]) -> Outcome {
+    channel_report(
+        rounds
+            .iter()
+            .filter_map(|round| {
+                let line = match &round.outcome {
+                    Ok(report) => Ok(synced_text(report.as_ref()?)),
+                    Err(failure) => Err(failure.text.clone()),
+                };
+                Some((round.channel.name().to_owned(), line))
+            })
+            .collect(),
+    )
+}
+
+/// One channel's line in it.
 fn synced_text(report: &PromotionSync) -> String {
     let mut text = format!(
         "Promoções lidas: {} campanhas e cupons, {} anúncios em promoção.",

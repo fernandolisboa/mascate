@@ -17,6 +17,7 @@ use super::answers::{
 use super::sales_channel::{is_web_link, listing_type_id, path_id, status};
 use super::{MercadoLivre, SITE, failed, read_json};
 use crate::pictures::PictureForm;
+use crate::retry::Repeats;
 
 /// Categories asked of the predictor.
 const PREDICTIONS: &str = "3";
@@ -96,7 +97,7 @@ impl ListingPublisher for MercadoLivre {
     fn upload_picture(&self, file_name: &str, bytes: &[u8]) -> Result<String, PlatformError> {
         let form = PictureForm::new("file", file_name, bytes);
         let path = "/pictures/items/upload";
-        let response = self.signed(path, |bearer| {
+        let response = self.signed(path, Repeats::AfterLimit, |bearer| {
             self.agent
                 .post(format!("{}{path}", self.api))
                 .header("Accept", "application/json")
@@ -112,7 +113,9 @@ impl ListingPublisher for MercadoLivre {
     fn validate(&self, listing: &ListingToPublish) -> Result<Vec<ChannelIssue>, PlatformError> {
         let body = self.item_body(listing)?;
         let path = "/items/validate";
-        let response = self.answered(|bearer| self.posting(path, bearer, &body))?;
+        let response = self.answered(path, Repeats::Freely, |bearer| {
+            self.posting(path, bearer, &body)
+        })?;
         match response.status().as_u16() {
             200 | 201 | 204 => Ok(Vec::new()),
             400 => {

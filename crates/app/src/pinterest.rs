@@ -11,6 +11,7 @@ use mascate_marketing::PublishFailure;
 use mascate_platform::{Build, Environment};
 
 use crate::connections::AppConnections;
+use crate::failures;
 
 /// Pinterest's adapter.
 pub struct AppPinterest(pub Arc<Pinterest>);
@@ -81,15 +82,16 @@ pub fn login_failure(error: &PlatformError) -> String {
                 .into()
         }
         PlatformError::Refused(why) => format!(
-            "O Pinterest recusou o código ({why}). Ele vale uma vez só e só para \
+            "O Pinterest recusou o código ({}). Ele vale uma vez só e só para \
              http://localhost/, cadastrado em Redirect URIs: clique em Entrar no Pinterest de \
-             novo e cole o endereço novo."
+             novo e cole o endereço novo.",
+            failures::reason(why)
         ),
         PlatformError::RateLimited => {
             "O Pinterest pediu para esperar. Tente de novo daqui a alguns minutos.".into()
         }
         PlatformError::NotFound => "O Pinterest não encontrou o app.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com o Pinterest: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("o Pinterest", why),
     }
 }
 
@@ -103,14 +105,15 @@ pub fn boards_failure(error: &PlatformError) -> String {
                                    Configurações › Conexões › Pinterest."
             .into(),
         PlatformError::Refused(why) => format!(
-            "O Pinterest recusou ({why}). Entre de novo em Configurações › Conexões › Pinterest \
-             e autorize ler as pastas."
+            "O Pinterest recusou ({}). Entre de novo em Configurações › Conexões › Pinterest \
+             e autorize ler as pastas.",
+            failures::reason(why)
         ),
         PlatformError::RateLimited => {
             "O Pinterest pediu para esperar. Tente de novo daqui a um minuto.".into()
         }
         PlatformError::NotFound => "O Pinterest não achou as pastas da conta.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com o Pinterest: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("o Pinterest", why),
     }
 }
 
@@ -124,7 +127,8 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
                                     novo em Configurações › Conexões › Pinterest."
             .into(),
         PublishFailure::Refused(why) => format!(
-            "Nada saiu: o Pinterest recusou o Pin ({why}). Confira a pasta do canal e a foto."
+            "Nada saiu: o Pinterest recusou o Pin ({}). Confira a pasta do canal e a foto.",
+            failures::reason(why)
         ),
         PublishFailure::RateLimited => {
             "Nada saiu: o Pinterest pediu para esperar mais do que o app espera. Publique de \
@@ -136,11 +140,12 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
              de novo mais tarde."
                 .into()
         }
-        PublishFailure::NotSent(why) => format!("Nada saiu: {why}."),
-        PublishFailure::Unconfirmed(why) => format!(
-            "O Pin pode ter saído: o pedido chegou ao Pinterest, mas a resposta não ({why}). \
+        PublishFailure::NotSent(why) => format!("Nada saiu: {}.", failures::reason(why)),
+        PublishFailure::Unconfirmed(_) => {
+            "O Pin pode ter saído: o pedido chegou ao Pinterest, mas a resposta não. \
              Confira a pasta antes de publicar de novo."
-        ),
+                .into()
+        }
         PublishFailure::Interrupted => "O Pin pode ter saído: o app fechou enquanto ele era \
                                         enviado. Confira a pasta antes de publicar de novo."
             .into(),

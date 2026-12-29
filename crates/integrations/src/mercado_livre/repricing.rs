@@ -127,7 +127,9 @@ impl MercadoLivre {
             .map(str::to_owned)
             .or_else(|| answer.rules.into_iter().next().map(|rule| rule.rule_id))
             .ok_or_else(|| {
-                PlatformError::Refused("Mercado Livre has no price automation for this item".into())
+                PlatformError::Refused(
+                    "este anúncio não tem automação de preço no Mercado Livre".into(),
+                )
             })
     }
 }

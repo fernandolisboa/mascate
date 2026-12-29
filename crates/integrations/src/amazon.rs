@@ -28,6 +28,7 @@ use mascate_kernel::{Clock, PlatformError};
 use mascate_platform::{Secret, SecretStore, http_agent};
 use serde::de::DeserializeOwned;
 
+use crate::answers::NO_REASON;
 use crate::retry::{Attempt, Backoff, Pause, ThreadPause, retrying};
 use answers::ErrorAnswer;
 use tokens::Tokens;
@@ -104,7 +105,7 @@ impl Amazon {
             Ok(seller.to_owned())
         } else {
             Err(PlatformError::Refused(
-                "the Amazon seller id has only letters and digits".into(),
+                "o Seller ID da Amazon só tem letras e números; confira-o em Configurações › Conexões".into(),
             ))
         }
     }
@@ -239,7 +240,7 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> String {
                 .join("; ")
         })
         .filter(|why| !why.is_empty())
-        .unwrap_or_else(|| "refused".into())
+        .unwrap_or_else(|| NO_REASON.into())
 }
 
 /// An Amazon Order id as a path segment: digits and dashes only, as its

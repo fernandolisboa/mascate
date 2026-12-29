@@ -18,6 +18,7 @@ use mascate_marketing::{
 };
 
 use crate::appearance::look;
+use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::post_queue::short_weekday;
@@ -52,7 +53,7 @@ pub(crate) fn failure(error: &EventError) -> String {
         }
         EventError::NotFound => "Essa data mudou; o calendário foi atualizado.".into(),
         EventError::Unreadable(_) | EventError::Sql(_) => {
-            format!("Não consegui ler ou gravar o calendário no banco: {error}")
+            failures::technical("Não consegui ler ou gravar o calendário no banco", error)
         }
     }
 }

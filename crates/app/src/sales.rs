@@ -26,6 +26,7 @@ use crate::ad_groups::AdGroupsPanel;
 use crate::ads::{self, AdsSyncs};
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::layout;
@@ -164,7 +165,7 @@ impl SalesScreen {
             let tax = taxes
                 .rate()
                 .await
-                .map_err(|e| format!("Não consegui ler a alíquota de imposto: {e}"))?;
+                .map_err(|e| failures::technical("Não consegui ler a alíquota de imposto", &e))?;
             let ad_costs = ads::costs(product_ads.as_deref()).await?;
             let ml_unlocked = match &reputation {
                 Some(reputation) => ads::unlocked(reputation).await? == Some(true),
@@ -316,8 +317,8 @@ impl SalesScreen {
         let t = look(cx).tokens;
         let summary = match SalesSummary::of(sold, Currency::Brl) {
             Ok(summary) => summary,
-            Err(error) => {
-                return kit::error_notice(format!("Vendas em moedas diferentes: {error}"), cx)
+            Err(_) => {
+                return kit::error_notice(failures::mixed_currencies("vendas"), cx)
                     .into_any_element();
             }
         };

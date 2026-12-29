@@ -24,6 +24,7 @@ use mascate_platform::{Reminder, ReminderError, ReminderTopic, Reminders};
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::finance::{self, VolumeSources};
 use crate::kit;
 use crate::offer_posts::{PostChanges, offer_posts};
@@ -162,11 +163,15 @@ impl RemindersArea {
                 match showing {
                     Ok(showing) => this.showing = showing,
                     Err(error) => {
-                        this.error = Some(format!("Não consegui ler os lembretes: {error}").into());
+                        this.error = Some(
+                            failures::technical("Não consegui ler os lembretes", &error).into(),
+                        );
                     }
                 }
                 if let Err(error) = outcome {
-                    this.error = Some(format!("Não consegui dispensar o lembrete: {error}").into());
+                    this.error = Some(
+                        failures::technical("Não consegui dispensar o lembrete", &error).into(),
+                    );
                 }
                 cx.notify();
             });

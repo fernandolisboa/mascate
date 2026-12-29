@@ -254,7 +254,7 @@ impl ShopeeSeller {
                     failed
                         .fail_message
                         .clone()
-                        .unwrap_or_else(|| "Shopee could not make the label".into()),
+                        .unwrap_or_else(|| "a Shopee não conseguiu gerar a etiqueta".into()),
                 )
                 .into());
             }

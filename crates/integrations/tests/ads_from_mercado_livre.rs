@@ -10,7 +10,7 @@ use std::sync::Arc;
 use chrono::{NaiveDate, TimeZone, Utc};
 use futures::executor::block_on;
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::{ManualClock, SequentialIds};
+use mascate_kernel::testing::{ManualClock, RecordedPauses, SequentialIds};
 use mascate_kernel::{Currency, Money, PlatformError, Roas, SalesChannelKind, Timestamp};
 use mascate_marketing::{
     ADS_HISTORY_DAYS, AdCampaigns, AdChange, AdDay, AdGroupKind, AdMetrics, AdState, AdStatus,
@@ -114,7 +114,8 @@ impl Fake {
             store.write(name, &Secret::new(value)).unwrap();
         }
         let clock = Arc::new(ManualClock::at(now()));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock);
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock)
+            .with_pause(Arc::new(RecordedPauses::default()));
         server.serve("/oauth/token", 200, fixture("token.json"));
         server.serve_any_query(
             REMOVED_ADS_SEARCH,

@@ -28,6 +28,7 @@ use mascate_marketing::{
 
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
+use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
@@ -80,7 +81,7 @@ pub(crate) fn failure(error: &ChannelError) -> String {
         ChannelError::BadBoard => "Escolha uma das pastas que o Pinterest listou.".into(),
         ChannelError::NotFound => "Esse canal mudou; a lista foi atualizada.".into(),
         ChannelError::Unreadable(_) | ChannelError::Sql(_) => {
-            format!("Não consegui ler ou gravar os canais no banco: {error}")
+            failures::technical("Não consegui ler ou gravar os canais no banco", error)
         }
     }
 }

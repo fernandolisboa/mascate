@@ -9,8 +9,8 @@ use chrono::{TimeDelta, TimeZone, Utc};
 use mascate_affiliate::{Affiliate, AffiliatePlatform, CommissionStatus, ManualCommission};
 use mascate_commerce::{
     ChannelOrder, ChannelOrderLine, ChannelOrders, FulfillmentMode, LineStock, OnOrderSale,
-    OnSalesChannel, Order, OrderLine, OrderStatus, Orders, Shipment, ShipmentStatus, StockShort,
-    UnitsBack,
+    OnSalesChannel, Order, OrderLine, OrderStatus, OrderSync, Orders, Shipment, ShipmentStatus,
+    StockShort, UnitsBack,
 };
 use mascate_inventory::Inventory;
 use mascate_kernel::testing::{ManualClock, SequentialIds};
@@ -22,6 +22,7 @@ use mascate_platform::{Database, migrate};
 use rust_decimal::Decimal;
 use tempfile::TempDir;
 
+use crate::orders::Round;
 use crate::startup::MODULE_MIGRATIONS;
 
 /// The clock of the store: every sale happened the day before.
@@ -199,4 +200,12 @@ impl Store {
     pub fn files(&self) -> PathBuf {
         self.dir.path().join("files")
     }
+}
+
+/// What the Order Sync of a round on a single channel did.
+pub fn only_sync(round: &Round) -> &OrderSync {
+    let [channel] = &round.channels[..] else {
+        panic!("{} channels in the round", round.channels.len());
+    };
+    channel.orders.as_ref().unwrap().as_ref().unwrap()
 }

@@ -31,6 +31,7 @@ use mascate_platform::{Build, Environment, Flag, FlagError, Flags};
 
 use crate::affiliate::{CommissionSyncs, affiliate, failure, recorded_text};
 use crate::appearance::look;
+use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::preferences;
@@ -400,13 +401,19 @@ pub fn failure_text(site: &PanelSite, error: &AffiliateError) -> String {
             "O painel de afiliado {of} pediu login de novo: clique em Entrar no painel, entre na \
              janela que abrir e depois em Ler painel agora."
         ),
-        PlatformError::Refused(why) => format!("Não li o painel de afiliado {of}: {why}."),
+        PlatformError::Refused(why) => format!(
+            "Não li o painel de afiliado {of}: {}.",
+            failures::reason(why)
+        ),
         PlatformError::RateLimited => format!(
             "O painel de afiliado {of} pediu para esperar; a próxima leitura tenta de novo."
         ),
         PlatformError::NotFound => format!("O painel de afiliado {of} não abriu o relatório."),
         PlatformError::Failed(why) => {
-            format!("Não consegui ler o painel de afiliado {of}: {why}")
+            format!(
+                "Não consegui ler o painel de afiliado {of}: {}. Tente de novo em alguns minutos.",
+                failures::reason(why)
+            )
         }
     }
 }
@@ -500,8 +507,11 @@ impl AffiliatePanelsSection {
                         this.outcome = Some((
                             0,
                             Outcome::Failed(
-                                format!("Não consegui ler as funcionalidades restritas: {error}")
-                                    .into(),
+                                failures::technical(
+                                    "Não consegui ler as funcionalidades restritas",
+                                    &error,
+                                )
+                                .into(),
                             ),
                         ));
                     }
