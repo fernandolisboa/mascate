@@ -33,6 +33,9 @@ pub enum Destination {
     Connection(Connection),
     /// Pedidos on the one Order the Platform knows by this id.
     Order(SharedString),
+    /// Perguntas with the answer to the one question the channel knows by
+    /// this id open.
+    Question(SharedString),
     /// Estoque on this Product.
     Product(RecordId),
 }
@@ -47,6 +50,7 @@ impl Destination {
             Destination::Promotion(tab) => tab.name(),
             Destination::Connection(connection) => connection_name(connection),
             Destination::Order(_) => Place::Orders.name(),
+            Destination::Question(_) => Place::Questions.name(),
             Destination::Product(_) => Place::Stock.name(),
         }
     }

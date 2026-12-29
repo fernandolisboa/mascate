@@ -26,6 +26,7 @@ use super::{
 use crate::appearance::look;
 use crate::catalog;
 use crate::controls::{Button, Input, Select};
+use crate::destination;
 use crate::forms::{Outcome, Picker, day_text, notice, parse_day};
 use crate::kit;
 use crate::listings::breakdown_line;
@@ -527,7 +528,12 @@ impl PromotionsScreen {
             .gap_3()
             .child(h_flex().gap_2().flex_wrap().children(buttons))
             .children(gate.map(|gate| kit::info_notice(gate, cx)))
-            .children(minimum.map(|text| div().text_xs().text_color(t.text2).child(text)));
+            .children(minimum.map(|text| {
+                div()
+                    .text_xs()
+                    .text_color(t.text2)
+                    .child(destination::text(text, cx))
+            }));
         if let Some(form @ Form::New(_)) = self.form {
             body = body.child(self.render_form(form, cx));
         }

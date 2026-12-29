@@ -814,6 +814,11 @@ impl Render for DashboardScreen {
             parts.notices.push(notice(outcome, cx));
         }
         let Some(snapshot) = self.snapshot.take() else {
+            if !self.loaded {
+                parts
+                    .content
+                    .push(kit::reading("os números do período", cx).into_any_element());
+            }
             return layout::screen(parts, cx);
         };
         parts.content.push(self.render_figures(&snapshot, cx));

@@ -13,6 +13,7 @@ pub fn tag(destination: &Destination, unique: &str) -> String {
     let about = match destination {
         Destination::Order(id) => format!("order/{id}"),
         Destination::Product(product) => format!("product/{product}"),
+        Destination::Question(id) => format!("questions/{id}"),
         Destination::Place(Place::Questions) => "questions/".into(),
         Destination::Place(Place::Reputation) => "reputation/".into(),
         _ => "orders/".into(),
@@ -28,7 +29,8 @@ pub fn destination(tag: &str) -> Option<Destination> {
     match kind {
         "order" => Some(Destination::Order(id.to_owned().into())),
         "product" => id.parse::<RecordId>().ok().map(Destination::Product),
-        "questions" => Some(Destination::Place(Place::Questions)),
+        "questions" if id.is_empty() => Some(Destination::Place(Place::Questions)),
+        "questions" => Some(Destination::Question(id.to_owned().into())),
         "reputation" => Some(Destination::Place(Place::Reputation)),
         "orders" => Some(Destination::Place(Place::Orders)),
         _ => None,
@@ -45,6 +47,7 @@ mod tests {
             Destination::Order("MLB/1".into()),
             Destination::Order("2000009876".into()),
             Destination::Product(RecordId::from_u128(7)),
+            Destination::Question("13000000001".into()),
             Destination::Place(Place::Questions),
             Destination::Place(Place::Reputation),
             Destination::Place(Place::Orders),

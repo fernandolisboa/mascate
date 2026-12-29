@@ -172,7 +172,7 @@ pub(crate) fn price_failure(
         ),
         PricingError::Unreachable => "Nenhum preço chega à margem alvo: tarifa, imposto e \
              margem alvo somam 100% ou mais. Baixe a margem alvo na ficha do produto ou em \
-             Configurações."
+             Configurações › Vendas › Preços e margens."
             .into(),
         PricingError::Unsettled => format!(
             "A tarifa {} mudou a cada preço consultado; use o simulador.",

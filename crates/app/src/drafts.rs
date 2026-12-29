@@ -62,6 +62,8 @@ struct Snapshot {
 struct Editor {
     draft: RecordId,
     channel: SalesChannelKind,
+    /// "Descartar" waits for the owner's confirmation.
+    discarding: bool,
     title: Entity<InputState>,
     description: Entity<TextareaState>,
     price: Entity<InputState>,
@@ -412,6 +414,7 @@ impl DraftsSection {
         self.editor = Some(Editor {
             draft: id,
             channel: draft.channel,
+            discarding: false,
             title,
             description,
             price,
@@ -703,6 +706,13 @@ impl DraftsSection {
                 cx.emit(DraftPublished);
             },
         );
+    }
+
+    fn ask_discard(&mut self, asking: bool, cx: &mut Context<Self>) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.discarding = asking;
+        }
+        cx.notify();
     }
 
     fn discard(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {

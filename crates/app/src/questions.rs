@@ -16,7 +16,7 @@ use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, Hsla, Subscription, SystemNotification, Task};
-use gpui_kit::{Window, div, px};
+use gpui_kit::{SharedString, Window, div, px};
 use mascate_catalog::Catalog;
 use mascate_commerce::Listings;
 use mascate_integrations::{Connection, ConnectionState};
@@ -208,11 +208,8 @@ fn notify_arrived(arrived: &[ChannelQuestion], names: &BTreeMap<String, String>,
     }
     for question in arrived {
         cx.show_system_notification(SystemNotification {
-            tag: notification::tag(
-                &Destination::Place(Place::Questions),
-                &question.id.to_string(),
-            )
-            .into(),
+            tag: notification::tag(&Destination::Question(question.id.clone().into()), "new")
+                .into(),
             title: "Pergunta nova no Mercado Livre".into(),
             body: format!("{}: “{}”", name(question), question.text).into(),
             actions: Vec::new(),
@@ -306,6 +303,9 @@ pub struct QuestionsScreen {
     loaded: bool,
     outcome: Option<Outcome>,
     answering: Option<Answering>,
+    /// The channel's id of the question Hoje or a notification named, to
+    /// open once it is read.
+    wanted: Option<SharedString>,
     form: TemplateForm,
     dispatch_days: Entity<InputState>,
     changing_days: bool,
@@ -333,6 +333,7 @@ impl QuestionsScreen {
             loaded: false,
             outcome: None,
             answering: None,
+            wanted: None,
             form: TemplateForm {
                 writing: false,
                 editing: None,
@@ -396,6 +397,12 @@ impl QuestionsScreen {
                         this.last_sync = snapshot.last_sync;
                         this.connection = Some(snapshot.connection);
                         this.now = Some(snapshot.now);
+                        // One that is not there is not waited for.
+                        if let Some(wanted) = &this.wanted
+                            && this.asked_as(wanted).is_none()
+                        {
+                            this.wanted = None;
+                        }
                     }
                     Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
                 }
@@ -455,6 +462,46 @@ impl QuestionsScreen {
 
     fn question(&self, id: RecordId) -> Option<&Question> {
         self.inbox.iter().find(|question| question.id == id)
+    }
+
+    fn asked_as(&self, asked: &str) -> Option<&Question> {
+        self.inbox
+            .iter()
+            .find(|question| question.asked.id == asked)
+    }
+
+    /// Shows the one question the channel knows by `id`, its answer open.
+    pub fn show_question(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        self.wanted = Some(id);
+        cx.notify();
+    }
+
+    /// Brings the question asked for into sight and opens its answer, unless
+    /// that would throw away what the owner is writing on another.
+    fn open_wanted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Whether one can be answered is known once the first read lands.
+        let Some(question) = self
+            .wanted
+            .as_ref()
+            .filter(|_| self.loaded)
+            .and_then(|wanted| self.asked_as(wanted))
+        else {
+            return;
+        };
+        let id = question.id;
+        let unanswered = question.is_unanswered();
+        self.wanted = None;
+        if unanswered {
+            self.waiting_list.reveal(id);
+        } else {
+            self.settled_list.reveal(id);
+        }
+        let writing = self.answering.as_ref().is_some_and(|answering| {
+            answering.question == id || !answering.text.read(cx).value().trim().is_empty()
+        });
+        if unanswered && self.connected() && !writing {
+            self.start_answer(id, window, cx);
+        }
     }
 
     fn name_of(&self, question: &Question) -> String {
@@ -1143,7 +1190,8 @@ impl QuestionsScreen {
 }
 
 impl Render for QuestionsScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.open_wanted(window, cx);
         let t = look(cx).tokens;
         let mut parts = ScreenParts::new("Perguntas");
         if questions(cx).is_none() || listings(cx).is_none() {

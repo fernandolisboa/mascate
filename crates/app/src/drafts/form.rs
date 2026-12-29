@@ -344,17 +344,40 @@ impl DraftsSection {
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
             )
-            .child(
-                Button::new("discard-draft")
-                    .label("Descartar")
-                    .ghost()
-                    .small()
-                    .disabled(self.busy)
-                    .on_click({
-                        let id = draft.id;
-                        cx.listener(move |this, _, window, cx| this.discard(id, window, cx))
-                    }),
-            )
+            .map(|actions| {
+                if !editor.discarding {
+                    return actions.child(
+                        Button::new("discard-draft")
+                            .label("Descartar")
+                            .ghost()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.ask_discard(true, cx))),
+                    );
+                }
+                let id = draft.id;
+                actions
+                    .child(div().text_sm().child("Descartar o rascunho?"))
+                    .child(
+                        Button::new("confirm-discard-draft")
+                            .label("Descartar")
+                            .danger()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(
+                                cx.listener(move |this, _, window, cx| {
+                                    this.discard(id, window, cx)
+                                }),
+                            ),
+                    )
+                    .child(
+                        Button::new("keep-draft")
+                            .label("Manter")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| this.ask_discard(false, cx))),
+                    )
+            })
             .child(
                 Button::new("close-draft")
                     .label("Fechar")

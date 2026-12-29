@@ -837,14 +837,29 @@ impl AffiliationSection {
             )
             .child(kit::tag(requirement.kind.name(), t.text2, cx))
             .when(open, |row| {
-                row.child(
-                    Button::new(("requirement-remove", index))
-                        .label("Tirar")
-                        .ghost()
-                        .small()
-                        .disabled(self.busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.run(
+                if self.removing != Some(id) {
+                    return row.child(
+                        Button::new(("requirement-remove", index))
+                            .label("Tirar")
+                            .ghost()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.removing = Some(id);
+                                cx.notify();
+                            })),
+                    );
+                }
+                row.child(div().text_xs().child("Tirar o requisito?"))
+                    .child(
+                        Button::new(("requirement-confirm-remove", index))
+                            .label("Tirar")
+                            .danger()
+                            .small()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.removing = None;
+                                this.run(
                                     AffiliationChanged::Updated,
                                     window,
                                     cx,
@@ -852,8 +867,18 @@ impl AffiliationSection {
                                         affiliate.remove_requirement(id).await
                                     },
                                 );
-                        })),
-                )
+                            })),
+                    )
+                    .child(
+                        Button::new(("requirement-keep", index))
+                            .label("Manter")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.removing = None;
+                                cx.notify();
+                            })),
+                    )
             })
             .children(
                 (!requirement.excerpt.is_empty() && requirement.excerpt != requirement.text).then(
