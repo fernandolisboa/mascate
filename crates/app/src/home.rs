@@ -421,9 +421,13 @@ impl Render for Home {
                         .into_any_element(),
                 );
             }
-            parts
-                .content
-                .extend(shown.into_iter().map(|shown| shown.content));
+            // An empty area draws nothing, but would still take the gap between two.
+            parts.content.extend(
+                shown
+                    .into_iter()
+                    .filter(|shown| !shown.empty)
+                    .map(|shown| shown.content),
+            );
         } else if self.problem.is_none() && reading {
             parts
                 .content
