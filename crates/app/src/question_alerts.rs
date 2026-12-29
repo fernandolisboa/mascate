@@ -14,11 +14,13 @@ use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::controls::Button;
+use crate::destination::{self, Destination};
 use crate::kit::{self, Framed as _};
 use crate::listings::listings;
 use crate::questions::{
     QuestionSyncs, failure, product_names, questions, waiting_ink, waiting_text,
 };
+use crate::table;
 
 /// The owner asked to see the questions.
 pub struct OpenQuestions;
@@ -121,12 +123,14 @@ impl Render for QuestionAlertsArea {
             .waiting
             .iter()
             .take(SHOWN)
-            .map(|question| {
+            .enumerate()
+            .map(|(index, question)| {
+                let id = SharedString::from(question.asked.id.clone());
                 let waiting = self
                     .now
                     .and_then(|now| question.waiting(now))
                     .unwrap_or_default();
-                h_flex()
+                let row = h_flex()
                     .gap_3()
                     .items_center()
                     .p_3()
@@ -156,7 +160,11 @@ impl Render for QuestionAlertsArea {
                                 },
                             )),
                     )
-                    .into_any_element()
+                    .child(table::chevron_cell(&t));
+                table::opening_row(("question-alert", index), row, &t, move |_, window, cx| {
+                    destination::go(Destination::Question(id.clone()), window, cx)
+                })
+                .into_any_element()
             })
             .collect();
         let more = self.waiting.len() - rows.len();

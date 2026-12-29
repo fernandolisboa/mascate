@@ -75,6 +75,8 @@ fn first_shown(heights: &[Pixels], gap: Pixels, above: Pixels) -> (usize, Pixels
 pub struct LongList<K = RecordId> {
     id: &'static str,
     heights: Rc<RefCell<Heights<K>>>,
+    /// The row to scroll to, until it is drawn.
+    wanted: Rc<RefCell<Option<K>>>,
 }
 
 impl<K: Eq + Hash + 'static> LongList<K> {
@@ -83,7 +85,13 @@ impl<K: Eq + Hash + 'static> LongList<K> {
         Self {
             id,
             heights: Rc::new(RefCell::new(Heights(HashMap::new()))),
+            wanted: Rc::new(RefCell::new(None)),
         }
+    }
+
+    /// Scrolls the screen to `row` the next time the list is drawn with it.
+    pub fn reveal(&self, row: K) {
+        *self.wanted.borrow_mut() = Some(row);
     }
 
     /// The list of `rows`, `gap` apart, each drawn by `row` from its place
@@ -99,6 +107,7 @@ impl<K: Eq + Hash + 'static> LongList<K> {
         LongListRows {
             id: self.id,
             heights: self.heights.clone(),
+            wanted: self.wanted.clone(),
             rows,
             gap,
             row: Box::new(move |index, cx| view.update(cx, |view, cx| row(view, index, cx))),
@@ -112,6 +121,7 @@ type DrawRow = dyn Fn(usize, &mut App) -> AnyElement;
 pub struct LongListRows<K> {
     id: &'static str,
     heights: Rc<RefCell<Heights<K>>>,
+    wanted: Rc<RefCell<Option<K>>>,
     rows: Vec<K>,
     gap: Pixels,
     row: Box<DrawRow>,
@@ -170,6 +180,24 @@ impl<K: Clone + Eq + Hash + 'static> Element for LongListRows<K> {
             on_screen.bottom() - bounds.top(),
         );
         let heights = self.heights.borrow().of(&self.rows);
+        // Where the row asked for is thought to be. Once it is drawn, its
+        // own bounds are the ones to scroll to.
+        let wanted = self
+            .wanted
+            .borrow()
+            .as_ref()
+            .and_then(|wanted| self.rows.iter().position(|row| row == wanted));
+        if let Some(index) = wanted {
+            let above: Pixels = heights[..index]
+                .iter()
+                .map(|height| *height + self.gap)
+                .sum();
+            window.request_autoscroll(Bounds::new(
+                bounds.origin + point(px(0.), above),
+                size(bounds.size.width, heights[index]),
+            ));
+            window.request_animation_frame();
+        }
         let (first, mut at) = first_drawn(&heights, self.gap, top);
         let space = size(
             AvailableSpace::Definite(bounds.size.width),
@@ -186,6 +214,15 @@ impl<K: Clone + Eq + Hash + 'static> Element for LongListRows<K> {
             let mut row = v_flex().w(bounds.size.width).child(row).into_any_element();
             let height = row.layout_as_root(space, window, cx).height;
             row.prepaint_at(bounds.origin + point(px(0.), at), window, cx);
+            // Any part of it in sight will do: a row taller than the screen
+            // never fits whole, and the owner must be able to scroll away.
+            if wanted == Some(index) && at < bottom && at + height > top {
+                window.request_autoscroll(Bounds::new(
+                    bounds.origin + point(px(0.), at),
+                    size(bounds.size.width, height),
+                ));
+                self.wanted.borrow_mut().take();
+            }
             self.heights
                 .borrow_mut()
                 .0

@@ -2,6 +2,7 @@
 //! first opens, so that a text that no longer fits fails here instead of in
 //! front of the owner.
 
+mod actions;
 mod drawing;
 mod keyboard;
 
@@ -53,9 +54,21 @@ struct Running {
 impl Running {
     /// Opens it at `height`, or as the first run does.
     fn open(layout: LayoutId, text_size: TextSize, window_size: Size<Pixels>) -> Self {
+        Self::open_on(Some(&SAMPLE), layout, text_size, window_size)
+    }
+
+    /// The same, on a database holding `contents`, or on a new one.
+    fn open_on(
+        contents: Option<&[u8]>,
+        layout: LayoutId,
+        text_size: TextSize,
+        window_size: Size<Pixels>,
+    ) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let database = folder.path().join("mascate.db");
-        std::fs::write(&database, &*SAMPLE).unwrap();
+        if let Some(contents) = contents {
+            std::fs::write(&database, contents).unwrap();
+        }
         let started = startup::prepare_in(
             database,
             folder.path().join("backups"),
@@ -224,7 +237,10 @@ fn from_the_sample(screen: &Destination) -> &'static str {
             SettingsTab::ErrorLog => "Abrir o registro de erros",
             SettingsTab::Appearance => "Tamanho do texto",
         },
-        Destination::Connection(_) | Destination::Order(_) | Destination::Product(_) => {
+        Destination::Connection(_)
+        | Destination::Order(_)
+        | Destination::Question(_)
+        | Destination::Product(_) => {
             unreachable!("a place on a screen, not a screen")
         }
     }

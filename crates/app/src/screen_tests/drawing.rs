@@ -254,6 +254,15 @@ impl Painted {
         self.runs().into_iter().map(|run| self.read(run)).collect()
     }
 
+    /// The middle of the `nth` text that has `wanted` in it, from the top.
+    pub fn middle_of(&self, wanted: &str, nth: usize) -> Option<gpui_kit::Point<Pixels>> {
+        self.runs()
+            .into_iter()
+            .filter(|run| self.read(run.clone()).contains(wanted))
+            .nth(nth)
+            .map(|run| self.place(run).center())
+    }
+
     /// The texts with a letter cut on its left or right, which scrolling
     /// down does not bring back.
     pub fn cut_at_the_side(&self) -> Vec<String> {

@@ -511,6 +511,11 @@ impl Shell {
                     .update(cx, |orders, cx| orders.show_order(id, window, cx));
                 Place::Orders
             }
+            Destination::Question(id) => {
+                self.questions
+                    .update(cx, |questions, cx| questions.show_question(id, cx));
+                Place::Questions
+            }
             Destination::Product(product) => {
                 self.stock
                     .update(cx, |stock, cx| stock.open(Some(product), window, cx));

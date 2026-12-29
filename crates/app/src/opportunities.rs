@@ -23,7 +23,7 @@ use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, failure};
 use crate::connections::AppConnections;
 use crate::controls::{Button, Input};
-use crate::destination;
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, input, notice, percent_text};
 use crate::kit::{self, Framed as _};
@@ -32,7 +32,7 @@ use crate::long_list::LongList;
 use crate::mascate_categories::{CategoriesChanged, MascateCategoriesSection};
 use crate::mercado_livre;
 use crate::offers::OpenProduct;
-use crate::parts::ScreenParts;
+use crate::parts::{Place, ScreenParts};
 use crate::pricing;
 
 /// The step an Opportunity's row is in, below it.
@@ -1078,7 +1078,15 @@ impl Render for OpportunitiesScreen {
                 ))
                 .child(self.render_filters(cx))
                 .when(self.opportunities.is_empty(), |list| {
-                    list.child(div().text_sm().text_color(t.text2).child(empty))
+                    // Without a single offer, registering one is the next step.
+                    let next = (self.loaded && self.offers == 0).then(|| {
+                        destination::button(
+                            "go-to-offers",
+                            "Ir para Ofertas",
+                            Destination::Place(Place::Offers),
+                        )
+                    });
+                    list.child(kit::empty_state(empty, next.into_iter().collect(), cx))
                 })
                 .child(rows)
                 .when(self.dismissed > 0, |list| {
@@ -1160,7 +1168,7 @@ fn no_opportunities(offers: usize, synced: bool) -> String {
         (0, _) => "Nenhuma oportunidade porque você ainda não tem ofertas registradas. Uma \
                    oportunidade é uma oferta de fornecedor (da Shopee, da Amazon, da Magalu ou \
                    registrada à mão) que combina com um produto vendido no Mercado Livre. \
-                   Registre ofertas em Descoberta › Ofertas e clique em Sincronizar: cada uma é \
+                   Registre ofertas em Ofertas e clique em Sincronizar: cada uma é \
                    comparada com o catálogo do Mercado Livre, com a margem estimada."
             .to_owned(),
         (offers, synced) => {

@@ -24,6 +24,7 @@ use mascate_marketing::{
 use crate::ads::{self, AdsSyncs, ad_campaigns, failure, report_sources};
 use crate::appearance::look;
 use crate::controls::{Button, Input};
+use crate::destination;
 use crate::forms::{Outcome, amount_text, input, notice};
 use crate::kit::{self, Framed as _};
 use crate::mercado_livre;
@@ -487,12 +488,16 @@ impl AdCampaignsPanel {
                 .into_any_element(),
         };
         let maximum = self.maximum.map(|maximum| {
-            div().text_xs().text_color(t.text2).child(format!(
+            let text = format!(
                 "Teto do orçamento diário: {}; mude em Configurações › Vendas › Product Ads. \
                  Estratégia: rentabilidade mostra menos anúncios a quem tende a comprar; \
                  crescimento equilibra; visibilidade mostra a mais gente, para anúncio novo.",
                 maximum.to_pt_br()
-            ))
+            );
+            div()
+                .text_xs()
+                .text_color(t.text2)
+                .child(destination::text(text, cx))
         });
         v_flex()
             .gap_3()

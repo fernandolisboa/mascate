@@ -13,10 +13,12 @@ use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::controls::Button;
+use crate::destination::{self, Destination};
 use crate::kit::{self, Framed as _};
 use crate::orders::{OrderSyncs, asks_to_buy, due_tag, failure, on_order_text, orders, sold_text};
 use crate::preferences;
 use crate::purchases::{BuyForSale, units_text};
+use crate::table;
 use crate::work_context::WorkContext;
 
 /// The owner asked to see the Orders.
@@ -268,7 +270,11 @@ impl OrderAlertsArea {
                         .label("Comprar para este pedido")
                         .primary()
                         .small()
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(BuyForSale(sale.clone()))))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            // The row under it opens the Order.
+                            cx.stop_propagation();
+                            cx.emit(BuyForSale(sale.clone()))
+                        }))
                 }),
             ),
             Ask::Dispatch(alert) => {
@@ -290,7 +296,8 @@ impl OrderAlertsArea {
                 None,
             ),
         };
-        h_flex()
+        let id = SharedString::from(order.sold.id.clone());
+        let row = h_flex()
             .gap_3()
             .items_center()
             .p_3()
@@ -309,7 +316,11 @@ impl OrderAlertsArea {
                     ),
             )
             .children(action)
-            .into_any_element()
+            .child(table::chevron_cell(&t));
+        table::opening_row(("order-ask", index), row, &t, move |_, window, cx| {
+            destination::go(Destination::Order(id.clone()), window, cx)
+        })
+        .into_any_element()
     }
 }
 

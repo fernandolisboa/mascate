@@ -189,6 +189,8 @@ pub struct AffiliationSection {
     texts: TextFields,
     requirement: Entity<InputState>,
     kind: RequirementKind,
+    /// The requirement whose removal waits for the owner's confirmation.
+    removing: Option<RecordId>,
     profile: Entity<PromoterProfileSection>,
     /// The texts as last read or sent to the disk.
     saved: RequestTexts,
@@ -275,6 +277,7 @@ impl AffiliationSection {
             texts,
             requirement: input("Ex.: perfil ativo no Instagram", window, cx),
             kind: RequirementKind::Channel,
+            removing: None,
             profile,
             saved: Default::default(),
             unsaved: false,

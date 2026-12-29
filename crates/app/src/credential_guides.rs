@@ -505,7 +505,7 @@ pub fn guide(connection: Connection) -> Guide {
                     ),
                 ],
                 then: Some(
-                    "Depois de salvar, use Encurtar num link de Afiliação › Links de afiliado. \
+                    "Depois de salvar, use Encurtar num link em Afiliação › Links de afiliado. \
                  Links da Amazon, da Shopee e do Mercado Livre não são encurtados: os termos \
                  deles proíbem, e cada um tem a sua funcionalidade restrita, desligada.",
                 ),
