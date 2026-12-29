@@ -44,7 +44,7 @@ use crate::promotion_spends::SpendsSection;
 use crate::result_promises::TextCheckSection;
 use crate::sales_events::CalendarSection;
 use crate::shortcuts;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 use crate::{pinterest, telegram};
 
 /// The app's Promotion Channels; absent when the database did not open.
@@ -524,7 +524,11 @@ impl PromotionScreen {
                  horário livre deste canal, hoje ou nos próximos dias; vazio, cada post pede dia e \
                  hora.",
             ))
-            .child(div().w(px(360.)).child(Input::new(&editor.text).small()))
+            .child(
+                div()
+                    .w(scaled(360.))
+                    .child(Input::new(&editor.text).small()),
+            )
             .children(editor.outcome.as_ref().map(|outcome| notice(outcome, cx)))
             .child(
                 h_flex()
@@ -1063,7 +1067,7 @@ impl PromotionScreen {
             v_flex()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(div().w(px(360.)).child(Input::new(input).small()))
+                .child(div().w(scaled(360.)).child(Input::new(input).small()))
         };
         v_flex()
             .gap_3()

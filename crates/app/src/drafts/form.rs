@@ -22,6 +22,7 @@ use crate::forms::notice;
 use crate::kit;
 use crate::listing_copy;
 use crate::sales_channels;
+use crate::table::scaled;
 
 /// Mercado Livre's Classic and Premium, with the seller's warranty; the
 /// other channels have neither.
@@ -51,7 +52,7 @@ impl DraftsSection {
         let field = |text: &'static str, width: f32, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(width))
+                .w(scaled(width))
                 .child(label(text))
                 .child(Input::new(input).small())
         };
@@ -209,23 +210,24 @@ impl DraftsSection {
                             .child("Escolha a categoria para ver os atributos dela."),
                     )
                 })
-                .child(h_flex().flex_wrap().gap_2().children(
+                .child(h_flex().flex_wrap().items_end().gap_2().children(
                     draft.attributes.iter().zip(&editor.attributes).map(
                         |(attribute, (_, input))| {
                             v_flex()
                                 .gap_1()
-                                .w(px(220.))
+                                .w(scaled(220.))
                                 .child(
                                     h_flex()
-                                        .gap_1()
+                                        .flex_wrap()
+                                        .gap_x_1()
                                         .items_center()
                                         // Same height with or without a tag.
                                         .min_h(px(26.))
                                         .child(
                                             div()
+                                                .max_w_full()
                                                 .text_xs()
                                                 .font_medium()
-                                                .truncate()
                                                 .child(attribute.name.clone()),
                                         )
                                         .children(match attribute.requirement {
@@ -506,7 +508,7 @@ impl DraftsSection {
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(220.))
+                            .w(scaled(220.))
                             .child(div().text_xs().font_medium().child("GTIN"))
                             .child(Input::new(&editor.gtin).small()),
                     )
@@ -577,8 +579,9 @@ impl DraftsSection {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = look(cx).tokens;
-        let heading =
-            |text: &'static str, width: f32| div().w(px(width)).text_xs().font_medium().child(text);
+        let heading = |text: &'static str, width: f32| {
+            div().w(scaled(width)).text_xs().font_medium().child(text)
+        };
         let rows = editor.variations.iter().enumerate().map(|(index, row)| {
             let product = row.product;
             h_flex()
@@ -586,7 +589,7 @@ impl DraftsSection {
                 .items_center()
                 .child(
                     v_flex()
-                        .w(px(260.))
+                        .w(scaled(260.))
                         .min_w_0()
                         .child(div().text_sm().truncate().child(row.name.clone()))
                         .child(div().text_xs().text_color(t.text2).child(
@@ -597,8 +600,8 @@ impl DraftsSection {
                             },
                         )),
                 )
-                .child(div().w(px(160.)).child(Input::new(&row.option).small()))
-                .child(div().w(px(90.)).child(Input::new(&row.units).small()))
+                .child(div().w(scaled(160.)).child(Input::new(&row.option).small()))
+                .child(div().w(scaled(90.)).child(Input::new(&row.units).small()))
                 .when(product != draft.product, |line| {
                     line.child(
                         Button::new(("remove-variation", index))
@@ -624,7 +627,7 @@ impl DraftsSection {
                 list.child(
                     v_flex()
                         .gap_1()
-                        .w(px(220.))
+                        .w(scaled(220.))
                         .child(div().text_xs().font_medium().child("O que muda entre elas"))
                         .child(Input::new(&editor.variation_tier).small()),
                 )
@@ -642,7 +645,7 @@ impl DraftsSection {
                     .gap_2()
                     .items_center()
                     .child(
-                        div().w(px(320.)).child(
+                        div().w(scaled(320.)).child(
                             Select::new(&editor.variation_pick)
                                 .search_placeholder("Buscar")
                                 .small()

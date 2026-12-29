@@ -4,7 +4,7 @@
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Entity, Window, div, px};
+use gpui_kit::{Entity, Window, div};
 use mascate_commerce::OrderSettings;
 
 use super::sync::tidy_buyer_data;
@@ -14,6 +14,7 @@ use crate::controls::{Button, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit::Framed as _;
+use crate::table::scaled;
 
 /// Settings › Vendas › Pedidos: how often the app reads Orders and how long the
 /// buyer's data stays.
@@ -132,7 +133,7 @@ impl Render for OrderSettingsSection {
         let field = |label: &'static str, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(260.))
+                .w(scaled(260.))
                 .child(div().text_sm().font_medium().child(label))
                 .child(Input::new(input).small())
         };

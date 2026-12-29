@@ -23,13 +23,14 @@ use mascate_platform::{Reminder, ReminderError, ReminderTopic, Reminders};
 
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::look;
+use crate::background::{self, Job, Party};
 use crate::connections::AppConnections;
 use crate::controls::Button;
 use crate::destination;
 use crate::failures;
 use crate::finance::{self, VolumeSources};
 use crate::kit;
-use crate::offer_posts::{PostChanges, offer_posts};
+use crate::offer_posts::{PostChanges, offer_posts, post_failure};
 use crate::orders::{self, OrderSyncs};
 
 /// The app's Reminders; absent when the database did not open.
@@ -48,7 +49,7 @@ fn topic_name(topic: ReminderTopic) -> &'static str {
 /// The keys of the Connections' Reminders raised now: Amazon's client
 /// secret while its keys are stored, expired ones included, Shopee's CNPJ
 /// and Magalu's company store once the owner starts setting up the
-/// Connection.
+/// Connection. Hoje already says when the credential store cannot be read.
 fn connection_reminders(connections: &Connections) -> Vec<&'static str> {
     let mut raised = Vec::new();
     if matches!(
@@ -131,36 +132,42 @@ impl RemindersArea {
         let read = self.reads;
         let working = cx.background_executor().spawn(async move {
             let outcome = change(reminders.clone()).await;
-            let mut raised = finance::raised_reminders(sources).await;
-            raised.extend(affiliate::raised_reminders(commissions).await);
+            let mut checks = Vec::new();
+            if let Some(sources) = sources {
+                checks.push(finance::raised_reminders(&sources).await);
+            }
+            if let Some(commissions) = commissions {
+                let raised = commissions.raised_reminders().await;
+                checks.push(raised.map_err(|error| affiliate::failure(&error)));
+            }
             if let Some(posts) = posts {
-                // A failure raises nothing.
-                match posts.raised_reminders().await {
-                    Ok(keys) => raised.extend(keys),
-                    Err(error) => mascate_platform::log_error!(
-                        "could not check the posts for the Reminder: {error}"
-                    ),
-                }
+                let raised = posts.raised_reminders().await;
+                checks.push(raised.map_err(|error| post_failure(&error)));
             }
             if let Some(sales) = sales {
-                match sales.raised_reminders().await {
+                let raised = sales.raised_reminders().await;
+                checks.push(raised.map_err(|error| orders::failure(&error)));
+            }
+            let mut raised = Vec::new();
+            let mut failed = Vec::new();
+            for check in checks {
+                match check {
                     Ok(keys) => raised.extend(keys),
-                    Err(error) => mascate_platform::log_error!(
-                        "could not check the Orders for the Reminder: {error}"
-                    ),
+                    Err(text) => failed.push((Party::App, text.into())),
                 }
             }
             if let Some(connections) = connections {
                 raised.extend(connection_reminders(&connections));
             }
-            (outcome, reminders.showing(&raised).await)
+            (outcome, failed, reminders.showing(&raised).await)
         });
         cx.spawn(async move |this, cx| {
-            let (outcome, showing) = working.await;
+            let (outcome, failed, showing) = working.await;
             let _ = this.update(cx, |this, cx| {
                 if this.reads != read {
                     return;
                 }
+                background::ran(Job::Reminders, failed, cx);
                 this.error = None;
                 match showing {
                     Ok(showing) => this.showing = showing,
@@ -202,7 +209,7 @@ impl RemindersArea {
                             .gap_2()
                             .items_center()
                             .child(kit::tag(topic_name(reminder.topic), t.text2, cx))
-                            .child(div().font_medium().child(reminder.title)),
+                            .child(div().flex_1().min_w_0().font_medium().child(reminder.title)),
                     )
                     .child(
                         div()

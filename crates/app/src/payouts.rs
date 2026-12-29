@@ -15,7 +15,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, EventEmitter, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, EventEmitter, SharedString, Window, div};
 use mascate_affiliate::{
     Affiliate, AffiliateError, AffiliatePlatform, Commission, ManualPayout, Payout, PayoutProposal,
     Recorded,
@@ -36,6 +36,7 @@ use crate::kit::{self, Framed as _};
 use crate::preferences;
 use crate::sales::day_start;
 use crate::shopee;
+use crate::table::scaled;
 use crate::work_context;
 
 /// A Payout was recorded or deleted: the Commissions it covers changed
@@ -634,11 +635,11 @@ impl PayoutsSection {
                     .flex_wrap()
                     .gap_3()
                     .items_end()
-                    .child(div().w(px(200.)).child(field(
+                    .child(div().w(scaled(200.)).child(field(
                         "validationId",
                         Input::new(&self.validation_id).small().into_any_element(),
                     )))
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Data do repasse",
                         Input::new(&self.validated_on).small().into_any_element(),
                     )))
@@ -723,14 +724,14 @@ impl PayoutsSection {
                     .items_end()
                     .child(
                         div()
-                            .w(px(180.))
+                            .w(scaled(180.))
                             .child(field("Plataforma", platform_field(&self.platform, cx))),
                     )
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Data do repasse",
                         Input::new(&self.paid_on).small().into_any_element(),
                     )))
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Valor",
                         Input::new(&self.amount).small().into_any_element(),
                     )))

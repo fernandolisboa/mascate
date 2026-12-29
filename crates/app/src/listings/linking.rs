@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Window, div, px};
+use gpui_kit::{AnyElement, Window, div};
 use mascate_catalog::Product;
 use mascate_commerce::{CatalogProduct, LinkedAll, Listing, SuggestedBy};
 use mascate_kernel::RecordId;
@@ -17,6 +17,7 @@ use crate::catalog;
 use crate::controls::{Button, Input, Select};
 use crate::forms::{Outcome, notice};
 use crate::kit::{self, Framed as _};
+use crate::table::scaled;
 
 /// The step a listing to link is in, below it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -426,7 +427,7 @@ impl ListingsScreen {
             match step {
                 Step::PickProduct => row
                     .child(
-                        div().w(px(320.)).child(
+                        div().w(scaled(320.)).child(
                             Select::new(&self.product_pick)
                                 .search_placeholder("Buscar")
                                 .small()
@@ -449,14 +450,14 @@ impl ListingsScreen {
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(320.))
+                            .w(scaled(320.))
                             .child(div().text_sm().font_medium().child("Nome do produto"))
                             .child(Input::new(&self.product_name).small()),
                     )
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(200.))
+                            .w(scaled(200.))
                             .child(div().text_sm().font_medium().child("SKU"))
                             .child(Input::new(&self.product_sku).small()),
                     )

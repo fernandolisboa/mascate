@@ -412,7 +412,7 @@ impl StockScreen {
                     .child(field(
                         units_label,
                         div()
-                            .w(px(140.))
+                            .w(scaled(140.))
                             .child(Input::new(&self.units).small())
                             .into_any_element(),
                     ))
@@ -451,7 +451,7 @@ impl StockScreen {
                     .items_center()
                     .child(
                         div()
-                            .w(px(140.))
+                            .w(scaled(140.))
                             .child(Input::new(&self.reorder_point).small()),
                     )
                     .child(

@@ -23,7 +23,7 @@ use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::preferences;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 use crate::work_context;
 
 pub(crate) fn practice_name(practice: Practice) -> &'static str {
@@ -307,7 +307,12 @@ impl PromotionRulesSection {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(div().w(px(280.)).text_sm().child(practice_name(practice)))
+                    .child(
+                        div()
+                            .w(scaled(280.))
+                            .text_sm()
+                            .child(practice_name(practice)),
+                    )
                     .child(h_flex().gap_1().children(chips))
             });
         let default_keywords = if defaults.brand_keywords.is_empty() {
@@ -338,7 +343,11 @@ impl PromotionRulesSection {
                             .text_sm()
                             .child("Palavras de marca proibidas em busca paga"),
                     )
-                    .child(div().w(px(420.)).child(Input::new(&self.keywords).small()))
+                    .child(
+                        div()
+                            .w(scaled(420.))
+                            .child(Input::new(&self.keywords).small()),
+                    )
                     .child(div().text_xs().text_color(t.text2).child(format!(
                         "Separe por vírgulas; maiúsculas e acentos não importam. Padrão: \
                          {default_keywords}."

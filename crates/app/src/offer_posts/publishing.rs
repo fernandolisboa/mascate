@@ -5,7 +5,7 @@ use chrono::{NaiveDate, NaiveTime, Utc};
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Window, div, px};
+use gpui_kit::{AnyElement, App, Window, div};
 use mascate_kernel::{PlatformError, RecordId, Timestamp};
 use mascate_marketing::{
     ChannelKind, LATE_AFTER_MINUTES, PostError, PostImage, PostStatus, PostTime, PublishFailure,
@@ -24,6 +24,7 @@ use crate::post_destinations;
 use crate::post_queue::{post_time, typed_moment};
 use crate::result_promises::promise_text;
 use crate::sales_events::{event_date_text, sales_events};
+use crate::table::scaled;
 
 /// A post waiting for the owner to confirm it goes out, now or at a time.
 pub(super) struct Confirming {
@@ -594,7 +595,7 @@ impl OfferPostsSection {
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(div().w(px(180.)).child(Input::new(&self.when).small()))
+                        .child(div().w(scaled(180.)).child(Input::new(&self.when).small()))
                         .child(
                             div()
                                 .text_xs()

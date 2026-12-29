@@ -62,12 +62,6 @@ impl TabBar {
             id,
         }
     }
-
-    /// Offers every tab in a menu too, for when they do not fit.
-    pub fn menu(mut self, menu: bool) -> Self {
-        self.stock = self.stock.menu(menu);
-        self
-    }
 }
 
 impl Sizable for TabBar {

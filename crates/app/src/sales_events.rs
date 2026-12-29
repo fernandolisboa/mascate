@@ -24,7 +24,7 @@ use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
 use crate::kit::{self, Framed as _};
 use crate::post_queue::short_weekday;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 
 /// The app's Sales Events; absent when the database did not open.
 pub struct AppSalesEvents(pub Arc<SalesEvents>);
@@ -549,7 +549,7 @@ impl CalendarSection {
         table_row(&t)
             .flex_wrap()
             // A fixed width keeps the names in one column.
-            .child(div().flex_none().w(px(210.)).child(kit::tag(
+            .child(div().flex_none().w(scaled(210.)).child(kit::tag(
                 when,
                 if next.is_some() {
                     t.accent_text
@@ -612,7 +612,7 @@ impl CalendarSection {
             v_flex()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(div().w(px(width)).child(Input::new(input).small()))
+                .child(div().w(scaled(width)).child(Input::new(input).small()))
         };
         let kinds = self.chips(
             "event-rule",

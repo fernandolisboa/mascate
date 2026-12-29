@@ -18,7 +18,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, EventEmitter, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, EventEmitter, Window, div};
 use mascate_catalog::{Catalog, Product};
 use mascate_commerce::{
     AttributeValue, CatalogItem, CatalogMatch, CatalogProduct, CategoryPrediction, ChecklistItem,
@@ -40,6 +40,7 @@ use crate::preferences;
 use crate::pricing;
 use crate::sales_channels;
 use crate::stock;
+use crate::table::scaled;
 use crate::work_context;
 
 use form::{catalog_id, takes_listing_type};
@@ -356,7 +357,7 @@ impl DraftsSection {
         let description = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(4, 14)
-                .placeholder("Descrição: o que é, o que vem na caixa, medidas, garantia.")
+                .placeholder("O que é, o que vem na caixa, garantia.")
         });
         let price = input("0,00", window, cx);
         let quantity = input("0", window, cx);
@@ -1164,7 +1165,7 @@ impl DraftsSection {
                 )
             })
             .child(
-                div().w(px(320.)).child(
+                div().w(scaled(320.)).child(
                     Select::new(&self.product_pick)
                         .search_placeholder("Buscar")
                         .small()

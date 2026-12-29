@@ -23,7 +23,7 @@ use crate::forms::{Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
 use crate::parts::Place;
 use crate::preferences;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 use crate::work_context;
 
 /// The rows shown before the owner searches.
@@ -334,7 +334,7 @@ impl ProductLinksSection {
                 .items_end()
                 .pl_3()
                 .child(
-                    div().w(px(320.)).child(
+                    div().w(scaled(320.)).child(
                         Select::new(&self.picker)
                             .search_placeholder("Buscar")
                             .small()
@@ -439,7 +439,11 @@ impl Render for ProductLinksSection {
             .map(|(index, promoted)| self.render_row(index, promoted, resells, cx))
             .collect();
         section
-            .child(div().w(px(320.)).child(Input::new(&self.search).small()))
+            .child(
+                div()
+                    .w(scaled(320.))
+                    .child(Input::new(&self.search).small()),
+            )
             .when(total == 0, |section| {
                 section.child(kit::empty_state(
                     "Nenhum produto divulgado com esse nome.",

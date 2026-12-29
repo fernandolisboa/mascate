@@ -97,7 +97,9 @@ pub(crate) fn table_heading(t: &Tokens) -> Div {
 
 /// Fills `line`, a heading or a row, with its `first` cell and the figures
 /// after it. The figures go under a first cell left with less than `least`
-/// pixels; a table passes the same `least` in every line.
+/// pixels, and those that still do not fit go on a line of their own; a
+/// table passes the same `least` and the same cells in every line, so the
+/// headings break where the rows do.
 pub(crate) fn with_figures(
     line: Div,
     least: f32,
@@ -109,9 +111,12 @@ pub(crate) fn with_figures(
         .child(div().flex_1().min_w(scaled(least)).child(first))
         .child(
             h_flex()
-                .min_w_0()
+                .flex_wrap()
+                .justify_end()
+                .max_w_full()
                 .ml_auto()
-                .gap_3()
+                .gap_x_3()
+                .gap_y_1()
                 .items_center()
                 .children(figures),
         )
@@ -126,12 +131,14 @@ pub(crate) fn row_name(name: impl Into<SharedString>) -> Div {
         .child(name.into())
 }
 
-/// A right-aligned cell that gives up some of its `width` before a line of
-/// them gets cut.
+/// A right-aligned cell that gives up some of its `width` before the last
+/// ones of a line go under the others.
 fn cell(width: f32) -> Div {
     div()
         .w(scaled(width))
-        .min_w(scaled(width * 0.75))
+        .flex_basis(scaled(width * 0.75))
+        .flex_grow(1.)
+        .max_w(scaled(width))
         .text_right()
 }
 

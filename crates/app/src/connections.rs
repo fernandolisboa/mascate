@@ -867,6 +867,7 @@ impl ConnectionsSection {
                 )
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .gap_2()
                         .child(
                             Button::new(("browser-login", index))

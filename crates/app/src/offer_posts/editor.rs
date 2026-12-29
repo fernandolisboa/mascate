@@ -33,7 +33,7 @@ use crate::listing_copy::{anthropic_state, listing_copy, writing_off};
 use crate::post_destinations;
 use crate::post_queue::post_time;
 use crate::preferences;
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 
 /// The picture a post goes with.
 #[derive(Clone, PartialEq, Eq)]
@@ -565,7 +565,7 @@ impl OfferPostsSection {
             v_flex()
                 .gap_1()
                 .child(div().text_sm().child(label))
-                .child(div().w(px(160.)).child(Input::new(input).small()))
+                .child(div().w(scaled(160.)).child(Input::new(input).small()))
         };
         let photos = editor
             .offer
@@ -644,7 +644,7 @@ impl OfferPostsSection {
         let text = editor.text.read(cx).value().to_string();
         let preview = v_flex()
             .gap_2()
-            .w(px(360.))
+            .w(scaled(360.))
             .flex_none()
             .p_3()
             .framed(&t)
@@ -704,7 +704,7 @@ impl OfferPostsSection {
                     .when(editor.picture == Picture::Url, |images| {
                         images.child(
                             div()
-                                .w(px(420.))
+                                .w(scaled(420.))
                                 .child(Input::new(&editor.image_url).small()),
                         )
                     }),

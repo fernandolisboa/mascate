@@ -10,7 +10,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Global, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, Global, Subscription, Window, div};
 use mascate_kernel::{RecordId, channel_day};
 use mascate_marketing::{
     ADDRESS_MAX_CHARS, AUDIENCE_GOOD_FOR_DAYS, Audience, ChannelFacts, ChannelKind, Coverage,
@@ -25,6 +25,7 @@ use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
 use crate::kit::{self, Framed as _};
 use crate::promotion_channels::ChannelChanges;
+use crate::table::scaled;
 
 /// The app's Promoter Profile; absent when the database did not open.
 pub struct AppPromoterProfiles(pub Arc<PromoterProfiles>);
@@ -688,7 +689,7 @@ impl PromoterProfileSection {
                     .text_sm()
                     .child(
                         div()
-                            .w(px(120.))
+                            .w(scaled(120.))
                             .flex_shrink_0()
                             .text_color(t.text2)
                             .child(label),
@@ -734,7 +735,7 @@ impl PromoterProfileSection {
                 v_flex()
                     .gap_1()
                     .child(div().text_xs().text_color(t.text2).child(text))
-                    .child(div().w(px(width)).child(Input::new(field).small()))
+                    .child(div().w(scaled(width)).child(Input::new(field).small()))
             };
             v_flex()
                 .gap_2()
@@ -761,7 +762,7 @@ impl PromoterProfileSection {
                 v_flex()
                     .gap_1()
                     .child(label("Nichos, separados por vírgula"))
-                    .child(div().w(px(420.)).child(Input::new(&self.niches).small())),
+                    .child(div().w(scaled(420.)).child(Input::new(&self.niches).small())),
             )
             .child(area("Experiência", &self.experience))
             .child(area("Resultados que você pode provar", &self.results))

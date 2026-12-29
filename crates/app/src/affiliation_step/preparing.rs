@@ -28,7 +28,7 @@ use crate::request_writing::{
     ask_of, brief_of, kind_of, plan_warnings, product_of, reading_failure, reading_text,
     request_writing, writing_failure, written_text,
 };
-use crate::table::table_row;
+use crate::table::{scaled, table_row};
 
 /// The texts of a request the owner writes, each in its field.
 pub(super) struct TextFields {
@@ -776,7 +776,7 @@ impl AffiliationSection {
                             .gap_2()
                             .child(
                                 div()
-                                    .w(px(420.))
+                                    .w(scaled(420.))
                                     .child(Input::new(&self.requirement).small()),
                             )
                             .child(

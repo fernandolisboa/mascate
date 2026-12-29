@@ -149,7 +149,8 @@ fn shortcut_list(cx: &App) -> Div {
 
 /// The narrowest window where every tab fits at its usual size.
 const ROOMY_TABS: Pixels = px(1040.);
-/// The narrowest window where every tab fits at the smallest size.
+/// The narrowest window where every tab fits at the smallest size with its
+/// whole name.
 const TIGHT_TABS: Pixels = px(940.);
 
 /// A part of the settings, with its own heading.
@@ -217,6 +218,15 @@ impl SettingsTab {
         match self {
             SettingsTab::Selling => "Vendas",
             tab => tab.sections()[0].heading(),
+        }
+    }
+
+    /// Its name where the whole one leaves no room for the other tabs.
+    fn short_name(self) -> &'static str {
+        match self {
+            SettingsTab::Restricted => "Restritas",
+            SettingsTab::ErrorLog => "Erros",
+            tab => tab.name(),
         }
     }
 
@@ -511,13 +521,13 @@ impl SettingsScreen {
                     .child(div().text_sm().text_color(t.text2).child("Claro"))
                     .child(
                         div()
-                            .w(px(240.))
+                            .w(scaled(240.))
                             .child(Select::new(&self.light_theme).small()),
                     )
                     .child(div().text_sm().text_color(t.text2).child("Escuro"))
                     .child(
                         div()
-                            .w(px(240.))
+                            .w(scaled(240.))
                             .child(Select::new(&self.dark_theme).small()),
                     ),
             ),
@@ -621,7 +631,7 @@ impl SettingsScreen {
         keyboard::stop(
             v_flex()
                 .id(("layout-card", layout as usize))
-                .w(px(260.))
+                .w(scaled(260.))
                 .overflow_hidden()
                 .rounded(t.radius_lg)
                 .border(t.border_width)
@@ -825,7 +835,11 @@ impl Render for SettingsScreen {
         parts.content.push(
             kit::tab_bar(
                 "settings-tabs",
-                SettingsTab::ALL.map(SettingsTab::name),
+                SettingsTab::ALL.map(if room < TIGHT_TABS {
+                    SettingsTab::short_name
+                } else {
+                    SettingsTab::name
+                }),
                 selected,
                 move |index, _, cx| {
                     screen.update(cx, |this, cx| {
@@ -838,8 +852,6 @@ impl Render for SettingsScreen {
                 cx,
             )
             .when(room < ROOMY_TABS, |tabs| tabs.xsmall())
-            // The tabs past the edge are in the menu beside them.
-            .when(room < TIGHT_TABS, |tabs| tabs.menu(true))
             .into_any_element(),
         );
         let heads = self.tab.heads_sections();

@@ -29,6 +29,7 @@ use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::sales_channels;
 use crate::shopee_search::{OffersKept, ShopeeSearch};
+use crate::table::scaled;
 use crate::work_context::WorkContext;
 
 /// Asks the window to show a Product's sheet.
@@ -82,7 +83,7 @@ impl OffersScreen {
         let title = input("Como o fornecedor chama o item", window, cx);
         let price = input("29,90", window, cx);
         let shipping = input("0,00", window, cx);
-        let new_supplier = input("Nome da loja ou do atacadista", window, cx);
+        let new_supplier = input("Loja ou atacadista", window, cx);
         let product_name = input("Nome do produto", window, cx);
         let product_sku = input("SKU", window, cx);
         let supplier = picker(window, cx);
@@ -493,7 +494,7 @@ impl OffersScreen {
                     .gap_3()
                     .items_end()
                     .child(
-                        div().w(px(260.)).child(field(
+                        div().w(scaled(260.)).child(field(
                             "Fornecedor",
                             Select::new(&self.supplier)
                                 .search_placeholder("Buscar")
@@ -508,11 +509,11 @@ impl OffersScreen {
                                 .into_any_element(),
                         )),
                     )
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Preço",
                         Input::new(&self.price).small().into_any_element(),
                     )))
-                    .child(div().w(px(130.)).child(field(
+                    .child(div().w(scaled(130.)).child(field(
                         "Frete",
                         Input::new(&self.shipping).small().into_any_element(),
                     )))
@@ -548,7 +549,7 @@ impl OffersScreen {
                     )
                     .child(
                         div()
-                            .w(px(220.))
+                            .w(scaled(220.))
                             .child(Input::new(&self.new_supplier).small()),
                     )
                     .child(
@@ -648,14 +649,14 @@ impl OffersScreen {
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(300.))
+                            .w(scaled(300.))
                             .child(div().text_sm().font_medium().child("Nome do produto"))
                             .child(Input::new(&self.product_name).small()),
                     )
                     .child(
                         v_flex()
                             .gap_1()
-                            .w(px(200.))
+                            .w(scaled(200.))
                             .child(div().text_sm().font_medium().child("SKU"))
                             .child(Input::new(&self.product_sku).small()),
                     )
@@ -673,7 +674,7 @@ impl OffersScreen {
                     .child(cancel),
                 Step::LinkProduct => row
                     .child(
-                        div().w(px(320.)).child(
+                        div().w(scaled(320.)).child(
                             Select::new(&self.product_pick)
                                 .search_placeholder("Buscar")
                                 .small()

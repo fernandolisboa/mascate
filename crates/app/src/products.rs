@@ -38,6 +38,7 @@ use crate::parts::ScreenParts;
 use crate::pricing;
 use crate::resell_or_promote::ResellOrPromoteCard;
 use crate::stock::{self, inventory_failure};
+use crate::table::scaled;
 use list::{ProductFacts, ProductSituation};
 
 /// A Product's sheet as last read.
@@ -377,7 +378,7 @@ impl ProductsScreen {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(div().w(px(240.)).child(Input::new(&self.sku).small()))
+                    .child(div().w(scaled(240.)).child(Input::new(&self.sku).small()))
                     .child(
                         Button::new("rename-sku")
                             .label("Renomear SKU")
@@ -514,7 +515,11 @@ impl ProductsScreen {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(div().w(px(120.)).child(Input::new(&self.target).small()))
+                    .child(
+                        div()
+                            .w(scaled(120.))
+                            .child(Input::new(&self.target).small()),
+                    )
                     .child(div().text_sm().child("%"))
                     .child(
                         Button::new("save-target")
@@ -556,7 +561,7 @@ fn price_history(history: &OfferHistory, cx: &gpui_kit::App) -> AnyElement {
     let lowest = history.lowest_total();
     let several = !history.earlier.is_empty();
     let link = history.latest.link.clone();
-    let cell = |text: String| div().w(px(120.)).text_sm().child(text);
+    let cell = |text: String| div().w(scaled(120.)).text_sm().child(text);
     v_flex()
         .gap_1()
         .pt_2()
@@ -575,10 +580,10 @@ fn price_history(history: &OfferHistory, cx: &gpui_kit::App) -> AnyElement {
             h_flex()
                 .text_xs()
                 .text_color(t.text2)
-                .child(div().w(px(120.)).child("Data"))
-                .child(div().w(px(120.)).child("Preço"))
-                .child(div().w(px(120.)).child("Frete"))
-                .child(div().w(px(120.)).child("Total")),
+                .child(div().w(scaled(120.)).child("Data"))
+                .child(div().w(scaled(120.)).child("Preço"))
+                .child(div().w(scaled(120.)).child("Frete"))
+                .child(div().w(scaled(120.)).child("Total")),
         )
         .children(history.offers().map(|offer| {
             let total = offer.total();

@@ -16,7 +16,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Global, Task, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, Global, Task, Window, div};
 use mascate_catalog::{Catalog, Product};
 use mascate_commerce::{
     FailedListing, PriceChange, PriceChangeReason, RepricedListing, Repricing, RepricingError,
@@ -37,6 +37,7 @@ use crate::listings::{breakdown_line, channel_failure, price_failure};
 use crate::pricing;
 use crate::sales_channels::{self, ChannelPorts, ChannelRepricing};
 use crate::side_by_side::side_by_side;
+use crate::table::scaled;
 
 /// The app's Automatic Repricing; absent when the database did not open.
 pub struct AppRepricing(pub Arc<Repricing>);
@@ -568,7 +569,7 @@ impl RepricingPanel {
         let field = |label: &'static str, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(120.))
+                .w(scaled(120.))
                 .child(div().text_xs().font_medium().child(label))
                 .child(Input::new(input).small())
         };

@@ -7,7 +7,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, Subscription, Window, div};
 use mascate_catalog::Product;
 use mascate_commerce::{
     Listing, PriceBreakdown, PriceScenario, PriceSuggestion, PricingError, SaleFee,
@@ -27,6 +27,7 @@ use crate::kit;
 use crate::pricing;
 use crate::repricing::RepricingPanel;
 use crate::sales_channels;
+use crate::table::scaled;
 
 /// A listing's price, open below its row.
 pub(super) struct PricePanel {
@@ -501,7 +502,7 @@ impl ListingsScreen {
         let field = |label: &'static str, input: &Entity<InputState>| {
             v_flex()
                 .gap_1()
-                .w(px(120.))
+                .w(scaled(120.))
                 .child(div().text_xs().font_medium().child(label))
                 .child(Input::new(input).small())
         };

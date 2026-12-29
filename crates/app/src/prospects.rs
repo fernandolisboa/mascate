@@ -39,6 +39,7 @@ use crate::layout;
 use crate::long_list::LongList;
 use crate::parts::ScreenParts;
 use crate::preferences;
+use crate::table::scaled;
 
 use form::Form;
 use markets::{VITRINE, capitalized};
@@ -496,7 +497,7 @@ impl ProspectsScreen {
                 .child(
                     v_flex()
                         .gap_1()
-                        .w(px(420.))
+                        .w(scaled(420.))
                         .child(div().text_sm().font_medium().child("Motivo"))
                         .child(Input::new(&self.reason).small()),
                 )

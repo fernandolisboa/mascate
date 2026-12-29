@@ -6,6 +6,7 @@ use gpui_kit::{
 };
 
 use super::*;
+use crate::affiliate::CommissionChanges;
 use crate::dashboard::DashboardScreen;
 use crate::keyboard;
 use crate::long_list::LongList;
@@ -20,7 +21,7 @@ impl Running {
     /// Clicks the `nth` text with `text` in it, from the top, of the screen
     /// now shown.
     #[track_caller]
-    fn click(&mut self, text: &str, nth: usize) -> Painted {
+    pub(super) fn click(&mut self, text: &str, nth: usize) -> Painted {
         let painted = self.draw();
         let Some(position) = painted.middle_of(text, nth) else {
             panic!("no {text:?} to click in {:#?}", painted.lines());
@@ -64,6 +65,32 @@ fn assert_shows(painted: &Painted, text: &str) {
         "no {text:?} in {:#?}",
         painted.lines()
     );
+}
+
+#[test]
+fn a_reminder_check_that_fails_shows_in_hoje_until_it_goes_through() {
+    let mut app = Running::tall();
+    let database = app.database.clone();
+    let rename = |from: &str, to: &str| {
+        let renaming = format!("ALTER TABLE {from} RENAME TO {to}");
+        futures::executor::block_on(database.connection().execute(&renaming, ())).unwrap();
+    };
+    let failed = "O que não funcionou em segundo plano";
+    assert!(!shows(&app.show(&Destination::Place(Place::Today)), failed));
+
+    rename("affiliate_commissions", "away");
+    app.app
+        .update(|cx| cx.default_global::<CommissionChanges>().0 += 1);
+
+    let hoje = app.draw();
+    assert_shows(&hoje, failed);
+    assert_shows(&hoje, "Não atualizou: lembretes");
+
+    rename("away", "affiliate_commissions");
+    app.app
+        .update(|cx| cx.default_global::<CommissionChanges>().0 += 1);
+
+    assert!(!shows(&app.draw(), failed));
 }
 
 #[test]

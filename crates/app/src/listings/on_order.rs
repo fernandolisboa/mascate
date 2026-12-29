@@ -7,7 +7,7 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Window, div, px};
+use gpui_kit::{AnyElement, App, Entity, Window, div};
 use mascate_commerce::{
     Listing, ListingAvailability, ListingError, ListingStatus, MAX_AVAILABILITY_DAYS,
     MirroredStock, OnOrderListing, OnOrderTerms, OrderSlots,
@@ -24,6 +24,7 @@ use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::sales_channels;
 use crate::stock_mirror;
+use crate::table::scaled;
 
 /// How an On-Order Listing's stock follows the orders it takes, in one
 /// line.
@@ -293,7 +294,7 @@ impl ListingsScreen {
             let field = |label: &'static str, input: &Entity<InputState>| {
                 v_flex()
                     .gap_1()
-                    .w(px(200.))
+                    .w(scaled(200.))
                     .child(div().text_xs().font_medium().child(label))
                     .child(Input::new(input).small())
             };

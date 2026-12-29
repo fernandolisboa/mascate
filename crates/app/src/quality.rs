@@ -574,15 +574,7 @@ impl Render for QualityScreen {
         let shown: Vec<usize> = (0..self.rows.len())
             .filter(|index| filter.shows(self.rows[*index].listing.channel, &held))
             .collect();
-        let pending = shown
-            .iter()
-            .filter(|index| !self.rows[**index].pending().is_empty())
-            .count();
-        let heading = match (shown.len(), pending) {
-            (0, _) => "Anúncios".to_owned(),
-            (count, 0) => format!("{}, nada pendente", listings_text(count)),
-            (count, pending) => format!("{}, {} com o que melhorar", listings_text(count), pending),
-        };
+        let heading = heading(shown.iter().map(|index| &self.rows[*index]));
         parts
             .content
             .extend(filter.chips("quality-channel", &held, cx, Self::pick));
@@ -627,6 +619,37 @@ impl Render for QualityScreen {
         );
         layout::screen(parts, cx)
     }
+}
+
+/// What the list holds: how many listings, how many have something pending
+/// and how many nobody knows about yet.
+fn heading<'a>(rows: impl Iterator<Item = &'a QualityRow>) -> String {
+    let (mut count, mut pending, mut unread, mut not_rated) = (0, 0, 0, 0);
+    for row in rows {
+        count += 1;
+        match &row.rating {
+            Rating::NotChecked => unread += 1,
+            Rating::NotRated => not_rated += 1,
+            Rating::Rated(quality) if !quality.pending.is_empty() => pending += 1,
+            Rating::Rated(_) => {}
+        }
+    }
+    if count == 0 {
+        return "Anúncios".to_owned();
+    }
+    let mut parts = vec![listings_text(count)];
+    if pending > 0 {
+        parts.push(format!("{pending} com o que melhorar"));
+    } else if unread + not_rated == 0 {
+        parts.push("nada pendente".to_owned());
+    }
+    if unread > 0 {
+        parts.push(format!("{unread} ainda sem leitura"));
+    }
+    if not_rated > 0 {
+        parts.push(format!("{not_rated} ainda sem avaliação do canal"));
+    }
+    parts.join(", ")
 }
 
 /// One pending action: what it weighs, the channel's words and the link to
@@ -804,6 +827,8 @@ fn listings_text(count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use mascate_marketing::ChannelQuality;
+
     use super::*;
 
     fn read(checked: usize, not_rated: usize, pending: usize) -> QualitySync {
@@ -853,6 +878,52 @@ mod tests {
                     Err("não li a qualidade dos anúncios. Sem conexão.".to_owned())
                 )
             ]
+        );
+    }
+
+    #[test]
+    fn the_heading_counts_the_listings_nobody_rated() {
+        let row = |rating| QualityRow {
+            listing: ListedItem {
+                channel: SalesChannelKind::MercadoLivre,
+                listing: "MLB1".into(),
+                title: "Fone".into(),
+                link: None,
+                units_sold: 0,
+            },
+            rating,
+            visits: None,
+            checked_at: None,
+        };
+        let rated = |pending: usize| {
+            let action = QualityAction {
+                key: "photos".into(),
+                kind: ActionKind::Opportunity,
+                text: "Ponha mais fotos".into(),
+                label: "Corrigir".into(),
+                link: None,
+            };
+            row(Rating::Rated(ChannelQuality {
+                score: None,
+                pending: vec![action; pending],
+            }))
+        };
+        let unread = || row(Rating::NotChecked);
+        let read = |rows: &[QualityRow]| heading(rows.iter());
+
+        assert_eq!(read(&[]), "Anúncios");
+        assert_eq!(read(&[rated(0), rated(0)]), "2 anúncios, nada pendente");
+        assert_eq!(
+            read(&[rated(0), rated(2)]),
+            "2 anúncios, 1 com o que melhorar"
+        );
+        assert_eq!(
+            read(&[unread(), unread(), rated(0)]),
+            "3 anúncios, 2 ainda sem leitura"
+        );
+        assert_eq!(
+            read(&[rated(1), unread(), row(Rating::NotRated)]),
+            "3 anúncios, 1 com o que melhorar, 1 ainda sem leitura, 1 ainda sem avaliação do canal"
         );
     }
 

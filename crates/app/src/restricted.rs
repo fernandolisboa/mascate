@@ -159,7 +159,7 @@ impl RestrictedFeaturesSection {
             .gap_2()
             .flex_wrap()
             .items_center()
-            .child(div().font_medium().child(flag.name))
+            .child(div().max_w_full().font_medium().child(flag.name))
             .child(kit::tag(kind_name(flag.kind), t.text2, cx))
             .child(kit::tag(
                 format!("Fase {}", flag.phase.number()),
