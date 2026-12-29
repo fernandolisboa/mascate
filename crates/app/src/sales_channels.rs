@@ -246,7 +246,7 @@ pub fn failure(kind: SalesChannelKind, error: &PlatformError) -> String {
         PlatformError::Refused(why) => format!(
             "{opening} recusou o pedido: {}. Corrija o que a resposta aponta, no app ou no \
              painel de vendedor, e tente de novo.",
-            failures::reason(why)
+            failures::quoted_reason(why)
         ),
         PlatformError::NotFound => format!("{opening} não encontrou o que foi pedido."),
         PlatformError::Failed(why) => failures::unreachable(&the(kind), why),

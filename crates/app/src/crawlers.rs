@@ -226,7 +226,7 @@ pub fn until_text(until: Timestamp) -> String {
 pub fn failure(the_site: &str, error: &PlatformError) -> String {
     let site = capitalized(the_site);
     match error {
-        PlatformError::Refused(why) => format!("Não li a busca: {why}."),
+        PlatformError::Refused(why) => format!("Não li a busca: {}.", failures::reason(why)),
         PlatformError::NotFound => format!("{site} não tem página para essa busca."),
         PlatformError::RateLimited => {
             format!("Há buscas demais na fila para {the_site}; espere um pouco e busque de novo.")

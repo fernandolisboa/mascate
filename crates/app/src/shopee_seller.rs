@@ -44,8 +44,9 @@ pub fn login_failure(error: &PlatformError) -> String {
                 .into()
         }
         PlatformError::Refused(why) => format!(
-            "A Shopee recusou o código ({why}). Ele vale 10 minutos e uma vez só: clique em \
-             Entrar na Shopee de novo e cole o endereço novo."
+            "A Shopee recusou o código ({}). Ele vale 10 minutos e uma vez só: clique em \
+             Entrar na Shopee de novo e cole o endereço novo.",
+            failures::reason(why)
         ),
         PlatformError::RateLimited => {
             "A Shopee pediu para esperar. Tente de novo daqui a alguns minutos.".into()
@@ -383,7 +384,7 @@ mod tests {
     fn a_refused_code_says_to_log_in_again() {
         assert!(
             login_failure(&PlatformError::Refused("Invalid code.".into()))
-                .starts_with("A Shopee recusou o código (Invalid code.).")
+                .starts_with("A Shopee recusou o código (a explicação está em")
         );
     }
 

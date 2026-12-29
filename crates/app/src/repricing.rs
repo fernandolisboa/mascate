@@ -233,7 +233,13 @@ pub fn status_text(kind: SalesChannelKind, repriced: &RepricedListing) -> String
         RepricingStatus::Paused(why) if why.is_empty() => {
             format!("Pausada {}.", sales_channels::by(kind))
         }
-        RepricingStatus::Paused(why) => format!("Pausada {}: {why}", sales_channels::by(kind)),
+        RepricingStatus::Paused(why) => {
+            format!(
+                "Pausada {}: {}.",
+                sales_channels::by(kind),
+                failures::reason(why)
+            )
+        }
         RepricingStatus::NoCompetition => {
             "Nenhuma outra oferta disputa o destaque; o preço fica como está.".into()
         }
@@ -774,7 +780,7 @@ mod tests {
                     None
                 )
             ),
-            "Pausada pelo Mercado Livre: Item paused message"
+            "Pausada pelo Mercado Livre: a explicação está em Configurações › Registro de erros."
         );
         let amazon = SalesChannelKind::Amazon;
         assert_eq!(

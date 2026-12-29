@@ -1786,7 +1786,9 @@ pub fn market_failure(platform: AffiliatePlatform, error: &PlatformError) -> Str
         PlatformError::RateLimited => {
             format!("A {name} recusou a página, então o app parou de ler o mercado.")
         }
-        PlatformError::Refused(why) => format!("Não li o mercado da {name}: {why}."),
+        PlatformError::Refused(why) => {
+            format!("Não li o mercado da {name}: {}.", failures::reason(why))
+        }
         PlatformError::NotFound => format!("O mercado da {name} não abriu essa página."),
         PlatformError::Failed(why) => format!(
             "Não consegui ler o mercado da {name}: {}. Tente de novo em alguns minutos.",

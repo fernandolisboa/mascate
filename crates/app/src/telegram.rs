@@ -94,7 +94,8 @@ pub fn check_failure(error: &PlatformError) -> String {
             "O Telegram pediu para esperar. Confira de novo daqui a um minuto.".into()
         }
         PlatformError::Refused(why) => format!(
-            "O Telegram recusou: {why}. Confira o chat do canal e se o bot foi adicionado a ele."
+            "O Telegram recusou: {}. Confira o chat do canal e se o bot foi adicionado a ele.",
+            failures::reason(why)
         ),
         PlatformError::NotFound => "O Telegram não achou o canal.".into(),
         PlatformError::Failed(why) => failures::unreachable("o Telegram", why),
@@ -111,8 +112,9 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
                                     token atual em Configurações › Conexões › Telegram."
             .into(),
         PublishFailure::Refused(why) => format!(
-            "Nada saiu: o Telegram recusou o post ({why}). Confira o canal e se o bot pode \
-             publicar nele."
+            "Nada saiu: o Telegram recusou o post ({}). Confira o canal e se o bot pode \
+             publicar nele.",
+            failures::reason(why)
         ),
         PublishFailure::RateLimited => {
             "Nada saiu: o Telegram pediu para esperar mais do que o app espera. Publique de \

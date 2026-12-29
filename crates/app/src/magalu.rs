@@ -47,8 +47,9 @@ pub fn login_failure(error: &PlatformError) -> String {
                 .into()
         }
         PlatformError::Refused(why) => format!(
-            "A Magalu recusou o código ({why}). Ele vale uma vez só e só para o endereço \
-             cadastrado no cliente: clique em Entrar na Magalu de novo e cole o endereço novo."
+            "A Magalu recusou o código ({}). Ele vale uma vez só e só para o endereço \
+             cadastrado no cliente: clique em Entrar na Magalu de novo e cole o endereço novo.",
+            failures::reason(why)
         ),
         PlatformError::RateLimited => {
             "A Magalu pediu para esperar. Tente de novo daqui a alguns minutos.".into()
@@ -549,7 +550,7 @@ mod tests {
     fn a_refused_code_says_to_log_in_again() {
         assert!(
             login_failure(&PlatformError::Refused("invalid_grant".into()))
-                .starts_with("A Magalu recusou o código (invalid_grant).")
+                .starts_with("A Magalu recusou o código (a explicação está em")
         );
     }
 }

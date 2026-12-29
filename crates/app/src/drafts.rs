@@ -31,6 +31,7 @@ use mascate_marketing::{BriefAttribute, CopyBrief, GeneratedCopy};
 
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
+use crate::failures;
 use crate::forms::{Outcome, Picker, amount_text, input, notice, picker, refill};
 use crate::kit;
 use crate::listing_copy;
@@ -2175,7 +2176,9 @@ fn check_text(check: &Check, kind: SalesChannelKind) -> String {
             format!("Duas variações têm a opção {option}; cada uma precisa da sua.")
         }
         Check::TooManyVariations => format!("Use até {MAX_VARIATIONS} variações por anúncio."),
-        Check::Channel(message) => format!("{}: {message}", kind.name()),
+        Check::Channel(message) => {
+            format!("{}: {}", kind.name(), failures::quoted_reason(message))
+        }
     }
 }
 
@@ -2190,11 +2193,12 @@ pub(crate) fn failure(kind: SalesChannelKind, error: &ListingError) -> String {
             "Esse rascunho não existe mais; a lista foi atualizada.".into()
         }
         ListingError::Picture { path, reason } => format!(
-            "A foto {} não pode ir {} ({reason}). Desmarque-a ou troque o arquivo.",
+            "A foto {} não pode ir {} ({}). Desmarque-a ou troque por uma de até 10 MB que abra no computador.",
             path.file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            sales_channels::to(kind)
+            sales_channels::to(kind),
+            failures::reason(reason)
         ),
         ListingError::InvalidGtin => "Digite o GTIN só com os números do código de barras: 8, 12, \
              13 ou 14 dígitos, como na embalagem. O último dígito confere os outros; se ele não \

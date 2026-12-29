@@ -401,7 +401,10 @@ pub fn failure_text(site: &PanelSite, error: &AffiliateError) -> String {
             "O painel de afiliado {of} pediu login de novo: clique em Entrar no painel, entre na \
              janela que abrir e depois em Ler painel agora."
         ),
-        PlatformError::Refused(why) => format!("Não li o painel de afiliado {of}: {why}."),
+        PlatformError::Refused(why) => format!(
+            "Não li o painel de afiliado {of}: {}.",
+            failures::reason(why)
+        ),
         PlatformError::RateLimited => format!(
             "O painel de afiliado {of} pediu para esperar; a próxima leitura tenta de novo."
         ),

@@ -133,8 +133,9 @@ pub fn link_failure(error: &PlatformError) -> String {
                 .into()
         }
         PlatformError::Refused(why) => format!(
-            "A Shopee recusou o link: {why}. Confira se é o link de um produto ou de uma loja \
-             da Shopee."
+            "A Shopee recusou o link: {}. Confira se é o link de um produto ou de uma loja \
+             da Shopee.",
+            failures::reason(why)
         ),
         PlatformError::NotFound => "A Shopee não encontrou esse produto ou loja.".into(),
         PlatformError::Expired | PlatformError::Failed(_) => failure(error),

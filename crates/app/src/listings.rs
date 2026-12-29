@@ -2293,8 +2293,9 @@ fn marked_text(kind: SalesChannelKind, terms: OnOrderTerms, listings: usize) -> 
 fn on_order_failure(kind: SalesChannelKind, error: &ListingError) -> String {
     match error {
         ListingError::Platform(PlatformError::Refused(why)) => format!(
-            "{} recusou o prazo para ter o produto: {why}. O anúncio continua como estava.",
-            sales_channels::opening(kind)
+            "{} recusou o prazo para ter o produto: {}. O anúncio continua como estava.",
+            sales_channels::opening(kind),
+            failures::quoted_reason(why)
         ),
         _ => channel_failure(kind, error),
     }

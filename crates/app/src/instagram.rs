@@ -81,7 +81,10 @@ pub fn publish_failure(failure: &PublishFailure) -> String {
                                     › Instagram."
             .into(),
         PublishFailure::Refused(why) => {
-            format!("Nada saiu: o Instagram recusou o post ({why}). Confira a foto e o texto.")
+            format!(
+                "Nada saiu: o Instagram recusou o post ({}). Confira a foto e o texto.",
+                failures::reason(why)
+            )
         }
         PublishFailure::RateLimited => {
             "Nada saiu: o Instagram pediu para esperar mais do que o app espera. Publique de \
@@ -121,7 +124,9 @@ pub fn fate_failure(error: &PlatformError) -> String {
         PlatformError::RateLimited => {
             "O Instagram pediu para esperar. Confira de novo daqui a um minuto.".into()
         }
-        PlatformError::Refused(why) => format!("O Instagram recusou a consulta: {why}."),
+        PlatformError::Refused(why) => {
+            format!("O Instagram recusou a consulta: {}.", failures::reason(why))
+        }
         PlatformError::NotFound => "O Instagram não achou o post preparado.".into(),
         PlatformError::Failed(why) => failures::unreachable("o Instagram", why),
     }

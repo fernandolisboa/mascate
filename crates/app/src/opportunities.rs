@@ -1196,7 +1196,7 @@ fn shown_best_sellers(
 
 fn reading(error: &Failure) -> String {
     match error {
-        Failure::Text(text) => format!("Não consegui ler ou gravar no banco: {text}"),
+        Failure::Text(text) => text.clone(),
         Failure::Catalog(CatalogError::Platform(error)) => mercado_livre::failure(error),
         Failure::Catalog(CatalogError::MissingReason) => {
             "Diga por que a oportunidade não serve antes de descartar.".into()

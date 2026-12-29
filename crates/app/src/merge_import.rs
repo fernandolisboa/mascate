@@ -19,6 +19,7 @@ use mascate_platform::{
 
 use crate::appearance::look;
 use crate::connections::connection_name;
+use crate::failures;
 use crate::kit;
 
 /// Why nothing was merged.
@@ -266,8 +267,9 @@ pub(crate) fn follow_up_lines(follow_ups: &[FollowUp]) -> Vec<String> {
              a pasta de produtos daqui."
         )),
         FollowUp::FolderNotRenamed { product, reason } => Some(format!(
-            "{product}: a pasta de arquivos continua com o nome do SKU antigo ({reason}). \
-             Renomeie-a à mão para o SKU novo."
+            "{product}: a pasta de arquivos continua com o nome do SKU antigo ({}). \
+             Renomeie-a à mão para o SKU novo.",
+            failures::reason(reason)
         )),
     }));
     lines
@@ -1152,7 +1154,7 @@ mod tests {
             },
             FollowUp::FolderNotRenamed {
                 product: "FONE-BT · Fone".into(),
-                reason: "arquivo aberto".into(),
+                reason: "Permission denied (os error 13)".into(),
             },
             FollowUp::ConnectHere {
                 connection: "Hotmart".into(),
@@ -1169,7 +1171,7 @@ mod tests {
             lines[0]
         );
         assert!(lines[1].starts_with("FONE-BT · Fone: a pasta de arquivos continua com o nome"));
-        assert!(lines[1].contains("(arquivo aberto)"));
+        assert!(!lines[1].contains("denied"), "{}", lines[1]);
         assert!(lines[2].starts_with("CAPA-01 · Capa: a pasta de arquivos dele ficou no outro"));
     }
 
