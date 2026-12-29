@@ -12,7 +12,9 @@ use mascate_catalog::Product;
 use mascate_commerce::{Listing, ListingStatus};
 use mascate_kernel::RecordId;
 
-use super::{ListingsScreen, days, on_order_line, status_ink, status_name, stock_line};
+use super::ListingsScreen;
+use super::on_order::{days, on_order_line};
+use super::wording::{status_ink, status_name, stock_line};
 use crate::appearance::look;
 use crate::keyboard;
 use crate::kit;
