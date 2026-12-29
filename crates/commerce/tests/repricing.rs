@@ -13,8 +13,8 @@ use futures::executor::block_on;
 use mascate_commerce::{
     AUTOMATIC_REPRICING, ChannelAutomation, ChannelListing, ChannelPriceAutomation, FLAGS,
     FeaturedOffer, FeaturedOfferPrices, Listing, ListingError, Listings, OnSalesChannel,
-    PriceAssumptions, PriceChangeReason, Pricing, Promotions, Repricing, RepricingError,
-    RepricingLimits, RepricingPort, RepricingStatus, RepricingWay,
+    PriceAssumptions, PriceChangeReason, Pricing, PricingError, Promotions, Repricing,
+    RepricingError, RepricingLimits, RepricingPort, RepricingStatus, RepricingWay,
 };
 use mascate_inventory::{HOME_LOCATION, Inventory, MovementReason, NewEntry};
 use mascate_kernel::testing::{ManualClock, SequentialIds};
@@ -681,6 +681,96 @@ fn a_round_reads_the_automation_paused_by_a_promotion_and_one_ended_in_the_chann
                 .at,
             reading.at
         );
+    });
+}
+
+/// One listing's margin check failing says nothing about the others.
+#[test]
+fn a_listing_that_fails_its_margin_check_does_not_stop_the_others() {
+    block_on(async {
+        let fx = Fixture::new().await;
+        let listings = fx
+            .listed(
+                &fx.amazon,
+                vec![
+                    (priced("SEM-CUSTO", "100"), 1),
+                    (priced("FONE-BT-001", "100"), 1),
+                ],
+            )
+            .await;
+        fx.stock(1, 4, "140").await;
+        fx.turn_on().await;
+        for listing in &listings {
+            fx.reprice(
+                listing,
+                limits("60", "120"),
+                &fx.amazon,
+                RepricingPort::FeaturedOffer(&fx.featured),
+            )
+            .await
+            .unwrap();
+            fx.featured
+                .expects(&listing.listed.id, FeaturedOffer::Expected(brl("90")));
+        }
+        // Linked again to a Product that never came into stock.
+        fx.listings.link(listings[0].id, product(2)).await.unwrap();
+
+        let round = fx.follow().await;
+
+        assert_eq!((round.checked, round.sent), (2, 1));
+        assert_eq!(fx.price_of(&listings[1]).await, brl("90"));
+        assert_eq!(fx.price_of(&listings[0]).await, brl("100"));
+        let [failed] = round.failed.as_slice() else {
+            panic!("{:?}", round.failed);
+        };
+        assert_eq!(failed.listing, Some(listings[0].id));
+        assert_eq!(failed.name, listings[0].listed.title);
+        assert!(matches!(
+            failed.error,
+            RepricingError::Pricing(PricingError::NoCost(missing)) if missing == product(2)
+        ));
+    });
+}
+
+#[test]
+fn a_down_channel_is_not_asked_the_fee_of_every_listing_it_follows() {
+    block_on(async {
+        let fx = Fixture::new().await;
+        let ids = ["SKU-1", "SKU-2", "SKU-3", "SKU-4"];
+        let listings = fx
+            .listed(
+                &fx.amazon,
+                ids.iter().map(|id| (priced(id, "100"), 1)).collect(),
+            )
+            .await;
+        fx.stock(1, 8, "280").await;
+        fx.turn_on().await;
+        for listing in &listings {
+            fx.reprice(
+                listing,
+                limits("60", "120"),
+                &fx.amazon,
+                RepricingPort::FeaturedOffer(&fx.featured),
+            )
+            .await
+            .unwrap();
+            fx.featured
+                .expects(&listing.listed.id, FeaturedOffer::Expected(brl("90")));
+        }
+
+        for (failure, asked) in [
+            (PlatformError::Expired, 1),
+            (PlatformError::RateLimited, 1),
+            (PlatformError::Failed("timed out".into()), 2),
+            (PlatformError::Refused("not this one".into()), 4),
+        ] {
+            *fx.amazon.failure.lock().unwrap() = Some(failure.clone());
+
+            let round = fx.follow().await;
+
+            assert_eq!(round.failed.len(), asked, "{failure:?}");
+            assert_eq!(round.failed[0].error.platform_error(), Some(&failure));
+        }
     });
 }
 

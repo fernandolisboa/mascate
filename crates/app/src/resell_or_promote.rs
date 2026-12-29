@@ -23,7 +23,7 @@ use crate::dashboard::{SaleSources, SoldPeriod};
 use crate::failures;
 use crate::kit;
 use crate::orders::OrderSyncs;
-use crate::sales::{amount_text, margin_cell, orders_text, table_row};
+use crate::sales::{margin_cell, orders_text, summed_margin_text, table_row};
 use crate::span::{SpanChanged, SpanPicker};
 use crate::work_context::WorkContext;
 
@@ -127,11 +127,11 @@ fn verdict_text(compared: &ResellOrPromote) -> String {
 
 fn resold_text(compared: &ResellOrPromote) -> String {
     match &compared.reselling {
-        Some(reselling) => reselling
-            .margin
-            .as_ref()
-            .map_or_else(|| "sem custo".into(), amount_text),
-        None => Money::zero(compared.currency).to_pt_br(),
+        Some(reselling) if reselling.margin.is_some() || reselling.margin_lacks_cost() => {
+            summed_margin_text(reselling.margin.as_ref(), reselling.margin_lacks_cost())
+        }
+        // Nothing sold, or only sales that left nothing.
+        _ => Money::zero(compared.currency).to_pt_br(),
     }
 }
 

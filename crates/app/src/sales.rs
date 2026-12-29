@@ -342,10 +342,12 @@ impl SalesScreen {
                 )
         };
         let figure = |label, text| wide_figure(label, text, 150.);
-        let margin = summary
-            .margin
-            .as_ref()
-            .map_or_else(|| "–".into(), amount_text);
+        let margin = summed_margin_text(summary.margin.as_ref(), summary.margin_lacks_cost());
+        let cost = if summary.margin_lacks_cost() {
+            "sem custo".to_owned()
+        } else {
+            summary.cost.to_pt_br()
+        };
         let mut caveats = Vec::new();
         if summary.provisional > 0 {
             caveats.push(format!(
@@ -378,7 +380,7 @@ impl SalesScreen {
                     .child(figure("Tarifas", summary.fees.to_pt_br()))
                     .children(shows_ads.then(|| figure("Product Ads", summary.ads.to_pt_br())))
                     .child(figure("Imposto", summary.tax.to_pt_br()))
-                    .child(figure("Custo", summary.cost.to_pt_br()))
+                    .child(figure("Custo", cost))
                     .child(wide_figure("Margem realizada", margin, 260.)),
             )
             .children(
@@ -871,6 +873,16 @@ pub fn margin_detail(margin: &RealizedMargin, channel: SalesChannelKind, cx: &Ap
         .into_any_element()
 }
 
+/// A margin summed over several sales: "sem custo" when sales without one
+/// are why there is none, a dash when there is nothing to sum.
+pub(crate) fn summed_margin_text(margin: Option<&Margin>, lacks_cost: bool) -> String {
+    match margin {
+        Some(margin) => amount_text(margin),
+        None if lacks_cost => "sem custo".to_owned(),
+        None => "–".to_owned(),
+    }
+}
+
 /// "R$ 32,10 (17,9%)"; a dash without a cost.
 fn margin_text(margin: &RealizedMargin) -> String {
     margin
@@ -947,6 +959,12 @@ fn action_cell() -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_margin_says_whether_a_cost_is_why() {
+        assert_eq!(summed_margin_text(None, true), "sem custo");
+        assert_eq!(summed_margin_text(None, false), "–");
+    }
 
     #[test]
     fn a_month_runs_from_its_first_day_to_the_next_month() {

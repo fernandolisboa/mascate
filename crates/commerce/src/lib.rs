@@ -67,9 +67,9 @@ pub use purchase_orders::{
 pub use releases::{ChannelPayments, PaymentRelease, ReleaseImport};
 pub use repricing::{
     AUTOMATIC_REPRICING, ChannelAutomation, ChannelPriceAutomation, ConfirmedRepricing,
-    FeaturedOffer, FeaturedOfferPrices, PriceChange, PriceChangeReason, RepricedListing, Repricing,
-    RepricingError, RepricingLimits, RepricingPort, RepricingReading, RepricingRequest,
-    RepricingRound, RepricingStatus, RepricingWay,
+    FailedListing, FeaturedOffer, FeaturedOfferPrices, PriceChange, PriceChangeReason,
+    RepricedListing, Repricing, RepricingError, RepricingLimits, RepricingPort, RepricingReading,
+    RepricingRequest, RepricingRound, RepricingStatus, RepricingWay,
 };
 pub use shipments::{ChannelShipments, SentShipment};
 pub use stock_mirror::{

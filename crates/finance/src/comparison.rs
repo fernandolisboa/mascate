@@ -35,6 +35,13 @@ pub struct Reselling {
     pub per_unit: Option<Money>,
 }
 
+impl Reselling {
+    /// See [`crate::MarginRow::margin_lacks_cost`].
+    pub fn margin_lacks_cost(&self) -> bool {
+        self.margin.is_none() && self.without_cost > 0
+    }
+}
+
 /// What promoting a Product earned in one currency.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Promoting {
@@ -132,6 +139,7 @@ impl ResellOrPromote {
     }
 
     /// How much more the side ahead left; `None` when [`Self::ahead`] is.
+    /// Sales that left nothing, as cancelled ones, count as zero.
     pub fn lead(&self) -> Option<Money> {
         let (resold, promoted) = self.sides()?;
         Some(Money::new((resold - promoted).abs(), self.currency))
@@ -140,7 +148,10 @@ impl ResellOrPromote {
     /// The margin and the Commissions earned, nothing counting as zero.
     fn sides(&self) -> Option<(Decimal, Decimal)> {
         let resold = match &self.reselling {
-            Some(reselling) => reselling.margin?.amount.amount(),
+            Some(reselling) if reselling.margin_lacks_cost() => return None,
+            Some(reselling) => reselling
+                .margin
+                .map_or(Decimal::ZERO, |margin| margin.amount.amount()),
             None => Decimal::ZERO,
         };
         let promoted = self
@@ -164,7 +175,7 @@ fn reselling(lines: &[&SoldLine], currency: Currency) -> Result<Reselling, Curre
     let sales = row((), lines, currency)?;
     let costed_units: u32 = lines
         .iter()
-        .filter(|line| line.cost.is_some())
+        .filter(|line| line.costed().is_some())
         .map(|line| line.units)
         .sum();
     let per_unit = sales.margin.filter(|_| costed_units > 0).map(|margin| {

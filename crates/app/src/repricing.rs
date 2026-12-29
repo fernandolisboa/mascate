@@ -19,11 +19,11 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, Task, Window, div, px};
 use mascate_catalog::{Catalog, Product};
 use mascate_commerce::{
-    PriceChange, PriceChangeReason, RepricedListing, Repricing, RepricingError, RepricingLimits,
-    RepricingRequest, RepricingStatus,
+    FailedListing, PriceChange, PriceChangeReason, RepricedListing, Repricing, RepricingError,
+    RepricingLimits, RepricingRequest, RepricingStatus,
 };
 use mascate_finance::Taxes;
-use mascate_kernel::{Currency, Money, RecordId, SalesChannelKind, parse_amount};
+use mascate_kernel::{Currency, Money, PlatformError, RecordId, SalesChannelKind, parse_amount};
 
 use crate::appearance::look;
 use crate::background::{self, Failure, Job};
@@ -124,17 +124,23 @@ async fn reprice_on(
         }
     };
     match done {
-        Ok(done) => RepricingOutcome {
-            sent: done.sent,
-            failures: done
-                .failed
-                .iter()
-                .map(|(_, error)| {
-                    let why = sales_channels::failure(kind, error);
-                    (kind, Failure::of(error, why))
-                })
-                .collect(),
-        },
+        Ok(done) => {
+            // Read only for a failure, which may name a Product by its SKU;
+            // without them it still says what is missing.
+            let products = if done.failed.is_empty() {
+                Vec::new()
+            } else {
+                catalog.products().await.unwrap_or_default()
+            };
+            RepricingOutcome {
+                sent: done.sent,
+                failures: done
+                    .failed
+                    .iter()
+                    .map(|failed| (kind, listing_failure(failed, kind, &products)))
+                    .collect(),
+            }
+        }
         Err(error) => {
             let why = failure(&error, kind, None, &[]);
             failed(match &error {
@@ -142,6 +148,24 @@ async fn reprice_on(
                 _ => why.into(),
             })
         }
+    }
+}
+
+/// Why a round failed on one listing, naming it unless the channel answers
+/// every listing alike, which Hoje then tells once.
+fn listing_failure(
+    failed: &FailedListing,
+    kind: SalesChannelKind,
+    products: &[Product],
+) -> Failure {
+    let why = failure(&failed.error, kind, failed.listing, products);
+    let named = || format!("Anúncio “{}”: {why}", failed.name);
+    match failed.error.platform_error() {
+        Some(error @ (PlatformError::Refused(_) | PlatformError::NotFound)) => {
+            Failure::of(error, named())
+        }
+        Some(error) => Failure::of(error, why),
+        None => named().into(),
     }
 }
 
@@ -715,9 +739,39 @@ impl Render for RepricingPanel {
 mod tests {
     use chrono::{TimeZone, Utc};
     use mascate_commerce::RepricingReading;
-    use mascate_commerce::RepricingWay;
+    use mascate_commerce::{PricingError, RepricingWay};
 
     use super::*;
+
+    #[test]
+    fn a_failure_names_its_listing_unless_the_channel_answers_all_alike() {
+        let kind = SalesChannelKind::Amazon;
+        let failed = |error: RepricingError| {
+            listing_failure(
+                &FailedListing {
+                    listing: Some(RecordId::from_u128(1)),
+                    name: "Fone Bluetooth".into(),
+                    error,
+                },
+                kind,
+                &[],
+            )
+        };
+
+        let unlinked = failed(PricingError::NotLinked(RecordId::from_u128(1)).into());
+        assert_eq!(
+            unlinked.text,
+            "Anúncio “Fone Bluetooth”: Vincule o anúncio a um produto para ter o custo."
+        );
+        assert!(!unlinked.reconnect);
+
+        let refused = failed(PricingError::Platform(PlatformError::NotFound).into());
+        assert!(refused.text.starts_with("Anúncio “Fone Bluetooth”: "));
+
+        let expired = failed(PricingError::Platform(PlatformError::Expired).into());
+        assert!(!expired.text.contains("Fone"));
+        assert!(expired.reconnect);
+    }
 
     fn brl(amount: &str) -> Money {
         Money::new(amount.parse().unwrap(), Currency::Brl)

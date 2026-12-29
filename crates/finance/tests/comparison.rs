@@ -387,3 +387,25 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_cancelled_sale_counts_as_nothing_resold() {
+    let lines = vec![sold("2005", capa(), 1, "0")];
+    let commissions = vec![earned(capa(), brl("5.00"))];
+
+    let compared = ResellOrPromote::of(&[capa()], &lines, &commissions).unwrap();
+
+    assert_eq!(compared[0].reselling.unwrap().margin, None);
+    assert_eq!(compared[0].ahead(), Some(Ahead::Promoting));
+    assert_eq!(compared[0].lead(), Some(brl("5.00")));
+}
+
+#[test]
+fn cancelled_units_do_not_thin_the_margin_per_unit() {
+    let (mut lines, _) = fone_period();
+    lines.push(sold("2003", fone(), 3, "0"));
+
+    let compared = ResellOrPromote::of(&[fone()], &lines, &[]).unwrap();
+
+    assert_eq!(compared[0].reselling.unwrap().per_unit, Some(brl("25.00")));
+}
