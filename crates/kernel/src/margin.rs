@@ -68,6 +68,13 @@ impl Margin {
         Ok(Self { amount, percent })
     }
 
+    /// Whether a sale left no money anywhere, as a cancelled Order the
+    /// Platform gave back whole. It says nothing about a margin, so it
+    /// makes none: counted alone, it would read as R$ 0,00.
+    pub fn nothing_at_stake(amounts: &[Money]) -> bool {
+        amounts.iter().all(|money| money.amount().is_zero())
+    }
+
     /// The percentage with one decimal place, as the owner reads it:
     /// `23,4%`; a dash without one.
     pub fn percent_to_pt_br(&self) -> String {

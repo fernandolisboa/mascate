@@ -24,8 +24,8 @@ use rust_decimal::Decimal;
 
 use crate::promotions::minimum_margin;
 use crate::{
-    ListingError, ListingStatus, Listings, MarginCheck, OnSalesChannel, PriceAssumptions, Pricing,
-    PricingError, SalesChannel,
+    Listing, ListingError, ListingStatus, Listings, MarginCheck, OnSalesChannel, PriceAssumptions,
+    Pricing, PricingError, SalesChannel,
 };
 
 /// Changing a Listing's price without the owner confirming each change
@@ -371,8 +371,44 @@ pub struct RepricingRound {
     /// Listings whose automation the channel no longer has, or that the
     /// flag turned off: no longer repriced.
     pub ended: usize,
-    /// Each listing the channel failed on, with why; the others went on.
-    pub failed: Vec<(String, PlatformError)>,
+    /// Each listing the round failed on; the others went on, unless the
+    /// channel is down.
+    pub failed: Vec<FailedListing>,
+}
+
+/// A listing a round of Automatic Repricing failed on.
+#[derive(Debug)]
+pub struct FailedListing {
+    /// The Listing checked; `None` where only the channel's id is at hand.
+    pub listing: Option<RecordId>,
+    /// The Listing's title, or the channel's id of it.
+    pub name: String,
+    pub error: RepricingError,
+}
+
+/// Tells a channel that is down from one listing it failed on: each of the
+/// others would wait for the same answer.
+#[derive(Default)]
+struct Outage {
+    failed_before: bool,
+}
+
+impl Outage {
+    fn answered(&mut self) {
+        self.failed_before = false;
+    }
+
+    fn is_down(&mut self, error: &PlatformError) -> bool {
+        let down = match error {
+            PlatformError::NotConnected | PlatformError::Expired | PlatformError::RateLimited => {
+                true
+            }
+            PlatformError::Failed(_) => self.failed_before,
+            PlatformError::Refused(_) | PlatformError::NotFound => false,
+        };
+        self.failed_before = matches!(error, PlatformError::Failed(_));
+        down
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -400,6 +436,40 @@ pub enum RepricingError {
     Unreadable(String),
     #[error(transparent)]
     Sql(#[from] libsql::Error),
+}
+
+impl RepricingError {
+    /// The Platform's answer behind the failure, when that is what it was.
+    pub fn platform_error(&self) -> Option<&PlatformError> {
+        match self {
+            RepricingError::Platform(error)
+            | RepricingError::Listing(ListingError::Platform(error))
+            | RepricingError::Pricing(PricingError::Platform(error))
+            | RepricingError::Pricing(PricingError::Listing(ListingError::Platform(error))) => {
+                Some(error)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a round goes on to the next listing: what the channel or
+    /// this listing's own data caused, not the app's database.
+    fn is_of_one_listing(&self) -> bool {
+        self.platform_error().is_some()
+            || matches!(
+                self,
+                RepricingError::Pricing(
+                    PricingError::Closed
+                        | PricingError::NotLinked(_)
+                        | PricingError::NoCost(_)
+                        | PricingError::NoFeeBasis
+                        | PricingError::Unreachable
+                        | PricingError::Unsettled
+                        | PricingError::InvalidTarget
+                        | PricingError::Currencies(_)
+                )
+            )
+    }
 }
 
 impl From<StoredValueError> for RepricingError {
@@ -623,30 +693,21 @@ impl Repricing {
         if !self.is_on().await? {
             return self.stand_down(RepricingPort::Automation(port)).await;
         }
-        let mut failed_before = false;
+        let mut outage = Outage::default();
         for repriced in self.repriced_on(channel).await? {
             round.checked += 1;
             let automation = match port.automation(&repriced.listing) {
                 Ok(automation) => automation,
                 Err(error) => {
-                    // The channel is down, not the listing: each of the others
-                    // would wait for the same answer.
-                    let down = match error {
-                        PlatformError::NotConnected
-                        | PlatformError::Expired
-                        | PlatformError::RateLimited => true,
-                        PlatformError::Failed(_) => failed_before,
-                        PlatformError::Refused(_) | PlatformError::NotFound => false,
-                    };
-                    failed_before = matches!(error, PlatformError::Failed(_));
-                    round.failed.push((repriced.listing, error));
+                    let down = outage.is_down(&error);
+                    round.failed.push(by_channel_id(repriced.listing, error));
                     if down {
                         break;
                     }
                     continue;
                 }
             };
-            failed_before = false;
+            outage.answered();
             let Some(automation) = automation else {
                 self.forget(channel, &repriced.listing).await?;
                 round.ended += 1;
@@ -656,7 +717,9 @@ impl Repricing {
                 Ok(price) => price,
                 Err(PlatformError::NotFound) => None,
                 Err(error) => {
-                    round.failed.push((repriced.listing.clone(), error));
+                    round
+                        .failed
+                        .push(by_channel_id(repriced.listing.clone(), error));
                     None
                 }
             };
@@ -710,65 +773,102 @@ impl Repricing {
             .collect();
         let offers = prices.featured_offers(&ids)?;
         let minimum = minimum_margin(self.database.connection()).await?;
+        let mut outage = Outage::default();
         for (repriced, listing) in following {
             round.checked += 1;
             let offer = offers
                 .iter()
                 .find(|(id, _)| *id == repriced.listing)
                 .map_or(FeaturedOffer::NotEligible, |(_, offer)| *offer);
-            let (status, winning_price) = match offer {
-                FeaturedOffer::Expected(expected)
-                    if expected.currency() == repriced.limits.minimum.currency() =>
-                {
-                    let target = repriced.limits.clamp(expected.rounded());
-                    let price = self
-                        .keeping_margin(
-                            listing.id,
-                            target,
-                            &repriced.limits,
-                            minimum,
-                            channel,
-                            assumptions,
-                        )
-                        .await?;
-                    let status = match price {
-                        Some(price) if price != listing.listed.price => {
-                            match self
-                                .listings
-                                .send_price(
-                                    &listing,
-                                    price,
-                                    channel,
-                                    PriceChangeReason::FeaturedOffer,
-                                )
-                                .await
-                            {
-                                Ok(_) => round.sent += 1,
-                                Err(ListingError::Platform(error)) => {
-                                    round.failed.push((repriced.listing.clone(), error))
-                                }
-                                Err(error) => return Err(error.into()),
-                            }
-                            RepricingStatus::Following
-                        }
-                        Some(_) => RepricingStatus::Following,
-                        None => RepricingStatus::MarginOutOfReach,
-                    };
-                    (status, Some(expected))
+            match self
+                .follow(&repriced, &listing, offer, minimum, channel, assumptions)
+                .await
+            {
+                Ok(sent) => {
+                    round.sent += usize::from(sent);
+                    outage.answered();
                 }
-                FeaturedOffer::Expected(_) | FeaturedOffer::NotEligible => {
-                    (RepricingStatus::NotEligible, None)
+                Err(error) if error.is_of_one_listing() => {
+                    let down = error
+                        .platform_error()
+                        .is_some_and(|error| outage.is_down(error));
+                    round.failed.push(FailedListing {
+                        listing: Some(listing.id),
+                        name: listing.listed.title,
+                        error,
+                    });
+                    if down {
+                        break;
+                    }
                 }
-                FeaturedOffer::NoCompetition => (RepricingStatus::NoCompetition, None),
-            };
-            let reading = RepricingReading {
-                status,
-                winning_price,
-                at: self.clock.now(),
-            };
-            self.save_reading(on, &repriced.listing, &reading).await?;
+                Err(error) => return Err(error),
+            }
         }
         Ok(round)
+    }
+
+    /// One listing's part of [`Self::follow_featured_offers`]: whether a
+    /// price went to the channel. The reading is kept even when the
+    /// channel refuses the price.
+    async fn follow(
+        &self,
+        repriced: &RepricedListing,
+        listing: &Listing,
+        offer: FeaturedOffer,
+        minimum: Percentage,
+        channel: &dyn SalesChannel,
+        assumptions: PriceAssumptions,
+    ) -> Result<bool, RepricingError> {
+        let mut sent = false;
+        let mut refused = None;
+        let (status, winning_price) = match offer {
+            FeaturedOffer::Expected(expected)
+                if expected.currency() == repriced.limits.minimum.currency() =>
+            {
+                let target = repriced.limits.clamp(expected.rounded());
+                let price = self
+                    .keeping_margin(
+                        listing.id,
+                        target,
+                        &repriced.limits,
+                        minimum,
+                        channel,
+                        assumptions,
+                    )
+                    .await?;
+                let status = match price {
+                    Some(price) if price != listing.listed.price => {
+                        match self
+                            .listings
+                            .send_price(listing, price, channel, PriceChangeReason::FeaturedOffer)
+                            .await
+                        {
+                            Ok(_) => sent = true,
+                            Err(error) => refused = Some(error),
+                        }
+                        RepricingStatus::Following
+                    }
+                    Some(_) => RepricingStatus::Following,
+                    None => RepricingStatus::MarginOutOfReach,
+                };
+                (status, Some(expected))
+            }
+            FeaturedOffer::Expected(_) | FeaturedOffer::NotEligible => {
+                (RepricingStatus::NotEligible, None)
+            }
+            FeaturedOffer::NoCompetition => (RepricingStatus::NoCompetition, None),
+        };
+        let reading = RepricingReading {
+            status,
+            winning_price,
+            at: self.clock.now(),
+        };
+        self.save_reading(channel.sales_channel(), &repriced.listing, &reading)
+            .await?;
+        match refused {
+            Some(error) => Err(error.into()),
+            None => Ok(sent),
+        }
     }
 
     /// `target` when one unit there keeps `minimum`; else the lowest price
@@ -811,7 +911,7 @@ impl Repricing {
             match self.end(&repriced, port).await {
                 Ok(()) => round.ended += 1,
                 Err(RepricingError::Platform(error)) => {
-                    round.failed.push((repriced.listing, error))
+                    round.failed.push(by_channel_id(repriced.listing, error))
                 }
                 Err(error) => return Err(error),
             }
@@ -894,6 +994,15 @@ impl Repricing {
         )
         .await?
         .pop())
+    }
+}
+
+/// A failure of the Platform on a listing known by the channel's id only.
+fn by_channel_id(item: String, error: PlatformError) -> FailedListing {
+    FailedListing {
+        listing: None,
+        name: item,
+        error: error.into(),
     }
 }
 

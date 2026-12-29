@@ -294,3 +294,27 @@ proptest! {
             .all(|row| row.loses() == row.margin.is_some_and(|m| m.amount.is_negative())));
     }
 }
+
+#[test]
+fn a_cancelled_line_is_not_the_margin_of_a_product_whose_sales_lack_a_cost() {
+    let cancelled = |order: &str, sold| line(order, sold, None, "0");
+    let lines = vec![
+        SoldLine {
+            cost: None,
+            ..line("1", cabo(), None, "20.00")
+        },
+        cancelled("2", cabo()),
+        cancelled("3", capa()),
+    ];
+
+    let report = MarginReport::of(&lines, Currency::Brl, MarginOrder::Name).unwrap();
+
+    let capa = &report.by_product[1];
+    assert_eq!(capa.margin, None);
+    assert!(!capa.margin_lacks_cost());
+    let cabo = &report.by_product[0];
+    assert_eq!(cabo.orders, 2);
+    assert_eq!(cabo.margin, None);
+    assert!(cabo.margin_lacks_cost());
+    assert!(report.by_category[0].margin_lacks_cost());
+}

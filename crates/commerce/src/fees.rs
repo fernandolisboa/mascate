@@ -174,6 +174,14 @@ pub struct RealizedMargin {
 }
 
 impl RealizedMargin {
+    /// Whether the sale goes into a margin summed over several: it has a
+    /// cost and left money somewhere.
+    fn counts(&self) -> bool {
+        self.cost.is_some_and(|cost| {
+            !Margin::nothing_at_stake(&[self.revenue, self.fees_total(), self.tax, cost])
+        })
+    }
+
     /// Every Fee together.
     pub fn fees_total(&self) -> Money {
         self.sum_fees(|_| true)
@@ -272,8 +280,8 @@ pub struct SalesSummary {
     pub tax: Money,
     /// The cost of the sales that have one.
     pub cost: Money,
-    /// The margin of the sales that have a cost, less the Product Ads no
-    /// sale took; `None` with neither.
+    /// The margin of the sales that have a cost and left money somewhere,
+    /// less the Product Ads no sale took; `None` with neither.
     pub margin: Option<Margin>,
     /// Sales whose Fees the channel has not billed yet.
     pub provisional: usize,
@@ -288,10 +296,7 @@ impl SalesSummary {
             Money::sum(currency, sales.iter().map(|sale| pick(&sale.margin)))
         };
         let all: Vec<&Sale> = sales.iter().collect();
-        let costed: Vec<&Sale> = sales
-            .iter()
-            .filter(|sale| sale.margin.cost.is_some())
-            .collect();
+        let costed: Vec<&Sale> = sales.iter().filter(|sale| sale.margin.counts()).collect();
         let unplaced_ads = Money::sum(currency, period.unplaced_ads.iter().map(|ad| ad.cost))?;
         let margin = if costed.is_empty() && unplaced_ads.amount().is_zero() {
             None
@@ -316,8 +321,17 @@ impl SalesSummary {
             cost: total(&|m| m.cost.unwrap_or(Money::zero(currency)), &costed)?,
             margin,
             provisional: sales.iter().filter(|sale| sale.margin.provisional).count(),
-            without_cost: sales.len() - costed.len(),
+            without_cost: sales
+                .iter()
+                .filter(|sale| sale.margin.cost.is_none())
+                .count(),
         })
+    }
+
+    /// There is no margin to show because of the sales without a cost,
+    /// not because nothing was sold.
+    pub fn margin_lacks_cost(&self) -> bool {
+        self.margin.is_none() && self.without_cost > 0
     }
 
     /// The period's sales summed up channel by channel, for each channel

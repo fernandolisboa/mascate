@@ -47,7 +47,9 @@ use crate::preferences;
 use crate::pricing;
 use crate::promotion_spends;
 use crate::resell_or_promote::{self, Compared};
-use crate::sales::{amount_text, margin_cell, money_cell, orders_text, table_row};
+use crate::sales::{
+    margin_caveats, margin_cell, money_cell, orders_text, summed_margin_text, table_row,
+};
 use crate::span::{SpanChanged, SpanPicker};
 use crate::stock;
 use crate::work_context::WorkContext;
@@ -413,27 +415,16 @@ impl DashboardScreen {
         let t = look(cx).tokens;
         let sells = preferences::work_context(cx).sells();
         let summary = &snapshot.summary;
-        let margin = summary
-            .margin
-            .as_ref()
-            .map_or_else(|| "–".into(), amount_text);
+        let margin = summed_margin_text(summary.margin.as_ref(), summary.margin_lacks_cost());
         let margin_ink = match &summary.margin {
             Some(found) if found.amount.is_negative() => t.danger,
             _ => t.text,
         };
-        let mut caveats = Vec::new();
-        if sells && summary.provisional > 0 {
-            caveats.push(format!(
-                "{} com margem provisória: o canal de venda ainda não faturou as tarifas.",
-                orders_text(summary.provisional)
-            ));
-        }
-        if sells && summary.without_cost > 0 {
-            caveats.push(format!(
-                "{} fora da margem por não ter custo: as unidades não saíram do estoque do app.",
-                orders_text(summary.without_cost)
-            ));
-        }
+        let caveats = if sells {
+            margin_caveats(summary)
+        } else {
+            Vec::new()
+        };
         v_flex()
             .gap_2()
             .child(
@@ -575,10 +566,7 @@ impl DashboardScreen {
             .child(margin_cell().child("Margem"))
             .child(tag_cell());
         let rows = snapshot.by_channel.iter().map(|(channel, summary)| {
-            let margin = summary
-                .margin
-                .as_ref()
-                .map_or_else(|| "–".into(), amount_text);
+            let margin = summed_margin_text(summary.margin.as_ref(), summary.margin_lacks_cost());
             let loses = summary
                 .margin
                 .as_ref()
@@ -781,14 +769,7 @@ fn margin_header(first: &'static str, t: &Tokens) -> AnyElement {
 
 /// One Product or category, marked when it loses money.
 fn margin_row<K>(name: String, row: &MarginRow<K>, t: &Tokens, cx: &App) -> AnyElement {
-    let margin = row.margin.as_ref().map_or_else(|| "–".into(), amount_text);
-    let (verdict, ink) = if row.loses() {
-        (Some("dá prejuízo"), t.danger)
-    } else if row.margin.is_none() {
-        (Some("sem custo"), t.text2)
-    } else {
-        (None, t.text2)
-    };
+    let margin = summed_margin_text(row.margin.as_ref(), row.margin_lacks_cost());
     table_row(t)
         .when(row.loses(), |line| line.border_color(t.danger))
         .child(
@@ -812,7 +793,7 @@ fn margin_row<K>(name: String, row: &MarginRow<K>, t: &Tokens, cx: &App) -> AnyE
             margin_cell()
                 .flex()
                 .justify_end()
-                .children(verdict.map(|verdict| kit::tag(verdict, ink, cx))),
+                .children(row.loses().then(|| kit::tag("dá prejuízo", t.danger, cx))),
         )
         .into_any_element()
 }

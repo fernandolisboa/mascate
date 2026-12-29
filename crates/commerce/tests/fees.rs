@@ -988,3 +988,57 @@ fn a_shopee_order_turns_realized_once_its_escrow_settles() {
         );
     });
 }
+
+#[test]
+fn a_cancelled_order_is_not_the_whole_margin_while_the_sales_lack_a_cost() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        let now = fx.later(1);
+        let mut before = order("O0", now - TimeDelta::days(2), vec![sold("MLB1", None, 1)]);
+        before.updated_at = now;
+        fx.channel.sells(before);
+        fx.sell("O1", 1).await;
+        let at = fx.later(30);
+        fx.channel.change_order("O1", at, |order| {
+            order.status = OrderStatus::Cancelled;
+            if let Some(shipment) = order.shipment.as_mut() {
+                shipment.status = ShipmentStatus::Cancelled;
+            }
+        });
+        fx.sync().await;
+
+        let sales = fx.orders.sales(percent("10"), ever(), &[]).await.unwrap();
+        let summary = SalesSummary::of(&sales, Currency::Brl).unwrap();
+
+        assert_eq!(summary.orders, 2);
+        assert_eq!(summary.without_cost, 1);
+        assert_eq!(summary.margin, None);
+        assert!(summary.margin_lacks_cost());
+        let (_, on_mercado_livre) = SalesSummary::by_channel(&sales, Currency::Brl)
+            .unwrap()
+            .remove(0);
+        assert!(on_mercado_livre.margin_lacks_cost());
+    });
+}
+
+#[test]
+fn a_period_with_only_cancelled_orders_has_no_margin_and_lacks_no_cost() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        fx.sell("O1", 1).await;
+        let at = fx.later(30);
+        fx.channel.change_order("O1", at, |order| {
+            order.status = OrderStatus::Cancelled;
+            if let Some(shipment) = order.shipment.as_mut() {
+                shipment.status = ShipmentStatus::Cancelled;
+            }
+        });
+        fx.sync().await;
+
+        let sales = fx.orders.sales(percent("0"), ever(), &[]).await.unwrap();
+        let summary = SalesSummary::of(&sales, Currency::Brl).unwrap();
+
+        assert_eq!(summary.margin, None);
+        assert!(!summary.margin_lacks_cost());
+    });
+}

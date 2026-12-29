@@ -36,6 +36,15 @@ pub struct SoldLine {
     pub cost: Option<Money>,
 }
 
+impl SoldLine {
+    /// The cost of a line that goes into a margin: one with a cost that
+    /// left money somewhere.
+    pub(crate) fn costed(&self) -> Option<Money> {
+        self.cost
+            .filter(|&cost| !Margin::nothing_at_stake(&[self.revenue, self.deductions, cost]))
+    }
+}
+
 /// The sales of one Product or one category in a period.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarginRow<K> {
@@ -43,7 +52,8 @@ pub struct MarginRow<K> {
     pub orders: usize,
     pub units: u32,
     pub revenue: Money,
-    /// The margin of the lines that have a cost; `None` without one.
+    /// The margin of the lines that have a cost and left money somewhere;
+    /// `None` without one.
     pub margin: Option<Margin>,
     /// Lines left out of the margin for want of a cost.
     pub without_cost: usize,
@@ -55,6 +65,12 @@ impl<K> MarginRow<K> {
         self.margin
             .as_ref()
             .is_some_and(|margin| margin.amount.is_negative())
+    }
+
+    /// There is no margin to show because of the lines without a cost, not
+    /// because nothing was left to sum.
+    pub fn margin_lacks_cost(&self) -> bool {
+        self.margin.is_none() && self.without_cost > 0
     }
 }
 
@@ -126,7 +142,7 @@ pub(crate) fn row<K>(
     orders.dedup();
     let costed: Vec<(&SoldLine, Money)> = lines
         .iter()
-        .filter_map(|line| line.cost.map(|cost| (*line, cost)))
+        .filter_map(|line| line.costed().map(|cost| (*line, cost)))
         .collect();
     let margin = if costed.is_empty() {
         None
@@ -148,7 +164,7 @@ pub(crate) fn row<K>(
         units: lines.iter().map(|line| line.units).sum(),
         revenue: Money::sum(currency, lines.iter().map(|line| line.revenue))?,
         margin,
-        without_cost: lines.len() - costed.len(),
+        without_cost: lines.iter().filter(|line| line.cost.is_none()).count(),
     })
 }
 
