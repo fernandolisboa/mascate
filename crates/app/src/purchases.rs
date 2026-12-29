@@ -1178,7 +1178,7 @@ pub fn failure(error: &PurchaseOrderError) -> String {
         }
         PurchaseOrderError::Stock(error) => inventory_failure(error),
         PurchaseOrderError::Unreadable(_) | PurchaseOrderError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar no banco", &error)
+            failures::technical("Não consegui ler ou gravar no banco", error)
         }
     }
 }

@@ -116,7 +116,7 @@ pub fn failure(error: &CopyError) -> String {
              e hífens, até {MODEL_MAX_CHARS} caracteres."
         ),
         CopyError::Sql(error) => {
-            failures::technical("Não consegui ler o modelo do texto com IA no banco", &error)
+            failures::technical("Não consegui ler o modelo do texto com IA no banco", error)
         }
     }
 }

@@ -80,6 +80,7 @@ mod tests {
     use crate::orders;
     use crate::sales_channels::ChannelPorts;
     use crate::startup::MODULE_MIGRATIONS;
+    use crate::testing::only_sync;
 
     fn fixture(name: &str) -> String {
         let path: PathBuf = [
@@ -269,9 +270,8 @@ mod tests {
                 availability: None,
             };
 
-            let round = orders::round(&orders, &mirror, &catalog, &[ports])
+            let round = orders::round(&orders, &mirror, &catalog, &[ports], |_| {})
                 .await
-                .unwrap()
                 .unwrap();
 
             assert_eq!((round.sent.sent, round.sent.failed), (2, 0));
@@ -365,9 +365,8 @@ mod tests {
                 ads: None,
                 availability: None,
             };
-            orders::round(&self.orders, &self.mirror, &self.catalog, &[ports])
+            orders::round(&self.orders, &self.mirror, &self.catalog, &[ports], |_| {})
                 .await
-                .unwrap()
                 .unwrap()
         }
 
@@ -392,14 +391,14 @@ mod tests {
             // The first Order Sync, at noon, finds nothing.
             let shop = SellingStore::new().await;
             shop.sold("orders-empty.json");
-            assert_eq!(shop.round().await.synced.taken, 0);
+            assert_eq!(only_sync(&shop.round().await).taken, 0);
 
             // By two o'clock a camiseta and three fones sold, and a cup sold
             // and was cancelled before it shipped.
             shop.store.manual.advance(TimeDelta::hours(2));
             shop.sold("orders-page.json");
             let second = shop.round().await;
-            assert_eq!((second.synced.new, second.synced.taken), (4, 3));
+            assert_eq!((only_sync(&second).new, only_sync(&second).taken), (4, 3));
             let units = |left: u32| {
                 Some(format!(
                     r#"{{"quantity":{left},"type":"AVAILABLE","channel":{{"id":"9fe0d853-732b-4e4a-a0b0-cff988ed043d"}}}}"#
@@ -413,7 +412,11 @@ mod tests {
             shop.store.manual.advance(TimeDelta::minutes(5));
             let third = shop.round().await;
             assert_eq!(
-                (third.synced.new, third.synced.changed, third.synced.taken),
+                (
+                    only_sync(&third).new,
+                    only_sync(&third).changed,
+                    only_sync(&third).taken
+                ),
                 (0, 0, 0)
             );
             let stock = shop.store.inventory.stock().await.unwrap();

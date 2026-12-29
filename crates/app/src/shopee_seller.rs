@@ -78,6 +78,7 @@ mod tests {
     use crate::orders;
     use crate::sales_channels::ChannelPorts;
     use crate::startup::MODULE_MIGRATIONS;
+    use crate::testing::only_sync;
 
     fn fixture(name: &str) -> String {
         let path: PathBuf = [
@@ -266,9 +267,9 @@ mod tests {
                 &self.mirror,
                 &self.catalog,
                 &[self.ports(with_orders)],
+                |_| {},
             )
             .await
-            .unwrap()
             .unwrap()
         }
 
@@ -341,7 +342,7 @@ mod tests {
             let shop = Selling::at(Utc.with_ymd_and_hms(2026, 10, 13, 12, 0, 0).unwrap()).await;
             shop.sold(&[]);
             let first = shop.round(true).await;
-            assert_eq!(first.synced.taken, 0);
+            assert_eq!(only_sync(&first).taken, 0);
             assert_eq!(shop.stock_sent(), [FONE, CAMISETA]);
 
             // Two fones sold on Shopee since: the round reads them before
@@ -351,7 +352,7 @@ mod tests {
             shop.sold(&["260920DNE0005E", "261014RDY0001A", "261010CNC0003C"]);
             let second = shop.round(true).await;
 
-            assert_eq!((second.synced.new, second.synced.taken), (3, 1));
+            assert_eq!((only_sync(&second).new, only_sync(&second).taken), (3, 1));
             assert_eq!(
                 shop.stock_sent().last().map(String::as_str),
                 Some(

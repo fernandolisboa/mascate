@@ -41,7 +41,10 @@ use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, product_choice};
 use crate::drafts::{self, DraftPublished, DraftsSection};
 use crate::failures;
-use crate::forms::{Outcome, Picker, amount_text, input, notice, percent_text, picker, refill};
+use crate::forms::{
+    ChannelLine, Outcome, Picker, amount_text, channel_report, input, notice, percent_text, picker,
+    refill,
+};
 use crate::kit;
 use crate::layout;
 use crate::offers::OpenProduct;
@@ -52,6 +55,7 @@ use crate::pricing;
 use crate::quality;
 use crate::repricing::{self, RepricingPanel};
 use crate::sales_channels::{self, ChannelFilter};
+use crate::side_by_side::side_by_side;
 use crate::stock_mirror;
 use crate::work_context;
 
@@ -516,6 +520,7 @@ impl ListingsScreen {
             return;
         };
         let reach = sales_channels::reach(cx);
+        let tell = orders::announcer(cx);
         let repricing = repricing::repricing(cx).zip(pricing::taxes(cx));
         self.outcome = None;
         self.step = None;
@@ -527,23 +532,15 @@ impl ListingsScreen {
             cx,
             move |listings, catalog| async move {
                 let channels = reach.connected().await;
-                let mut report = ListingSync::default();
-                let mut failures = Vec::new();
-                for channel in &channels {
-                    match listings.sync(channel.listings.as_ref()).await {
-                        Ok(synced) => {
-                            report.read += synced.read;
-                            report.new += synced.new;
-                            report.changed += synced.changed;
-                            report.gone += synced.gone;
-                        }
-                        Err(error) => failures.push(channel_failure(channel.kind(), &error)),
-                    }
-                }
-                if !channels.is_empty() && failures.len() == channels.len() {
-                    return Err(failures.join(" "));
-                }
-                let round = orders::round(&kept, &mirror, &catalog, &channels).await;
+                let read = side_by_side(&channels, async |channel| {
+                    let kind = channel.kind();
+                    let synced = listings.sync(channel.listings.as_ref()).await;
+                    let line = synced
+                        .map(|report| synced_line(&report))
+                        .map_err(|error| channel_failure(kind, &error));
+                    (kind.name().to_owned(), line)
+                });
+                let round = orders::round(&kept, &mirror, &catalog, &channels, tell).await;
                 let repriced = match &repricing {
                     Some((repricing, taxes)) => {
                         repricing::round(repricing, &catalog, taxes, &channels).await
@@ -551,45 +548,35 @@ impl ListingsScreen {
                     None => Default::default(),
                 };
                 let rated = quality::sync_channels(&listings, &rated, &channels).await;
-                Ok(Some((report, failures, round, repriced, rated)))
+                Ok(Some((read, round, repriced, rated)))
             },
             |this,
-             (report, failures, round, repriced, rated): (
-                ListingSync,
-                Vec<String>,
+             (read, round, repriced, rated): (
+                Vec<ChannelLine>,
                 orders::RoundOutcome,
                 repricing::RepricingOutcome,
                 quality::ChannelsRead,
             ),
              _,
              cx| {
-                let mut text = synced(&report);
-                text.push_str(&stock_sent(&sent_in(&round)));
-                text.push_str(&repricing::sent_text(&repriced));
+                let mut lines = read;
+                if let Some(round) = &round {
+                    let failed = orders::round_lines(round)
+                        .into_iter()
+                        .filter(|(_, line)| line.is_err());
+                    lines.extend(failed);
+                    let mut sent = stock_sent(&round.sent);
+                    sent.push_str(&repricing::sent_text(&repriced));
+                    lines.push(("Estoque e preços".into(), Ok(sent.trim().to_owned())));
+                }
+                lines.extend(repriced.failures.iter().map(|(kind, failure)| {
+                    let why = format!("a reprecificação automática falhou. {}", failure.text);
+                    (kind.name().to_owned(), Err(why))
+                }));
+                lines.extend(quality::channel_lines(&rated));
                 orders::finished(&round, cx);
-                repricing::finished(&repriced);
-                for failed in &failures {
-                    text.push(' ');
-                    text.push_str(failed);
-                }
-                let mut failed = !failures.is_empty();
-                if !rated.is_empty() {
-                    let (read, quality_failed) = quality::synced_channels(&rated);
-                    text.push(' ');
-                    text.push_str(&read);
-                    if rated.iter().any(|(_, read)| {
-                        read.as_ref()
-                            .is_ok_and(|read| read.pending > 0 || read.below_target > Some(0))
-                    }) {
-                        text.push_str(" Veja em Qualidade.");
-                    }
-                    failed |= quality_failed;
-                }
-                this.outcome = Some(if failed {
-                    Outcome::Failed(text.into())
-                } else {
-                    Outcome::Done(text.into())
-                });
+                repricing::finished(&repriced, cx);
+                this.outcome = Some(channel_report(lines));
             },
         );
     }
@@ -601,6 +588,7 @@ impl ListingsScreen {
             return;
         };
         let reach = sales_channels::reach(cx);
+        let tell = orders::announcer(cx);
         self.outcome = None;
         self.run(
             window,
@@ -608,17 +596,20 @@ impl ListingsScreen {
             move |_, catalog| async move {
                 let channels = reach.connected().await;
                 Ok(Some(
-                    orders::round(&kept, &mirror, &catalog, &channels).await,
+                    orders::round(&kept, &mirror, &catalog, &channels, tell).await,
                 ))
             },
             |this, round: orders::RoundOutcome, _, cx| {
-                let sent = sent_in(&round);
-                let text = stock_sent(&sent).trim().to_owned();
-                this.outcome = Some(match (&round, sent.failed) {
-                    (Ok(_), 0) => Outcome::Done(text.into()),
-                    (Ok(_), _) => Outcome::Failed(text.into()),
-                    (Err(error), _) => Outcome::Failed(error.clone().into()),
-                });
+                let mut lines = Vec::new();
+                if let Some(round) = &round {
+                    let failed = orders::round_lines(round)
+                        .into_iter()
+                        .filter(|(_, line)| line.is_err());
+                    lines.extend(failed);
+                    let sent = stock_sent(&round.sent);
+                    lines.push(("Estoque".into(), Ok(sent.trim().to_owned())));
+                }
+                this.outcome = Some(channel_report(lines));
                 orders::finished(&round, cx);
             },
         );
@@ -2355,18 +2346,10 @@ fn send_to(kind: SalesChannelKind) -> String {
     }
 }
 
-/// The stock a round of Orders and stock sent; none when it did not run.
-fn sent_in(round: &orders::RoundOutcome) -> StockSend {
-    match round {
-        Ok(Some(round)) => round.sent,
-        _ => StockSend::default(),
-    }
-}
-
-/// What the Sync did, in one line.
-fn synced(report: &ListingSync) -> String {
+/// What the Sync did on one channel.
+fn synced_line(report: &ListingSync) -> String {
     let mut text = format!(
-        "Sync concluído: {} anúncios lidos, {} novos e {} com mudanças.",
+        "{} anúncios lidos, {} novos e {} com mudanças.",
         report.read, report.new, report.changed
     );
     if report.gone > 0 {
@@ -2416,10 +2399,10 @@ pub(crate) fn channel_failure(kind: SalesChannelKind, error: &ListingError) -> S
         ListingError::NotTheRanking => "A ordem precisa ter cada canal conectado uma vez só; \
              a lista foi atualizada."
             .into(),
-        ListingError::Stock(_) => failures::technical("Não consegui ler o estoque", &error),
+        ListingError::Stock(_) => failures::technical("Não consegui ler o estoque", error),
         ListingError::Platform(error) => sales_channels::failure(kind, error),
         ListingError::Unreadable(_) | ListingError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar no banco", &error)
+            failures::technical("Não consegui ler ou gravar no banco", error)
         }
         ListingError::UnknownDraft(_)
         | ListingError::Published(_)
@@ -2496,7 +2479,7 @@ pub(crate) fn price_failure(
         PricingError::Currencies(_) => "O custo e o preço estão em moedas diferentes.".into(),
         PricingError::Platform(error) => sales_channels::failure(kind, error),
         PricingError::Stock(_) | PricingError::Unreadable(_) | PricingError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar no banco", &error)
+            failures::technical("Não consegui ler ou gravar no banco", error)
         }
     }
 }

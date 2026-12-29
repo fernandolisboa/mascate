@@ -27,7 +27,7 @@ use rust_decimal::Decimal;
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
 use crate::failures;
-use crate::forms::{Outcome, notice};
+use crate::forms::{ChannelLine, Outcome, channel_report, notice};
 use crate::kit;
 use crate::layout;
 use crate::listings::{self, listings};
@@ -35,6 +35,7 @@ use crate::orders::{self, orders};
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::sales_channels::{self, ChannelFilter, ChannelPorts, Reach};
+use crate::side_by_side::side_by_side;
 
 /// The app's Listing Quality; absent when the database did not open.
 pub struct AppQuality(pub Arc<ListingQuality>);
@@ -99,23 +100,23 @@ async fn sync(
 pub(crate) type ChannelsRead = Vec<(SalesChannelKind, Result<QualitySync, String>)>;
 
 /// Each of `channels` that rates its listings, read on its own, as each
-/// Sync of Anúncios does after reading the listings: one channel failing
-/// leaves the others read.
+/// Sync of Anúncios does after reading the listings, all at once: one
+/// channel failing or slow leaves the others read.
 pub(crate) async fn sync_channels(
     listings: &Listings,
     quality: &ListingQuality,
     channels: &[ChannelPorts],
 ) -> ChannelsRead {
-    let mut read = Vec::new();
-    for channel in channels {
-        if let Some(source) = &channel.quality {
-            read.push((
-                channel.kind(),
-                sync(listings, quality, source.as_ref()).await,
-            ));
-        }
-    }
-    read
+    side_by_side(channels, async |channel| {
+        let source = channel.quality.as_ref()?;
+        Some((
+            channel.kind(),
+            sync(listings, quality, source.as_ref()).await,
+        ))
+    })
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The panel: every open listing on the channels `rated` with its units
@@ -152,22 +153,19 @@ async fn panel(
         .map_err(|e| failure_reading(&e))
 }
 
-/// What a Sync of every channel read, one line per channel, and whether
-/// any failed.
-pub(crate) fn synced_channels(
+/// What a Sync of every channel read, one line per channel.
+pub(crate) fn channel_lines(
     read: &[(SalesChannelKind, Result<QualitySync, String>)],
-) -> (String, bool) {
-    let lines: Vec<String> = read
-        .iter()
-        .map(|(kind, read)| match read {
-            Ok(report) => synced(*kind, report),
-            Err(error) => format!(
-                "Não li a qualidade dos anúncios {}: {error}",
-                sales_channels::of_channel(*kind)
-            ),
+) -> Vec<ChannelLine> {
+    read.iter()
+        .map(|(kind, read)| {
+            let line = match read {
+                Ok(report) => Ok(synced(*kind, report)),
+                Err(error) => Err(format!("não li a qualidade dos anúncios. {error}")),
+            };
+            (kind.name().to_owned(), line)
         })
-        .collect();
-    (lines.join(" "), read.iter().any(|(_, read)| read.is_err()))
+        .collect()
 }
 
 /// One channel's Sync, for the screen that ran it.
@@ -211,10 +209,7 @@ fn failure(kind: SalesChannelKind, error: &QualityError) -> String {
 }
 
 fn failure_reading(error: &QualityError) -> String {
-    failures::technical(
-        "Não consegui ler ou gravar a qualidade dos anúncios",
-        &error,
-    )
+    failures::technical("Não consegui ler ou gravar a qualidade dos anúncios", error)
 }
 
 /// Everything the screen shows, read in one go off the UI thread.
@@ -318,12 +313,7 @@ impl QualityScreen {
                 match rated {
                     Some(read) if read.is_empty() => {}
                     Some(read) => {
-                        let (text, failed) = synced_channels(&read);
-                        this.outcome = Some(if failed {
-                            Outcome::Failed(text.into())
-                        } else {
-                            Outcome::Done(text.into())
-                        });
+                        this.outcome = Some(channel_report(channel_lines(&read)));
                     }
                     None => {}
                 }
@@ -834,15 +824,22 @@ mod tests {
             synced(SalesChannelKind::Amazon, &read(2, 2, 0)),
             "Qualidade da Amazon lida, mas a Amazon ainda não avaliou os anúncios."
         );
-        let (text, failed) = synced_channels(&[
+        let lines = channel_lines(&[
             (SalesChannelKind::MercadoLivre, Ok(read(1, 0, 1))),
-            (SalesChannelKind::Amazon, Err("sem conexão".into())),
+            (SalesChannelKind::Amazon, Err("Sem conexão.".into())),
         ]);
-        assert!(failed);
         assert_eq!(
-            text,
-            "Qualidade do Mercado Livre lida: 1 ação pendente. Não li a qualidade dos anúncios \
-             da Amazon: sem conexão"
+            lines,
+            [
+                (
+                    "Mercado Livre".to_owned(),
+                    Ok("Qualidade do Mercado Livre lida: 1 ação pendente.".to_owned())
+                ),
+                (
+                    "Amazon".to_owned(),
+                    Err("não li a qualidade dos anúncios. Sem conexão.".to_owned())
+                )
+            ]
         );
     }
 

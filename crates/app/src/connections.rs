@@ -14,7 +14,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Global, Hsla, SharedString, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, Entity, Global, Hsla, SharedString, Subscription, Window, div, px,
+};
 use mascate_integrations::{
     Connection, ConnectionState, Connections, Credential, Instagram, PinterestAuthorization,
     SellerAuthorization, ShopAuthorization, StoreAuthorization,
@@ -23,6 +25,7 @@ use mascate_kernel::Timestamp;
 use mascate_platform::Build;
 
 use crate::appearance::look;
+use crate::background::{self, BackgroundFailures};
 use crate::credential_guides::guide;
 use crate::failures;
 use crate::kit;
@@ -325,6 +328,8 @@ pub struct ConnectionsSection {
     cards: Vec<Card>,
     /// The card whose guide is open in place of the list.
     guide: Option<usize>,
+    /// A login a Sync found refused shows here too.
+    _failures: Subscription,
 }
 
 impl ConnectionsSection {
@@ -360,6 +365,7 @@ impl ConnectionsSection {
             instagram: instagram::adapter(cx),
             cards,
             guide: None,
+            _failures: cx.observe_global::<BackgroundFailures>(|_, cx| cx.notify()),
         };
         for index in 0..section.cards.len() {
             section.refresh(index, window, cx);
@@ -426,7 +432,7 @@ impl ConnectionsSection {
             return;
         }
         let instagram = self.instagram.clone();
-        self.run(index, window, cx, move |connections, connection| {
+        self.change(index, window, cx, move |connections, connection| {
             let values: Vec<(&str, &str)> = values
                 .iter()
                 .map(|(name, value)| (*name, value.as_str()))
@@ -576,7 +582,7 @@ impl ConnectionsSection {
                 })
             }
         };
-        self.run(index, window, cx, move |connections, connection| {
+        self.change(index, window, cx, move |connections, connection| {
             authorize()?;
             connections.logged_in(connection);
             Ok(())
@@ -589,11 +595,35 @@ impl ConnectionsSection {
     }
 
     fn remove(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.run(index, window, cx, move |connections, connection| {
+        self.change(index, window, cx, move |connections, connection| {
             connections.remove(connection).map_err(|error| {
                 failures::technical("Não consegui remover do cofre do sistema", &error)
             })
         });
+    }
+
+    /// Runs a write of the owner's, after which what failed with the keys of
+    /// before no longer counts.
+    fn change(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        write: impl FnOnce(&Connections, Connection) -> Result<(), String> + Send + 'static,
+    ) {
+        let connection = self.cards[index].connection;
+        let (written, was_written) = futures::channel::oneshot::channel();
+        self.run(index, window, cx, move |connections, connection| {
+            write(connections, connection)?;
+            let _ = written.send(());
+            Ok(())
+        });
+        cx.spawn(async move |_, cx| {
+            if was_written.await.is_ok() {
+                cx.update(|cx| background::connection_changed(connection, cx));
+            }
+        })
+        .detach();
     }
 
     /// Runs a write off the UI thread, then reads the Connection again.
@@ -772,7 +802,11 @@ impl ConnectionsSection {
                             .child(connection_purpose(connection)),
                     ),
             )
-            .child(state_tag(card.snapshot.as_ref().map(|s| &s.state), cx))
+            .child(state_tag(
+                card.connection,
+                card.snapshot.as_ref().map(|s| &s.state),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -971,8 +1005,15 @@ impl ConnectionsSection {
 }
 
 /// The Connection's state as a small label in its color.
-fn state_tag(state: Option<&ConnectionState>, cx: &App) -> AnyElement {
+fn state_tag(connection: Connection, state: Option<&ConnectionState>, cx: &App) -> AnyElement {
     let t = look(cx).tokens;
+    let state = match state {
+        // The keys are all there, but the last Sync found them refused.
+        Some(ConnectionState::Connected) if background::refuses_login(connection, cx) => {
+            Some(&ConnectionState::Expired)
+        }
+        state => state,
+    };
     let (text, ink): (&str, Hsla) = match state {
         None => ("Verificando", t.text2),
         Some(ConnectionState::NotConfigured) => ("Não configurada", t.text2),

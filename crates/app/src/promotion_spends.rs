@@ -76,7 +76,7 @@ pub(crate) fn failure(error: &SpendError) -> String {
             format!("Escolha o canal da campanha {campaign} antes de importar.")
         }
         SpendError::Unreadable(_) | SpendError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar os gastos no banco", &error)
+            failures::technical("Não consegui ler ou gravar os gastos no banco", error)
         }
     }
 }

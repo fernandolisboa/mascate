@@ -20,7 +20,7 @@ use gpui_kit::{
 use mascate_catalog::Catalog;
 use mascate_commerce::Listings;
 use mascate_integrations::{Connection, ConnectionState};
-use mascate_kernel::{PlatformError, RecordId};
+use mascate_kernel::{PlatformError, RecordId, SalesChannelKind};
 use mascate_marketing::{
     ArrivedReview, LOW_RATING, LowReview, MetricStanding, ProductReviews, Reputation,
     ReputationColor, ReputationError, ReputationStanding, ReputationSync, ReviewedItem, SellerTool,
@@ -28,6 +28,7 @@ use mascate_marketing::{
 use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
+use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
 use crate::failures;
@@ -66,7 +67,7 @@ pub(crate) fn failure(error: &ReputationError) -> String {
     match error {
         ReputationError::Platform(error) => mercado_livre::failure(error),
         ReputationError::NotFound => "Não encontrei essa avaliação; atualize a tela.".into(),
-        error => failures::technical("Não consegui ler ou gravar a reputação no banco", &error),
+        error => failures::technical("Não consegui ler ou gravar a reputação no banco", error),
     }
 }
 
@@ -97,7 +98,7 @@ async fn reviewed_items(
 /// Runs a Sync of the Reputation and the Reviews off the UI thread: when
 /// `forced`, or when the last one is an hour old. `Ok(None)` when the
 /// Connection is not up or nothing was due.
-pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Result<Option<Round>, String>>> {
+pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Result<Option<Round>, Failure>>> {
     let (Some(reputation), Some(channel), Some(listings), Some(catalog)) = (
         reputation(cx),
         mercado_livre::adapter(cx),
@@ -111,7 +112,7 @@ pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Result<Option<Round>,
         if connections.state(Connection::MercadoLivre) != ConnectionState::Connected {
             return Ok(None);
         }
-        if !forced && !reputation.is_due().await.map_err(|e| failure(&e))? {
+        if !forced && !reputation.is_due().await.map_err(|e| sync_failure(&e))? {
             return Ok(None);
         }
         let (items, names) = reviewed_items(&listings, &catalog).await?;
@@ -119,24 +120,31 @@ pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Result<Option<Round>,
         let synced = reputation
             .sync(channel.as_ref(), &open)
             .await
-            .map_err(|e| failure(&e))?;
+            .map_err(|e| sync_failure(&e))?;
         Ok(Some(Round { synced, names }))
     }))
 }
 
+/// Why a Sync failed, with whether the login did it.
+fn sync_failure(error: &ReputationError) -> Failure {
+    match error {
+        ReputationError::Platform(refused) => Failure::of(refused, failure(error)),
+        error => failure(error).into(),
+    }
+}
+
 /// Tells the owner what a Sync unlocked and the low Reviews it brought,
 /// and the screens that it ran.
-pub fn finished(outcome: &Result<Option<Round>, String>, cx: &mut App) {
-    match outcome {
-        Ok(Some(round)) => {
-            for tool in &round.synced.unlocked {
-                notify_unlocked(*tool, cx);
-            }
-            notify_arrived(&round.synced.arrived, &round.names, cx);
+pub fn finished(outcome: &Result<Option<Round>, Failure>, cx: &mut App) {
+    if let Ok(Some(round)) = outcome {
+        for tool in &round.synced.unlocked {
+            notify_unlocked(*tool, cx);
         }
-        Ok(None) => {}
-        Err(error) => mascate_platform::log_error!("could not sync the reputation: {error}"),
+        notify_arrived(&round.synced.arrived, &round.names, cx);
     }
+    let failed = outcome.as_ref().err().cloned();
+    let failed = failed.map(|failure| (SalesChannelKind::MercadoLivre.into(), failure));
+    background::ran(Job::Reputation, failed.into_iter().collect(), cx);
     cx.default_global::<ReputationSyncs>().finished += 1;
 }
 
@@ -371,7 +379,7 @@ impl ReputationScreen {
                     Ok(None) => {
                         Outcome::Failed(mercado_livre::failure(&PlatformError::NotConnected).into())
                     }
-                    Err(error) => Outcome::Failed(error.clone().into()),
+                    Err(error) => Outcome::Failed(error.text.clone().into()),
                 });
                 finished(&outcome, cx);
                 cx.notify();

@@ -160,7 +160,7 @@ pub(crate) fn reading_failure(error: &ReadError) -> String {
         ),
         ReadError::Writer(error) => writer_failure(error),
         ReadError::Sql(error) => {
-            failures::technical("Não consegui ler o modelo do texto com IA no banco", &error)
+            failures::technical("Não consegui ler o modelo do texto com IA no banco", error)
         }
     }
 }
@@ -191,7 +191,7 @@ pub(crate) fn writing_failure(error: &RequestTextError) -> String {
                 .join("; ")
         ),
         RequestTextError::Sql(error) => {
-            failures::technical("Não consegui ler o modelo do texto com IA no banco", &error)
+            failures::technical("Não consegui ler o modelo do texto com IA no banco", error)
         }
     }
 }

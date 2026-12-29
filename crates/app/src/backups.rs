@@ -6,7 +6,7 @@
 //! tray. The rules live in the platform module.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Local;
@@ -21,6 +21,7 @@ use mascate_platform::{
 };
 
 use crate::appearance::look;
+use crate::background::{self, Job, Party};
 use crate::catalog::catalog;
 use crate::connections::AppConnections;
 use crate::failures;
@@ -30,6 +31,7 @@ use crate::merge_import::{self, MergeFailed};
 use crate::ordered_saves::OrderedSaves;
 use crate::startup::MODULE_MIGRATIONS;
 use crate::updates;
+use crate::work_context::WorkContext;
 
 /// How often the app checks whether the daily Backup is due.
 const DAILY_CHECK: Duration = Duration::from_secs(60 * 60);
@@ -43,8 +45,6 @@ pub struct AppBackups {
     pub restore: Option<Result<(), String>>,
     /// The Merge Import applied before this start, until Settings opens it.
     pub merged: Option<AppliedMerge>,
-    /// Why the last daily Backup failed, until one succeeds.
-    pub daily_failure: Arc<Mutex<Option<String>>>,
 }
 
 impl Global for AppBackups {}
@@ -56,26 +56,26 @@ impl Global for UnopenedDatabase {}
 
 /// Takes the daily Backup when due, now and every hour after, for as long
 /// as the app runs, window open or not.
-pub fn start_daily(cx: &App) {
+pub fn start_daily(cx: &mut App) {
     let Some(app) = cx.try_global::<AppBackups>() else {
         return;
     };
     let backups = app.backups.clone();
-    let failure = app.daily_failure.clone();
     let executor = cx.background_executor().clone();
-    cx.background_executor()
-        .spawn(async move {
-            loop {
-                let outcome = backups.back_up_if_due().await;
-                let failed = outcome.err().map(backup_failed);
-                if let Some(error) = &failed {
-                    mascate_platform::log_error!("{error}");
-                }
-                *failure.lock().unwrap_or_else(PoisonError::into_inner) = failed;
-                executor.timer(DAILY_CHECK).await;
-            }
-        })
-        .detach();
+    cx.spawn(async move |cx| {
+        loop {
+            let backups = backups.clone();
+            let outcome = executor
+                .spawn(async move { backups.back_up_if_due().await })
+                .await;
+            let failed = outcome
+                .err()
+                .map(|error| (Party::App, backup_failed(error).into()));
+            cx.update(|cx| background::ran(Job::Backup, failed.into_iter().collect(), cx));
+            executor.timer(DAILY_CHECK).await;
+        }
+    })
+    .detach();
 }
 
 /// What became of the restore staged before this start, for the home screen.
@@ -931,12 +931,7 @@ impl Render for BackupSection {
             )
             .child(div().text_sm().text_color(t.text2).child("Backups"));
 
-        let daily_failure = cx
-            .global::<AppBackups>()
-            .daily_failure
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let daily_failure = background::texts(&[Job::Backup], WorkContext::All, cx).pop();
         let newest = match &self.newest {
             Some(backup) => format!(
                 "Último Backup em {}: {}",

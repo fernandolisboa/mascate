@@ -53,7 +53,7 @@ pub(crate) fn failure(error: &EventError) -> String {
         }
         EventError::NotFound => "Essa data mudou; o calendário foi atualizado.".into(),
         EventError::Unreadable(_) | EventError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar o calendário no banco", &error)
+            failures::technical("Não consegui ler ou gravar o calendário no banco", error)
         }
     }
 }

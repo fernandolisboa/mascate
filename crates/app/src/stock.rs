@@ -783,7 +783,7 @@ pub fn inventory_failure(error: &InventoryError) -> String {
                 .into()
         }
         InventoryError::Unreadable(_) | InventoryError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar o estoque", &error)
+            failures::technical("Não consegui ler ou gravar o estoque", error)
         }
     }
 }

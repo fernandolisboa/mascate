@@ -144,7 +144,7 @@ impl Section {
 /// Texts elsewhere point at a section as "Configurações › tab › section",
 /// or "Configurações › tab" when the tab holds one section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SettingsTab {
+pub enum SettingsTab {
     Connections,
     Selling,
     Restricted,
@@ -165,7 +165,7 @@ impl SettingsTab {
         SettingsTab::Appearance,
     ];
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             SettingsTab::Selling => "Vendas",
             tab => tab.sections()[0].heading(),
@@ -272,6 +272,15 @@ impl SettingsScreen {
             error: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Shows `tab`, asked from another screen.
+    pub fn open(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        self.connections
+            .update(cx, |connections, cx| connections.close_guide(cx));
+        self.backup.update(cx, BackupSection::close_report);
+        cx.notify();
     }
 
     /// "Follow the system" with the pair this screen keeps.

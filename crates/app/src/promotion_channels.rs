@@ -81,7 +81,7 @@ pub(crate) fn failure(error: &ChannelError) -> String {
         ChannelError::BadBoard => "Escolha uma das pastas que o Pinterest listou.".into(),
         ChannelError::NotFound => "Esse canal mudou; a lista foi atualizada.".into(),
         ChannelError::Unreadable(_) | ChannelError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar os canais no banco", &error)
+            failures::technical("Não consegui ler ou gravar os canais no banco", error)
         }
     }
 }

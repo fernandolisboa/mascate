@@ -13,6 +13,7 @@ mod affiliation_step;
 mod amazon;
 mod amazon_import;
 mod appearance;
+mod background;
 mod backups;
 mod brand;
 mod catalog;
@@ -90,6 +91,7 @@ mod shopee;
 mod shopee_search;
 mod shopee_seller;
 mod short_io;
+mod side_by_side;
 mod span;
 mod startup;
 mod stock;
@@ -522,7 +524,6 @@ fn main() {
                     settings: started.backup_settings.clone(),
                     restore: started.restore.clone(),
                     merged: started.merged.clone(),
-                    daily_failure: Default::default(),
                 });
                 backups::start_daily(cx);
                 orders::start_polling(cx);

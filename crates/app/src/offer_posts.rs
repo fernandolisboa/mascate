@@ -323,7 +323,7 @@ pub(crate) fn post_failure(error: &PostError) -> String {
             .into(),
         PostError::FateUnread(why) => failures::technical("Não consegui conferir o post", why),
         PostError::Unreadable(_) | PostError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar os posts no banco", &error)
+            failures::technical("Não consegui ler ou gravar os posts no banco", error)
         }
     }
 }

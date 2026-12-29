@@ -12,9 +12,11 @@
 //! 0030).
 
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 use chrono::Local;
+use futures::executor::block_on;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
@@ -32,7 +34,7 @@ use mascate_affiliate::{
     CommissionFilter, CommissionSource, CommissionStatus, LastSync, ManualCommission, Recorded,
     TagRefusal,
 };
-use mascate_integrations::{Connection, ConnectionState};
+use mascate_integrations::{Connection, ConnectionState, Connections};
 use mascate_kernel::{ChannelSpend, Currency, Money, PlatformError, RecordId, parse_amount};
 use mascate_marketing::PromotionChannel;
 use mascate_platform::Flags;
@@ -41,11 +43,12 @@ use crate::affiliate_links::{AffiliateLinkCreated, AffiliateLinksSection, Progra
 use crate::affiliate_panels::{self, AffiliatePanelsSection, PanelRead, Panels};
 use crate::amazon_import::{AmazonImportSection, CommissionsImported};
 use crate::appearance::{Tokens, look};
+use crate::background::{self, Failure, Job, Party};
 use crate::catalog::{NO_DATABASE, day, day_and_time};
 use crate::commission_dashboard::{Clicks, CommissionDashboard};
 use crate::connections::AppConnections;
 use crate::failures;
-use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day};
+use crate::forms::{Outcome, amount_text, channel_report, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::layout;
 use crate::parts::ScreenParts;
@@ -59,6 +62,7 @@ use crate::promotion_spends;
 use crate::restricted::AppFlags;
 use crate::sales::day_start;
 use crate::short_io;
+use crate::side_by_side::{joined, side_by_side};
 use crate::span::{SpanChanged, SpanPicker};
 
 /// The app's Commissions; absent when the database did not open.
@@ -95,9 +99,6 @@ fn sources(cx: &App) -> Vec<(Connection, Arc<dyn CommissionSource>)> {
 pub struct CommissionSyncs {
     pub finished: u64,
     pub running: bool,
-    /// Why the last Sync could not read a Platform or the clicks, one line
-    /// each.
-    pub failures: Vec<String>,
 }
 
 impl Global for CommissionSyncs {}
@@ -108,8 +109,8 @@ const SYNC_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// What one Platform's part of a Sync did.
 pub struct SyncOutcome {
-    platform: AffiliatePlatform,
-    result: Result<AffiliateSync, String>,
+    party: Party,
+    result: Result<AffiliateSync, Failure>,
 }
 
 /// What one Sync did: each connected Platform, then the clicks on Short
@@ -122,11 +123,6 @@ pub struct SyncRound {
 impl SyncRound {
     fn read_nothing(&self) -> bool {
         self.outcomes.is_empty() && self.clicks.is_none()
-    }
-
-    fn all_went_through(&self) -> bool {
-        self.outcomes.iter().all(|outcome| outcome.result.is_ok())
-            && self.clicks.as_ref().is_none_or(Result::is_ok)
     }
 }
 
@@ -146,8 +142,9 @@ pub fn start_syncing(cx: &mut App) {
     .detach();
 }
 
-/// Runs a Sync of every connected Platform off the UI thread, and then reads
-/// the clicks on Short Links; `None` while one is already running or without
+/// Runs a Sync of every connected Platform off the UI thread, all at once
+/// with the affiliate panels, one after the other in the same browser, and
+/// the clicks on Short Links (ADR 0042); `None` while one is already running or without
 /// the database. A Platform without its Connection is skipped, not failed.
 pub fn sync_now(cx: &mut App) -> Option<Task<SyncRound>> {
     let affiliate = affiliate(cx)?;
@@ -162,30 +159,60 @@ pub fn sync_now(cx: &mut App) -> Option<Task<SyncRound>> {
         .filter(|_| connections.state(Connection::ShortIo) == ConnectionState::Connected);
     cx.default_global::<CommissionSyncs>().running = true;
     Some(cx.background_executor().spawn(async move {
-        let mut outcomes = Vec::new();
-        for (connection, source) in sources {
-            if connections.state(connection) != ConnectionState::Connected {
-                continue;
+        let affiliate = &affiliate;
+        thread::scope(|scope| {
+            let platforms = scope.spawn(|| {
+                side_by_side(&sources, |(connection, source)| {
+                    source_outcome(affiliate, &connections, *connection, source.as_ref())
+                })
+            });
+            let panels = scope.spawn(|| match (&panels, &flags) {
+                (Some(panels), Some(flags)) => block_on(panel_outcomes(affiliate, panels, flags)),
+                _ => Vec::new(),
+            });
+            let clicks = scope.spawn(|| {
+                match block_on(affiliate.read_clicks(shortener.as_ref()?.as_ref())) {
+                    Err(AffiliateError::Platform(PlatformError::NotConnected)) => None,
+                    read => Some(read),
+                }
+            });
+            let mut outcomes: Vec<SyncOutcome> = joined(platforms).into_iter().flatten().collect();
+            outcomes.extend(joined(panels));
+            SyncRound {
+                outcomes,
+                clicks: joined(clicks),
             }
-            let platform = source.platform();
-            let result = match affiliate.sync(source.as_ref()).await {
-                Err(AffiliateError::Platform(PlatformError::NotConnected)) => continue,
-                synced => synced.map_err(|error| sync_failure(platform, &error)),
-            };
-            outcomes.push(SyncOutcome { platform, result });
-        }
-        if let (Some(panels), Some(flags)) = (panels, flags) {
-            outcomes.extend(panel_outcomes(&affiliate, &panels, &flags).await);
-        }
-        let clicks = match shortener {
-            Some(shortener) => match affiliate.read_clicks(shortener.as_ref()).await {
-                Err(AffiliateError::Platform(PlatformError::NotConnected)) => None,
-                read => Some(read),
-            },
-            None => None,
-        };
-        SyncRound { outcomes, clicks }
+        })
     }))
+}
+
+/// One Platform read by its API; `None` when its Connection is not up.
+async fn source_outcome(
+    affiliate: &Affiliate,
+    connections: &Connections,
+    connection: Connection,
+    source: &dyn CommissionSource,
+) -> Option<SyncOutcome> {
+    if connections.state(connection) != ConnectionState::Connected {
+        return None;
+    }
+    let platform = source.platform();
+    let result = match affiliate.sync(source).await {
+        Err(AffiliateError::Platform(PlatformError::NotConnected)) => return None,
+        synced => synced.map_err(|error| why(&error, sync_failure(platform, &error))),
+    };
+    Some(SyncOutcome {
+        party: Party::Connection(connection),
+        result,
+    })
+}
+
+/// `text`, which says what `error` means, with whether the login did it.
+fn why(error: &AffiliateError, text: String) -> Failure {
+    match error {
+        AffiliateError::Platform(refused) => Failure::of(refused, text),
+        _ => text.into(),
+    }
 }
 
 /// Each panel that is on and can be read, read; one waiting for the owner
@@ -195,11 +222,12 @@ async fn panel_outcomes(affiliate: &Affiliate, panels: &Panels, flags: &Flags) -
         Ok(on) => on,
         Err(error) => {
             return vec![SyncOutcome {
-                platform: AffiliatePlatform::MercadoLivre,
+                party: Party::App,
                 result: Err(failures::technical(
                     "Não consegui ler as funcionalidades restritas para ler os painéis",
                     &error,
-                )),
+                )
+                .into()),
             }];
         }
     };
@@ -210,25 +238,21 @@ async fn panel_outcomes(affiliate: &Affiliate, panels: &Panels, flags: &Flags) -
         }
         let result = match affiliate.sync(panel.as_ref()).await {
             Err(AffiliateError::Platform(PlatformError::NotConnected)) => continue,
-            synced => synced.map_err(|error| affiliate_panels::failure_text(site, &error)),
+            synced => {
+                synced.map_err(|error| why(&error, affiliate_panels::failure_text(site, &error)))
+            }
         };
         outcomes.push(SyncOutcome {
-            platform: panel.platform(),
+            party: Party::Panel(panel.platform()),
             result,
         });
     }
     outcomes
 }
 
-/// Tells the screen and the income Reminder that a Sync ran.
+/// Keeps what failed for Hoje, and tells the screen and the income Reminder
+/// that a Sync ran.
 pub fn finished(round: SyncRound, cx: &mut App) {
-    for error in round
-        .outcomes
-        .iter()
-        .filter_map(|sync| sync.result.as_ref().err())
-    {
-        mascate_platform::log_error!("could not sync the Commissions: {error}");
-    }
     if let Some(Err(AffiliateError::Platform(PlatformError::Expired))) = &round.clicks {
         short_io::expired(cx);
     }
@@ -239,18 +263,19 @@ pub fn finished(round: SyncRound, cx: &mut App) {
             .as_ref()
             .is_ok_and(AffiliateSync::changed_anything)
     });
+    let failed = outcomes
+        .into_iter()
+        .filter_map(|outcome| Some((outcome.party, outcome.result.err()?)))
+        .collect();
+    background::ran(Job::Commissions, failed, cx);
+    let clicks_failed = clicks.and_then(Result::err).map(|error| {
+        let failure = why(&error, short_io::clicks_failure(&error));
+        (Party::Connection(Connection::ShortIo), failure)
+    });
+    background::ran(Job::Clicks, clicks_failed.into_iter().collect(), cx);
     let syncs = cx.default_global::<CommissionSyncs>();
     syncs.running = false;
     syncs.finished += 1;
-    syncs.failures = outcomes
-        .into_iter()
-        .filter_map(|outcome| outcome.result.err())
-        .chain(
-            clicks
-                .and_then(Result::err)
-                .map(|error| short_io::clicks_failure(&error)),
-        )
-        .collect();
     if changed {
         cx.update_default_global::<CommissionChanges, _>(|changes, _| changes.0 += 1);
     }
@@ -283,34 +308,34 @@ fn sync_failure(platform: AffiliatePlatform, error: &AffiliateError) -> String {
     }
 }
 
-/// "Hotmart: 2 novas e 1 mudou de status", "Eduzz: nada novo, 1 repasse novo",
-/// "Cliques do Short.io: nada novo".
-fn synced_text(round: &SyncRound) -> String {
-    round
-        .outcomes
-        .iter()
-        .filter_map(|outcome| {
-            let sync = outcome.result.as_ref().ok()?;
-            let payouts = match sync.payouts.added + sync.payouts.changed {
-                0 => String::new(),
-                1 => ", 1 repasse novo ou mudado".into(),
-                count => format!(", {count} repasses novos ou mudados"),
-            };
-            Some(format!(
-                "{}: {}{payouts}",
-                outcome.platform.name(),
-                recorded_text(&sync.recorded)
-            ))
-        })
-        .chain(
-            round
-                .clicks
-                .as_ref()
-                .and_then(|read| read.as_ref().ok())
-                .map(short_io::clicks_text),
-        )
-        .collect::<Vec<_>>()
-        .join(" · ")
+/// What a Sync did on each Platform and with the clicks, for the screen
+/// that ran it.
+fn round_report(round: &SyncRound) -> Outcome {
+    let platforms = round.outcomes.iter().map(|outcome| {
+        let line = match &outcome.result {
+            Ok(sync) => Ok(synced_text(sync)),
+            Err(failure) => Err(failure.text.clone()),
+        };
+        (outcome.party.name(), line)
+    });
+    let clicks = round.clicks.iter().map(|read| {
+        let line = match read {
+            Ok(read) => Ok(short_io::clicks_text(read)),
+            Err(error) => Err(short_io::clicks_failure(error)),
+        };
+        ("Cliques do Short.io".to_owned(), line)
+    });
+    channel_report(platforms.chain(clicks).collect())
+}
+
+/// "2 novas e 1 mudou de status", "nada novo, 1 repasse novo ou mudado".
+fn synced_text(sync: &AffiliateSync) -> String {
+    let payouts = match sync.payouts.added + sync.payouts.changed {
+        0 => String::new(),
+        1 => ", 1 repasse novo ou mudado".into(),
+        count => format!(", {count} repasses novos ou mudados"),
+    };
+    format!("{}{payouts}", recorded_text(&sync.recorded))
 }
 
 /// "nada novo", "2 novas e 1 mudou de status".
@@ -790,18 +815,15 @@ impl AffiliateScreen {
         cx.spawn(async move |this, cx| {
             let round = round.await;
             let _ = this.update(cx, |this, cx| {
-                // Failures show apart, from the last Sync.
-                this.sync_outcome = if round.read_nothing() {
-                    Some(Outcome::Failed(
+                this.sync_outcome = Some(if round.read_nothing() {
+                    Outcome::Failed(
                         "Nenhuma plataforma de afiliado está conectada; conecte em \
                          Configurações › Conexões."
                             .into(),
-                    ))
-                } else if round.all_went_through() {
-                    Some(Outcome::Done(synced_text(&round).into()))
+                    )
                 } else {
-                    None
-                };
+                    round_report(&round)
+                });
                 // Reads the Commissions again, through the screen's observer.
                 finished(round, cx);
                 cx.notify();
@@ -853,17 +875,17 @@ impl AffiliateScreen {
             .into_any_element()
     }
 
-    /// Why a Platform was not read in the last Sync, one notice each.
+    /// Why a Platform was not read in the last Sync, one notice each; the
+    /// report of a Sync the owner ran already says it.
     fn sync_failures(&self, cx: &App) -> Vec<AnyElement> {
-        cx.try_global::<CommissionSyncs>()
-            .map(|syncs| {
-                syncs
-                    .failures
-                    .iter()
-                    .map(|why| kit::error_notice(why.clone(), cx).into_any_element())
-                    .collect()
-            })
-            .unwrap_or_default()
+        if self.sync_outcome.is_some() {
+            return Vec::new();
+        }
+        let context = preferences::work_context(cx);
+        background::texts(&[Job::Commissions, Job::Clicks], context, cx)
+            .into_iter()
+            .map(|why| kit::error_notice(why, cx).into_any_element())
+            .collect()
     }
 
     fn pick_status(&mut self, status: Option<CommissionStatus>, cx: &mut Context<Self>) {
@@ -1439,7 +1461,7 @@ pub(crate) fn failure(error: &AffiliateError) -> String {
             flag.reason, flag.name
         ),
         AffiliateError::Flag(error) => {
-            failures::technical("Não consegui ler as funcionalidades restritas", &error)
+            failures::technical("Não consegui ler as funcionalidades restritas", error)
         }
         AffiliateError::NoSuchProspect => "Esse produto mudou; a lista foi atualizada.".into(),
         AffiliateError::NoProspectKey => "Cole o endereço da página do produto.".into(),
@@ -1470,7 +1492,7 @@ pub(crate) fn failure(error: &AffiliateError) -> String {
         AffiliateError::RequestAnswered => "O produtor já respondeu este pedido.".into(),
         AffiliateError::Platform(error) => platform_failure(error),
         AffiliateError::Unreadable(_) | AffiliateError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar as comissões no banco", &error)
+            failures::technical("Não consegui ler ou gravar as comissões no banco", error)
         }
     }
 }
@@ -1559,5 +1581,50 @@ impl Render for AffiliateScreen {
         parts.content.push(self.render_form(cx));
         parts.content.push(self.payouts.clone().into_any_element());
         layout::screen(parts, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::now;
+
+    #[test]
+    fn a_sync_says_what_each_platform_brought_and_which_failed() {
+        let recorded = Recorded {
+            added: 2,
+            changed: 1,
+            unchanged: 0,
+        };
+        let round = SyncRound {
+            outcomes: vec![
+                SyncOutcome {
+                    party: Party::Connection(Connection::Hotmart),
+                    result: Ok(AffiliateSync {
+                        platform: AffiliatePlatform::Hotmart,
+                        window: now()..now(),
+                        recorded,
+                        payouts: Recorded::default(),
+                    }),
+                },
+                SyncOutcome {
+                    party: Party::Connection(Connection::Kiwify),
+                    result: Err("A Kiwify pediu para esperar.".to_owned().into()),
+                },
+            ],
+            clicks: Some(Ok(ClicksRead::default())),
+        };
+
+        let Outcome::Failed(text) = round_report(&round) else {
+            panic!("a failure reads as a success");
+        };
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            [
+                "Hotmart: 2 novas e 1 mudou de status",
+                "Kiwify: A Kiwify pediu para esperar.",
+                "Cliques do Short.io: nada novo",
+            ]
+        );
     }
 }

@@ -7,10 +7,14 @@
 use std::sync::Arc;
 
 use gpui_kit::{App, Global};
-use mascate_commerce::{ListingError, SalesChannel, StockMirror, StockSend};
+use mascate_commerce::{ListingError, MirroredStock, SalesChannel, StockMirror, StockSend};
+use mascate_kernel::{PlatformError, SalesChannelKind};
 
+use crate::background::{Failure, Party};
+use crate::failures;
+use crate::forms::count;
 use crate::orders;
-use crate::sales_channels::ChannelPorts;
+use crate::sales_channels::{self, ChannelPorts};
 
 /// The app's Stock Mirror; absent when the database did not open.
 pub struct AppStockMirror(pub Arc<StockMirror>);
@@ -23,16 +27,60 @@ pub fn mirror(cx: &App) -> Option<Arc<StockMirror>> {
 
 /// Sends the stock still to send to `channels` in one go, so the shares
 /// that go down on one channel reach it before the ones that go up on
-/// another.
+/// another, and says why some of it did not get there.
 pub async fn send(
     mirror: &StockMirror,
     channels: &[ChannelPorts],
-) -> Result<StockSend, ListingError> {
+) -> (StockSend, Vec<(Party, Failure)>) {
     let listings: Vec<&dyn SalesChannel> = channels
         .iter()
         .map(|channel| channel.listings.as_ref())
         .collect();
-    mirror.send(&listings).await
+    let sent = match mirror.send(&listings).await {
+        Ok(sent) if sent.failed == 0 => return (sent, Vec::new()),
+        Ok(sent) => sent,
+        Err(error) => return (StockSend::default(), vec![own_failure(&error)]),
+    };
+    let failed = match mirror.mirrored().await {
+        Ok(mirrored) => channels
+            .iter()
+            .filter_map(|channel| not_sent(channel.kind(), &mirrored))
+            .collect(),
+        Err(error) => vec![own_failure(&error)],
+    };
+    (sent, failed)
+}
+
+fn own_failure(error: &ListingError) -> (Party, Failure) {
+    let what = "Não consegui enviar o estoque aos anúncios";
+    (Party::App, failures::technical(what, error).into())
+}
+
+/// The listings of `kind` whose stock last failed to get there, and why.
+fn not_sent(kind: SalesChannelKind, mirrored: &[MirroredStock]) -> Option<(Party, Failure)> {
+    let failed: Vec<&PlatformError> = mirrored
+        .iter()
+        .filter(|stock| stock.channel == kind)
+        .filter_map(|stock| Some(&stock.last_failure.as_ref()?.error))
+        .collect();
+    let error = failed
+        .iter()
+        .find(|error| ***error == PlatformError::Expired)
+        .or(failed.first())?;
+    let why = sales_channels::failure(kind, error);
+    Some((
+        kind.into(),
+        match error {
+            // The same words as the other jobs a refused login stops.
+            PlatformError::Expired => Failure::of(error, why),
+            _ => format!(
+                "{} {} com o estoque antigo; o próximo Sync tenta de novo. {why}",
+                count(failed.len(), "anúncio está", "anúncios estão"),
+                sales_channels::on(kind)
+            )
+            .into(),
+        },
+    ))
 }
 
 /// Sends the stock still to send to each connected channel, right after

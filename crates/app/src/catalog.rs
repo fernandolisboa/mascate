@@ -107,7 +107,7 @@ pub fn failure(error: &CatalogError) -> String {
             path.display()
         ),
         CatalogError::Unreadable(_) | CatalogError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar no banco", &error)
+            failures::technical("Não consegui ler ou gravar no banco", error)
         }
     }
 }

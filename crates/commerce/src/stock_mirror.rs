@@ -79,6 +79,7 @@ impl OrderSlots {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MirroredStock {
     pub listing: RecordId,
+    pub channel: SalesChannelKind,
     /// Units on hand of the Listing's Product, all Stock Locations together.
     /// `None` when the Listing takes no Stock Share: a Listing without a
     /// Product, neither on sale nor paused by the channel for lack of stock,
@@ -119,7 +120,6 @@ pub struct StockMirror {
 /// A Listing as the mirror reads it.
 struct Mirrored {
     stock: MirroredStock,
-    channel: SalesChannelKind,
     item: String,
     variation: Option<String>,
     product: Option<RecordId>,
@@ -260,10 +260,10 @@ impl StockMirror {
                 mirrored.stock.to_send.is_some()
                     && wanted(mirrored)
                     && !sending.failed.contains(&mirrored.stock.listing)
-                    && !sending.down.contains(&mirrored.channel)
+                    && !sending.down.contains(&mirrored.stock.channel)
                     && channels
                         .iter()
-                        .any(|channel| channel.sales_channel() == mirrored.channel)
+                        .any(|channel| channel.sales_channel() == mirrored.stock.channel)
             })
             .collect()
     }
@@ -279,7 +279,7 @@ impl StockMirror {
         let mut by_item: BTreeMap<(SalesChannelKind, String), Vec<&Mirrored>> = BTreeMap::new();
         for mirrored in due {
             by_item
-                .entry((mirrored.channel, mirrored.item.clone()))
+                .entry((mirrored.stock.channel, mirrored.item.clone()))
                 .or_default()
                 .push(mirrored);
         }
@@ -344,7 +344,7 @@ impl StockMirror {
         let mut also = Vec::new();
         for mirrored in self.read().await? {
             let listing = mirrored.stock.listing;
-            if mirrored.channel == channel
+            if mirrored.stock.channel == channel
                 && mirrored.stock.to_send.is_some()
                 && !failed.contains(&listing)
             {
@@ -565,8 +565,8 @@ fn shares(
     for (product, mut listings) in by_product {
         listings.sort_by_key(|listing| {
             (
-                rank(listing.mirrored.channel),
-                listing.mirrored.channel,
+                rank(listing.mirrored.stock.channel),
+                listing.mirrored.stock.channel,
                 listing.created_at,
                 listing.mirrored.stock.listing,
             )
@@ -613,6 +613,7 @@ fn read_from(row: &Row) -> Result<Read, ListingError> {
         mirrored: Mirrored {
             stock: MirroredStock {
                 listing: row.id_at(0)?,
+                channel: row.sales_channel_at(11)?,
                 on_hand: None,
                 share: None,
                 on_order,
@@ -620,7 +621,6 @@ fn read_from(row: &Row) -> Result<Read, ListingError> {
                 last_sent,
                 last_failure,
             },
-            channel: row.sales_channel_at(11)?,
             item: row.get(1)?,
             variation: row.get(2)?,
             product: row.optional_id_at(3)?,

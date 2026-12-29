@@ -96,7 +96,7 @@ pub fn clicks_text(read: &ClicksRead) -> String {
         1 => ", 1 link curto que o Short.io não tem mais".to_owned(),
         count => format!(", {count} links curtos que o Short.io não tem mais"),
     };
-    format!("Cliques do Short.io: {changed}{gone}")
+    format!("{changed}{gone}")
 }
 
 /// Why the clicks could not be read, as the owner reads it: the ones read
@@ -167,17 +167,14 @@ mod tests {
 
     #[test]
     fn a_read_of_the_clicks_says_what_changed() {
-        assert_eq!(
-            clicks_text(&ClicksRead::default()),
-            "Cliques do Short.io: nada novo"
-        );
+        assert_eq!(clicks_text(&ClicksRead::default()), "nada novo");
         assert_eq!(
             clicks_text(&ClicksRead {
                 links: 3,
                 changed: 2,
                 gone: 1
             }),
-            "Cliques do Short.io: 2 dias novos ou mudados, 1 link curto que o Short.io não tem \
+            "2 dias novos ou mudados, 1 link curto que o Short.io não tem \
              mais"
         );
     }

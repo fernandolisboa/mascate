@@ -63,7 +63,7 @@ pub fn parse_target(text: &str) -> Option<Percentage> {
 pub fn target_failure(error: &PricingError) -> String {
     match error {
         PricingError::InvalidTarget => "A margem alvo vai de 0 até menos de 100%.".into(),
-        error => failures::technical("Não consegui ler ou gravar no banco", &error),
+        error => failures::technical("Não consegui ler ou gravar no banco", error),
     }
 }
 

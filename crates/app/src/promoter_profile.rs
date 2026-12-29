@@ -69,7 +69,7 @@ fn failure(error: &ProfileError) -> String {
             "Um dos canais foi apagado; a lista foi atualizada. Salve de novo.".into()
         }
         ProfileError::Unreadable(_) | ProfileError::Sql(_) => {
-            failures::technical("Não consegui ler ou gravar o perfil no banco", &error)
+            failures::technical("Não consegui ler ou gravar o perfil no banco", error)
         }
     }
 }

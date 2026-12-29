@@ -8,6 +8,7 @@ use mascate_kernel::RecordId;
 
 use crate::affiliate::AffiliateScreen;
 use crate::appearance;
+use crate::background::OpenFix;
 use crate::backups::AppBackups;
 use crate::dashboard::DashboardScreen;
 use crate::drafts::StartDraft;
@@ -153,6 +154,11 @@ impl Shell {
                     shell.go(Place::Stock, window, cx);
                     cx.notify();
                 },
+            ),
+            cx.subscribe_in(
+                &home.read(cx).background.clone(),
+                window,
+                |shell, _, fix: &OpenFix, window, cx| shell.open_fix(*fix, window, cx),
             ),
             cx.subscribe_in(
                 &home.read(cx).question_alerts.clone(),
@@ -312,57 +318,72 @@ impl Shell {
             context: preferences::work_context(cx),
             state: self.state.clone(),
             on_pick: Rc::new(move |place, window, cx| {
-                let _ = shell.update(cx, |shell, cx| {
-                    shell.place = place;
-                    // Each visit reads its data again: another screen may
-                    // have changed it.
-                    match place {
-                        Place::Opportunities => shell
-                            .opportunities
-                            .update(cx, |opportunities, cx| opportunities.refresh(window, cx)),
-                        Place::Offers => shell
-                            .offers
-                            .update(cx, |offers, cx| offers.refresh(window, cx)),
-                        Place::Prospects => shell
-                            .prospects
-                            .update(cx, |prospects, cx| prospects.refresh(window, cx)),
-                        Place::Products => shell
-                            .products
-                            .update(cx, |products, cx| products.refresh(window, cx)),
-                        Place::Listings => shell
-                            .listings
-                            .update(cx, |listings, cx| listings.refresh(window, cx)),
-                        Place::Quality => shell.quality.update(cx, QualityScreen::refresh),
-                        Place::Questions => shell.questions.update(cx, QuestionsScreen::refresh),
-                        Place::Reputation => shell.reputation.update(cx, ReputationScreen::refresh),
-                        Place::Promotions => shell
-                            .promotions
-                            .update(cx, |promotions, cx| promotions.refresh(window, cx)),
-                        Place::Orders => shell.orders.update(cx, OrdersScreen::refresh),
-                        Place::Sales => shell.sales.update(cx, SalesScreen::refresh),
-                        Place::Dashboard => shell.dashboard.update(cx, DashboardScreen::refresh),
-                        Place::Purchases => shell
-                            .purchases
-                            .update(cx, |purchases, cx| purchases.refresh(window, cx)),
-                        Place::Stock => shell
-                            .stock
-                            .update(cx, |stock, cx| stock.refresh(window, cx)),
-                        Place::GuidedFlow => shell
-                            .guided
-                            .update(cx, |guided, cx| guided.refresh(window, cx)),
-                        Place::Affiliate => shell
-                            .affiliate
-                            .update(cx, |affiliate, cx| affiliate.refresh(window, cx)),
-                        Place::Promotion => shell
-                            .promotion
-                            .update(cx, |promotion, cx| promotion.refresh(window, cx)),
-                        Place::Today => shell.home.update(cx, Home::refresh),
-                        Place::Settings => {}
-                    }
-                    cx.notify();
-                });
+                let _ = shell.update(cx, |shell, cx| shell.visit(place, window, cx));
             }),
         }
+    }
+
+    /// Shows `place`, read again.
+    fn visit(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.place = place;
+        // Each visit reads its data again: another screen may
+        // have changed it.
+        match place {
+            Place::Opportunities => self
+                .opportunities
+                .update(cx, |opportunities, cx| opportunities.refresh(window, cx)),
+            Place::Offers => self
+                .offers
+                .update(cx, |offers, cx| offers.refresh(window, cx)),
+            Place::Prospects => self
+                .prospects
+                .update(cx, |prospects, cx| prospects.refresh(window, cx)),
+            Place::Products => self
+                .products
+                .update(cx, |products, cx| products.refresh(window, cx)),
+            Place::Listings => self
+                .listings
+                .update(cx, |listings, cx| listings.refresh(window, cx)),
+            Place::Quality => self.quality.update(cx, QualityScreen::refresh),
+            Place::Questions => self.questions.update(cx, QuestionsScreen::refresh),
+            Place::Reputation => self.reputation.update(cx, ReputationScreen::refresh),
+            Place::Promotions => self
+                .promotions
+                .update(cx, |promotions, cx| promotions.refresh(window, cx)),
+            Place::Orders => self.orders.update(cx, OrdersScreen::refresh),
+            Place::Sales => self.sales.update(cx, SalesScreen::refresh),
+            Place::Dashboard => self.dashboard.update(cx, DashboardScreen::refresh),
+            Place::Purchases => self
+                .purchases
+                .update(cx, |purchases, cx| purchases.refresh(window, cx)),
+            Place::Stock => self.stock.update(cx, |stock, cx| stock.refresh(window, cx)),
+            Place::GuidedFlow => self
+                .guided
+                .update(cx, |guided, cx| guided.refresh(window, cx)),
+            Place::Affiliate => self
+                .affiliate
+                .update(cx, |affiliate, cx| affiliate.refresh(window, cx)),
+            Place::Promotion => self
+                .promotion
+                .update(cx, |promotion, cx| promotion.refresh(window, cx)),
+            Place::Today => self.home.update(cx, Home::refresh),
+            Place::Settings => {}
+        }
+        cx.notify();
+    }
+
+    /// Opens where a failure of the background is fixed.
+    fn open_fix(&mut self, fix: OpenFix, window: &mut Window, cx: &mut Context<Self>) {
+        let place = match fix {
+            OpenFix::Place(place) => place,
+            OpenFix::Settings(tab) => {
+                self.settings
+                    .update(cx, |settings, cx| settings.open(tab, cx));
+                Place::Settings
+            }
+        };
+        self.go(place, window, cx);
+        self.visit(place, window, cx);
     }
 }
 

@@ -9,8 +9,11 @@ use std::time::Duration;
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Weekday};
 use gpui_kit::{App, BorrowAppContext as _};
 use mascate_kernel::{ThreadPause, Timestamp, brasilia};
+use mascate_marketing::{PostError, PostQueue, QueueRound};
 
-use crate::offer_posts::{PostChanges, offer_posts};
+use crate::background::{self, Failure, Job, Party};
+use crate::forms::count;
+use crate::offer_posts::{PostChanges, offer_posts, post_failure};
 use crate::post_destinations;
 
 /// How often the queue looks for due posts.
@@ -27,34 +30,77 @@ pub fn start(cx: &mut App) {
             let turn = cx.update(|cx| {
                 let posts = offer_posts(cx)?;
                 let destinations = post_destinations::connected(cx);
-                Some(
-                    cx.background_executor()
-                        .spawn(async move { posts.send_due(&destinations, &ThreadPause).await }),
-                )
+                Some(cx.background_executor().spawn(async move {
+                    let round = posts.send_due(&destinations, &ThreadPause).await?;
+                    Ok::<_, PostError>((round, posts.queue().await?))
+                }))
             });
             if let Some(turn) = turn {
                 let outcome = turn.await;
                 cx.update(|cx| match outcome {
-                    Ok(round) => {
-                        for (post, error) in &round.skipped {
-                            mascate_platform::log_error!(
-                                "the queue could not publish post {post}: {error}"
-                            );
-                        }
+                    Ok((round, queue)) => {
+                        background::ran(Job::Posts, failed(&round, &queue), cx);
                         for &kind in &round.expired {
                             post_destinations::expired(kind, cx);
+                        }
+                        if !round.expired.is_empty() {
+                            background::connections_expired(cx);
                         }
                         if round.held > 0 || !round.posts.is_empty() || !round.limited.is_empty() {
                             cx.update_default_global::<PostChanges, _>(|changes, _| changes.0 += 1);
                         }
                     }
-                    Err(error) => mascate_platform::log_error!("the posting queue failed: {error}"),
+                    Err(error) => background::ran(
+                        Job::Posts,
+                        vec![(Party::App, post_failure(&error).into())],
+                        cx,
+                    ),
                 });
             }
             executor.timer(EVERY).await;
         }
     })
     .detach();
+}
+
+/// What keeps the posts of the queue from going out after a turn: those that
+/// wait for the owner in Divulgação, and why the ones due did not go.
+fn failed(round: &QueueRound, queue: &PostQueue) -> Vec<(Party, Failure)> {
+    let waiting = [
+        (queue.failed.len(), "não publicado", "não publicados"),
+        (
+            queue.unconfirmed.len(),
+            "sem confirmação",
+            "sem confirmação",
+        ),
+        (
+            queue.waiting.len(),
+            "atrasado ou com preço vencido",
+            "atrasados ou com preço vencido",
+        ),
+    ];
+    let counts: Vec<String> = waiting
+        .into_iter()
+        .filter(|(posts, ..)| *posts > 0)
+        .map(|(posts, one, many)| count(posts, one, many))
+        .collect();
+    let mut texts = Vec::new();
+    if !counts.is_empty() {
+        texts.push(format!(
+            "Posts esperando você em Divulgação: {}.",
+            counts.join(", ")
+        ));
+    }
+    texts.extend(
+        round
+            .skipped
+            .iter()
+            .map(|(_, error)| format!("Um post não saiu na hora: {}", post_failure(error))),
+    );
+    texts
+        .into_iter()
+        .map(|text| (Party::App, text.into()))
+        .collect()
 }
 
 /// When a post goes out, as the owner reads it, on Brasília's clock: "qui,
@@ -139,11 +185,67 @@ pub fn typed_moment(text: &str, now: Timestamp) -> Option<Timestamp> {
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
+    use mascate_kernel::RecordId;
+    use mascate_marketing::{OfferFacts, OfferPost, PostDraft, PostStatus};
 
     use super::*;
 
     fn time(hour: u32, minute: u32) -> NaiveTime {
         NaiveTime::from_hms_opt(hour, minute, 0).unwrap()
+    }
+
+    #[test]
+    fn posts_the_queue_could_not_publish_are_told_until_the_owner_deals_with_them() {
+        let post = |status: PostStatus| OfferPost {
+            id: RecordId::from_u128(1),
+            draft: PostDraft {
+                channel: RecordId::from_u128(2),
+                facts: OfferFacts {
+                    link_id: RecordId::from_u128(3),
+                    link: "https://example.com".into(),
+                    product: "Fone Bluetooth".into(),
+                    platform: "Hotmart".into(),
+                    price: None,
+                    image: None,
+                    price_needs_time: false,
+                    forbidden_contacts: Vec::new(),
+                },
+                text: "Oferta".into(),
+            },
+            status,
+            copied_at: None,
+            scheduled_at: None,
+            sent: None,
+            failure: None,
+            created_at: Timestamp::UNIX_EPOCH,
+            updated_at: Timestamp::UNIX_EPOCH,
+        };
+        let told = |round: &QueueRound, queue: &PostQueue| -> Vec<String> {
+            failed(round, queue)
+                .into_iter()
+                .map(|(_, failure)| failure.text)
+                .collect()
+        };
+
+        let quiet = QueueRound::default();
+        assert!(told(&quiet, &PostQueue::default()).is_empty());
+        let queue = PostQueue {
+            failed: vec![post(PostStatus::Failed), post(PostStatus::Failed)],
+            waiting: vec![post(PostStatus::Late)],
+            ..PostQueue::default()
+        };
+        assert_eq!(
+            told(&quiet, &queue),
+            [
+                "Posts esperando você em Divulgação: 2 não publicados, 1 atrasado ou com preço \
+                 vencido."
+            ]
+        );
+        let round = QueueRound {
+            skipped: vec![(RecordId::from_u128(1), PostError::OldPrice)],
+            ..QueueRound::default()
+        };
+        assert!(told(&round, &PostQueue::default())[0].starts_with("Um post não saiu na hora: "));
     }
 
     #[test]

@@ -505,7 +505,8 @@ impl Render for ChannelRankingSection {
             .bg(t.surface)
             .child(div().text_sm().text_color(t.text2).child(
                 "A ordem dos canais de venda: o Mercado Livre vem primeiro até você mudar, e cada \
-                 canal conectado depois entra no fim. Os Syncs de pedidos seguem esta ordem.",
+                 canal conectado depois entra no fim. Quando o estoque não divide igual entre os \
+                 anúncios de um produto, a unidade que sobra vai para o primeiro canal.",
             ))
             .child(v_flex().gap_1().w(px(320.)).children(rows))
             .children(self.outcome.as_ref().map(|outcome| notice(outcome, cx)))
