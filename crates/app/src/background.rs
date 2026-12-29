@@ -12,6 +12,7 @@ use mascate_affiliate::AffiliatePlatform;
 use mascate_integrations::{Connection, ConnectionState};
 use mascate_kernel::{PlatformError, SalesChannelKind, Timestamp};
 
+use crate::affiliate::AffiliateTab;
 use crate::appearance::look;
 use crate::attention::{Fold, counted, heading};
 use crate::catalog::day_and_time;
@@ -21,6 +22,7 @@ use crate::failures;
 use crate::kit;
 use crate::parts::Place;
 use crate::preferences;
+use crate::promotion_channels::PromotionTab;
 use crate::settings::SettingsTab;
 use crate::work_context::WorkContext;
 
@@ -75,8 +77,8 @@ impl Job {
             Job::Reputation => Destination::Place(Place::Reputation),
             Job::Promotions => Destination::Place(Place::Promotions),
             Job::Ads => Destination::Place(Place::Sales),
-            Job::Commissions | Job::Clicks => Destination::Place(Place::Affiliate),
-            Job::Posts => Destination::Place(Place::Promotion),
+            Job::Commissions | Job::Clicks => Destination::Affiliate(AffiliateTab::Commissions),
+            Job::Posts => Destination::Promotion(PromotionTab::Posts),
             Job::BuyerData => Destination::Settings(SettingsTab::ErrorLog),
             Job::Backup => Destination::Settings(SettingsTab::Backup),
             Job::Updates => Destination::Settings(SettingsTab::Updates),

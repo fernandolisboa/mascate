@@ -128,6 +128,8 @@ pub struct PurchasesScreen {
     step: Option<(RecordId, Step)>,
     busy: bool,
     list: LongList,
+    /// Whether the form for a new order is open.
+    adding: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     /// Whether a read has landed: until then nothing is known to be empty.
@@ -158,6 +160,7 @@ impl PurchasesScreen {
             step: None,
             busy: false,
             list: LongList::new("purchases"),
+            adding: false,
             reads: 0,
             loaded: false,
             form: None,
@@ -309,6 +312,7 @@ impl PurchasesScreen {
             return;
         };
         self.clear_form(window, cx);
+        self.adding = true;
         self.step = None;
         self.form = None;
         self.outcome = None;
@@ -481,6 +485,7 @@ impl PurchasesScreen {
     }
 
     fn clear_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.adding = false;
         self.editing = None;
         self.for_sale = None;
         self.draft.clear();
@@ -493,6 +498,24 @@ impl PurchasesScreen {
             .update(cx, |select, cx| select.set_selected_index(None, window, cx));
     }
 
+    /// Opens the form empty, for a new order.
+    fn add_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_form(window, cx);
+        self.adding = true;
+        self.step = None;
+        self.form = None;
+        cx.notify();
+    }
+
+    fn add_order_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new(id)
+            .label("Nova ordem de compra")
+            .outline()
+            .small()
+            .disabled(self.adding)
+            .on_click(cx.listener(|this, _, window, cx| this.add_order(window, cx)))
+    }
+
     /// Loads an order into the form to change it.
     fn edit(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(order) = self.orders.iter().find(|order| order.id == id).cloned() else {
@@ -501,7 +524,7 @@ impl PurchasesScreen {
         self.step = None;
         self.outcome = None;
         self.form = None;
-        self.for_sale = None;
+        self.clear_form(window, cx);
         self.editing = Some(id);
         self.currency = order.currency();
         self.draft = order
@@ -847,19 +870,21 @@ impl PurchasesScreen {
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     )
-                    .when(self.editing.is_some() || self.for_sale.is_some(), |row| {
-                        row.child(
-                            Button::new("stop-editing")
-                                .label("Descartar alterações")
-                                .ghost()
-                                .small()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.clear_form(window, cx);
-                                    this.form = None;
-                                    cx.notify();
-                                })),
-                        )
-                    }),
+                    .child(
+                        Button::new("stop-editing")
+                            .label(if self.editing.is_some() {
+                                "Descartar alterações"
+                            } else {
+                                "Cancelar"
+                            })
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.clear_form(window, cx);
+                                this.form = None;
+                                cx.notify();
+                            })),
+                    ),
             )
             .children(self.form.as_ref().map(|outcome| notice(outcome, cx)))
             .into_any_element()
@@ -1193,7 +1218,6 @@ pub fn failure(error: &PurchaseOrderError) -> String {
 
 impl Render for PurchasesScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = look(cx).tokens;
         let mut parts = ScreenParts::new("Compras");
         if purchase_orders(cx).is_none() {
             parts
@@ -1207,11 +1231,37 @@ impl Render for PurchasesScreen {
                 .notices
                 .extend(self.outcome.as_ref().map(|outcome| notice(outcome, cx)));
         }
-        parts.content.push(self.render_form(cx));
+        parts
+            .actions
+            .push(self.add_order_button("new-order", cx).into_any_element());
+        if self.adding {
+            parts.content.push(self.render_form(cx));
+        } else if self.editing.is_none() {
+            parts
+                .notices
+                .extend(self.form.as_ref().map(|outcome| notice(outcome, cx)));
+        }
+        let first = (self.loaded && self.orders.is_empty()).then(|| {
+            kit::empty_state(
+                "Nenhuma ordem de compra ainda. Registre o que você comprou de um fornecedor; \
+                 quando chegar, use Receber para dar entrada no estoque.",
+                vec![self.add_order_button("first-order", cx)],
+                cx,
+            )
+        });
         let ids = self.orders.iter().map(|order| order.id).collect();
-        let rows = self
-            .list
-            .rows(ids, px(12.), cx, |this, at, cx| this.render_order(at, cx));
+        let rows = self.list.rows(ids, px(12.), cx, |this, at, cx| {
+            let edited = this.editing == Some(this.orders[at].id);
+            let card = this.render_order(at, cx);
+            if !edited {
+                return card;
+            }
+            v_flex()
+                .gap_2()
+                .child(card)
+                .child(this.render_form(cx))
+                .into_any_element()
+        });
         parts.content.push(
             v_flex()
                 .gap_3()
@@ -1219,12 +1269,7 @@ impl Render for PurchasesScreen {
                 .when(!self.loaded, |list| {
                     list.child(kit::reading("as compras", cx))
                 })
-                .when(self.loaded && self.orders.is_empty(), |list| {
-                    list.child(div().text_sm().text_color(t.text2).child(
-                        "Nenhuma ordem de compra ainda. Registre o que você comprou de um \
-                         fornecedor; quando chegar, use Receber para dar entrada no estoque.",
-                    ))
-                })
+                .children(first)
                 .child(rows)
                 .into_any_element(),
         );

@@ -794,7 +794,7 @@ impl AffiliateLinksSection {
                             .text_sm()
                             .text_color(t.text2)
                             .child(destination::text(
-                                "Nenhum canal ainda: crie um em Divulgação.",
+                                "Nenhum canal ainda: crie um em Divulgação › Canais.",
                                 cx,
                             ))
                             .into_any_element()

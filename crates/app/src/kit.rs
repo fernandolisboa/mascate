@@ -3,12 +3,27 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, Hsla, SharedString, Stateful, div, px};
+use gpui_kit::{App, Div, Hsla, SharedString, Stateful, Window, div, px};
 
 use crate::appearance::{Tokens, look};
 use crate::destination;
+
+/// The tabs of a screen that holds more than one subject, `selected` picked.
+pub fn tab_bar(
+    id: &'static str,
+    names: impl IntoIterator<Item = &'static str>,
+    selected: usize,
+    on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> TabBar {
+    TabBar::new(id)
+        .underline()
+        .selected_index(selected)
+        .children(names.into_iter().map(|name| Tab::new().label(name)))
+        .on_click(move |index, window, cx| on_pick(*index, window, cx))
+}
 
 /// A section heading.
 pub fn section_heading(text: impl Into<SharedString>) -> Div {

@@ -26,7 +26,7 @@ use crate::orders::OrdersScreen;
 use crate::parts::{AppState, Navigation, Place};
 use crate::preferences;
 use crate::products::ProductsScreen;
-use crate::promotion_channels::PromotionScreen;
+use crate::promotion_channels::{PromotionScreen, PromotionTab};
 use crate::promotions::PromotionsScreen;
 use crate::prospects::{OpenGuidedFlow, ProspectsScreen};
 use crate::purchases::{BuyForSale, PurchasesScreen};
@@ -221,9 +221,10 @@ impl Shell {
                 &home.read(cx).event_alerts.clone(),
                 window,
                 |shell, _, _: &OpenCalendar, window, cx| {
-                    shell
-                        .promotion
-                        .update(cx, |promotion, cx| promotion.refresh(window, cx));
+                    shell.promotion.update(cx, |promotion, cx| {
+                        promotion.open(PromotionTab::Calendar, cx);
+                        promotion.refresh(window, cx);
+                    });
                     shell.go(Place::Promotion, window, cx);
                     cx.notify();
                 },
@@ -398,7 +399,30 @@ impl Shell {
     /// Goes where a link or a button asked, reading it again.
     fn open(&mut self, destination: Destination, window: &mut Window, cx: &mut Context<Self>) {
         let place = match destination {
-            Destination::Place(place) => place,
+            // A screen named without a tab is its first one, not the one the
+            // owner last left.
+            Destination::Place(place) => {
+                match place {
+                    Place::Affiliate => self
+                        .affiliate
+                        .update(cx, |affiliate, cx| affiliate.open(Default::default(), cx)),
+                    Place::Promotion => self
+                        .promotion
+                        .update(cx, |promotion, cx| promotion.open(Default::default(), cx)),
+                    _ => {}
+                }
+                place
+            }
+            Destination::Affiliate(tab) => {
+                self.affiliate
+                    .update(cx, |affiliate, cx| affiliate.open(tab, cx));
+                Place::Affiliate
+            }
+            Destination::Promotion(tab) => {
+                self.promotion
+                    .update(cx, |promotion, cx| promotion.open(tab, cx));
+                Place::Promotion
+            }
             Destination::Settings(tab) => {
                 self.settings
                     .update(cx, |settings, cx| settings.open(tab, cx));

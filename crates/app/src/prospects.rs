@@ -334,6 +334,12 @@ pub struct ProspectsScreen {
     only_bets: bool,
     /// The Prospect whose "Descartar" is open.
     dismissing: Option<RecordId>,
+    /// The product whose card shows what its score leaves out and where the
+    /// numbers came from.
+    detailed: Option<RecordId>,
+    /// Whether "Onde garimpar" is open, once the owner said; else it opens
+    /// while there is nothing to rank.
+    guidance: Option<bool>,
     reason: Entity<InputState>,
     form: Option<Form>,
     /// The Hotmart vitrine's reader, while its flag is on.
@@ -366,6 +372,8 @@ impl ProspectsScreen {
             picked: None,
             only_bets: false,
             dismissing: None,
+            detailed: None,
+            guidance: None,
             reason: input("Por que não serve? Ex.: nicho saturado", window, cx),
             form: None,
             vitrine: None,
@@ -948,7 +956,7 @@ impl ProspectsScreen {
     /// The logged-in market of each Platform the list shows: in a
     /// Platform's own list, whether its flag is on or not; in every
     /// Platform's, only those that are on.
-    fn render_logged_markets(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_logged_markets(&self, cx: &mut Context<Self>) -> Vec<(bool, AnyElement)> {
         let Some(panels) = panels(cx) else {
             return Vec::new();
         };
@@ -962,7 +970,12 @@ impl ProspectsScreen {
                 Some(platform) => platform == site.platform,
                 None => self.market(site.platform).is_some(),
             })
-            .map(|(index, site)| self.render_logged_market(index, &site, cx))
+            .map(|(index, site)| {
+                (
+                    self.market(site.platform).is_some(),
+                    self.render_logged_market(index, &site, cx),
+                )
+            })
             .collect()
     }
 
@@ -1130,10 +1143,7 @@ impl ProspectsScreen {
                     .child(kit::tag("Crawler ligado", t.danger, cx)),
             )
             .child(div().text_xs().text_color(t.text2).child(
-                "Lê a vitrine pública só quando você clica: uma página a cada 3 segundos ou \
-                 mais, e a mesma página dentro de 1 hora vem da memória. Traz nota, avaliações, \
-                 quando entrou, aulas, horas, certificado e o produtor; Ler a página do produto \
-                 soma alunos, garantia e o perfil do produtor. Comissão e temperatura só o \
+                "Lê a vitrine pública só quando você clica, devagar. Comissão e temperatura só o \
                  mercado de afiliação mostra.",
             ))
             .children(
@@ -1444,20 +1454,24 @@ impl ProspectsScreen {
                 cx,
             ));
         }
-        let parts = prospect.score.parts.iter().map(|part| {
-            h_flex()
-                .gap_2()
-                .items_start()
-                .text_sm()
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(110.))
-                        .text_color(t.text2)
-                        .child(format!("{} {}", capitalized(part.area.name()), part.points)),
-                )
-                .child(div().min_w_0().flex_1().child(part.reason.clone()))
-        });
+        let parts = h_flex()
+            .flex_wrap()
+            .gap_x_4()
+            .children(prospect.score.parts.iter().map(|part| {
+                h_flex()
+                    .min_w_0()
+                    .gap_1()
+                    .items_start()
+                    .text_sm()
+                    .child(div().flex_none().text_color(t.text2).child(format!(
+                        "{} {}",
+                        capitalized(part.area.name()),
+                        part.points
+                    )))
+                    .child(div().min_w_0().child(part.reason.clone()))
+            }));
+        let detailed = self.detailed == Some(id);
+        let has_details = !prospect.score.missing.is_empty() || !prospect.readings.is_empty();
         let missing = (!prospect.score.missing.is_empty()).then(|| {
             let wanted: Vec<&str> = prospect
                 .score
@@ -1547,6 +1561,22 @@ impl ProspectsScreen {
                     )
                 },
             )
+            .when(has_details, |row| {
+                row.child(
+                    Button::new(("details", index))
+                        .label(if detailed {
+                            "Ocultar detalhes"
+                        } else {
+                            "Detalhes"
+                        })
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.detailed = (!detailed).then_some(id);
+                            cx.notify();
+                        })),
+                )
+            })
             .when(!dismissing, |row| {
                 row.child(
                     Button::new(("dismiss", index))
@@ -1632,17 +1662,20 @@ impl ProspectsScreen {
                     .items_start()
                     .justify_between()
                     .child(
-                        v_flex()
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
                             .min_w_0()
                             .flex_1()
-                            .gap_1()
-                            .child(div().font_medium().child(prospect.name.clone()))
+                            .gap_2()
+                            .child(div().min_w_0().font_medium().child(prospect.name.clone()))
                             .child(tags),
                     )
                     .child(
-                        v_flex()
+                        h_flex()
                             .flex_none()
-                            .items_end()
+                            .items_baseline()
+                            .gap_1()
                             .child(
                                 div()
                                     .text_xl()
@@ -1653,9 +1686,8 @@ impl ProspectsScreen {
                             .child(div().text_xs().text_color(t.text2).child("de 100")),
                     ),
             )
-            .children(parts)
-            .children(missing)
-            .children(origins)
+            .child(parts)
+            .when(detailed, |card| card.children(missing).children(origins))
             .child(actions)
             .children(dismiss_form)
             .when(dismissing, |card| {
@@ -1695,7 +1727,35 @@ impl Render for ProspectsScreen {
         let vitrine = self.render_vitrine(cx);
         let logged_markets = self.render_logged_markets(cx);
         let market = self.render_market(cx);
-        let form = self.render_form(cx);
+        // Under its product's card, or on top while the filter hides it.
+        let completing = self
+            .form
+            .as_ref()
+            .and_then(|form| form.known.as_ref().map(|known| known.id))
+            .filter(|id| shown.iter().any(|at| self.prospects[*at].id == *id));
+        let form = completing.is_none().then(|| self.render_form(cx)).flatten();
+        let (reading, off): (Vec<_>, Vec<_>) = logged_markets.into_iter().partition(|(on, _)| *on);
+        let (vitrine_on, vitrine_off) = if self.vitrine.is_some() {
+            (vitrine, None)
+        } else {
+            (None, vitrine)
+        };
+        let guiding = self
+            .guidance
+            .unwrap_or(self.loaded && self.prospects.is_empty());
+        let guidance = Button::new("where-to-prospect")
+            .label("Onde garimpar")
+            .icon(if guiding {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .ghost()
+            .small()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.guidance = Some(!guiding);
+                cx.notify();
+            }));
         let filter = |id: &'static str, label: String, on: bool, only_bets: bool| {
             Button::new(id)
                 .label(label)
@@ -1727,9 +1787,14 @@ impl Render for ProspectsScreen {
         let mut list = v_flex()
             .gap_3()
             .children(platforms)
-            .children(vitrine)
-            .children(logged_markets)
-            .child(market)
+            .children(vitrine_on)
+            .children(reading.into_iter().map(|(_, card)| card))
+            .child(h_flex().child(guidance))
+            .when(guiding, |list| {
+                list.children(vitrine_off)
+                    .children(off.into_iter().map(|(_, card)| card))
+                    .child(market)
+            })
             .children(form)
             .child(
                 h_flex()
@@ -1759,8 +1824,17 @@ impl Render for ProspectsScreen {
             list = list.child(div().text_sm().text_color(t.text2).child(empty));
         }
         let ids = shown.iter().map(|at| self.prospects[*at].id).collect();
-        list = list.child(self.list.rows(ids, px(12.), cx, move |this, row, cx| {
-            this.render_prospect(shown[row], cx)
+        list = list.child(self.list.rows(ids, px(8.), cx, move |this, row, cx| {
+            let index = shown[row];
+            let card = this.render_prospect(index, cx);
+            if completing != Some(this.prospects[index].id) {
+                return card;
+            }
+            v_flex()
+                .gap_2()
+                .child(card)
+                .children(this.render_form(cx))
+                .into_any_element()
         }));
         if self.dismissed > 0 {
             list = list.child(

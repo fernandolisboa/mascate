@@ -4,8 +4,9 @@
 //! Passo a passo's Divulgar step checks too (#198). The app only warns; the
 //! patterns live in the Marketing.
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Subscription, Window, div};
 use mascate_marketing::{ResultPromise, promises_in};
@@ -61,6 +62,7 @@ pub(crate) fn findings_notice(text: &str, cx: &App) -> Option<AnyElement> {
 /// "Conferir texto": checks as the owner types or pastes.
 pub struct TextCheckSection {
     text: Entity<TextareaState>,
+    open: bool,
     _changes: Subscription,
 }
 
@@ -78,6 +80,7 @@ impl TextCheckSection {
         });
         Self {
             text,
+            open: false,
             _changes: changes,
         }
     }
@@ -87,9 +90,36 @@ impl Render for TextCheckSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = look(cx).tokens;
         let findings = findings_notice(&self.text.read(cx).value(), cx);
+        if !self.open {
+            return v_flex().items_start().child(
+                Button::new("open-text-check")
+                    .label("Conferir um texto de anúncio")
+                    .outline()
+                    .small()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open = true;
+                        cx.notify();
+                    })),
+            );
+        }
         v_flex()
             .gap_3()
-            .child(kit::section_heading("Conferir texto"))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .items_center()
+                    .child(kit::section_heading("Conferir texto"))
+                    .child(
+                        Button::new("close-text-check")
+                            .label("Fechar")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(div().text_sm().text_color(t.text2).child(
                 "Para o texto que você cola num anúncio fora do app (Meta, Google, TikTok): o app \
                  avisa quando ele promete ganho de dinheiro, perda de peso, cura, resultado \

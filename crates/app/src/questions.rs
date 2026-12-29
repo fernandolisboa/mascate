@@ -279,6 +279,8 @@ struct Answering {
 
 /// The template being written or changed.
 struct TemplateForm {
+    /// Whether the form for a new template is open.
+    writing: bool,
     editing: Option<RecordId>,
     name: Entity<InputState>,
     text: Entity<TextareaState>,
@@ -305,6 +307,7 @@ pub struct QuestionsScreen {
     answering: Option<Answering>,
     form: TemplateForm,
     dispatch_days: Entity<InputState>,
+    changing_days: bool,
     saving: bool,
     template_outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
@@ -330,11 +333,13 @@ impl QuestionsScreen {
             outcome: None,
             answering: None,
             form: TemplateForm {
+                writing: false,
                 editing: None,
                 name: input("Ex.: Prazo de envio", window, cx),
                 text: template_area(window, cx),
             },
             dispatch_days: input("1", window, cx),
+            changing_days: false,
             saving: false,
             template_outcome: None,
             _subscriptions: subscriptions,
@@ -569,6 +574,7 @@ impl QuestionsScreen {
             return;
         };
         self.form.editing = Some(id);
+        self.form.writing = false;
         self.form
             .name
             .update(cx, |field, cx| field.set_value(template.name, window, cx));
@@ -580,6 +586,7 @@ impl QuestionsScreen {
     }
 
     fn clear_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.form.writing = false;
         self.form.editing = None;
         self.form
             .name
@@ -680,6 +687,7 @@ impl QuestionsScreen {
             let saved = saving.await;
             let _ = this.update(cx, |this, cx| {
                 this.saving = false;
+                this.changing_days &= saved.is_err();
                 this.template_outcome = Some(match saved {
                     Ok(()) => Outcome::Done(
                         format!("Salvo: {DEADLINE_VARIABLE} vira “{}”.", settings.deadline())
@@ -925,11 +933,110 @@ impl QuestionsScreen {
             .into_any_element()
     }
 
+    fn render_template_form(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = look(cx).tokens;
+        let editing = self.form.editing.is_some();
+        v_flex()
+            .gap_2()
+            .p_3()
+            .rounded(t.radius_lg)
+            .border(t.border_width)
+            .border_color(t.accent_edge)
+            .bg(t.surface)
+            .child(div().text_sm().font_medium().child(if editing {
+                "Editar modelo"
+            } else {
+                "Novo modelo"
+            }))
+            .child(Input::new(&self.form.name).small())
+            .child(Textarea::new(&self.form.text).small())
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("save-template")
+                            .label("Salvar modelo")
+                            .primary()
+                            .small()
+                            .loading(self.saving)
+                            .disabled(self.saving)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.save_template(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("close-template")
+                            .label(if editing {
+                                "Cancelar edição"
+                            } else {
+                                "Cancelar"
+                            })
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.clear_form(window, cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The dispatch time the templates quote, with its field when asked for.
+    fn render_dispatch_days(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = look(cx).tokens;
+        if !self.changing_days {
+            return h_flex()
+                .gap_3()
+                .items_center()
+                .child(div().text_sm().text_color(t.text2).child(format!(
+                    "{DEADLINE_VARIABLE} vira “{}”.",
+                    self.settings.deadline()
+                )))
+                .child(
+                    Button::new("change-dispatch-days")
+                        .label("Mudar prazo")
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.changing_days = true;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element();
+        }
+        h_flex()
+            .gap_3()
+            .items_end()
+            .child(
+                v_flex()
+                    .gap_1()
+                    .w(px(260.))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .child("Prazo de despacho (dias úteis)"),
+                    )
+                    .child(Input::new(&self.dispatch_days).small()),
+            )
+            .child(
+                Button::new("save-dispatch-days")
+                    .label("Salvar")
+                    .outline()
+                    .small()
+                    .disabled(self.saving)
+                    .on_click(cx.listener(|this, _, _, cx| this.save_dispatch_days(cx))),
+            )
+            .into_any_element()
+    }
+
     fn render_templates(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
-        let rows = self.templates.iter().enumerate().map(|(at, template)| {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (at, template) in self.templates.iter().enumerate() {
             let id = template.id;
-            h_flex()
+            let row = h_flex()
                 .gap_3()
                 .items_start()
                 .p_3()
@@ -995,9 +1102,12 @@ impl QuestionsScreen {
                                     cx.notify();
                                 })),
                         )
-                })
-        });
-        let editing = self.form.editing.is_some();
+                });
+            rows.push(row.into_any_element());
+            if self.form.editing == Some(id) {
+                rows.push(self.render_template_form(cx));
+            }
+        }
         v_flex()
             .gap_3()
             .child(
@@ -1011,74 +1121,25 @@ impl QuestionsScreen {
                     ))),
             )
             .children(rows)
+            .when(self.form.writing, |section| {
+                section.child(self.render_template_form(cx))
+            })
             .child(
-                v_flex()
-                    .gap_2()
-                    .p_3()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
-                    .border_color(t.frame)
-                    .bg(t.surface)
-                    .child(div().text_sm().font_medium().child(if editing {
-                        "Editar modelo"
-                    } else {
-                        "Novo modelo"
-                    }))
-                    .child(Input::new(&self.form.name).small())
-                    .child(Textarea::new(&self.form.text).small())
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("save-template")
-                                    .label("Salvar modelo")
-                                    .outline()
-                                    .small()
-                                    .loading(self.saving)
-                                    .disabled(self.saving)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.save_template(window, cx)
-                                    })),
-                            )
-                            .when(editing, |row| {
-                                row.child(
-                                    Button::new("new-template")
-                                        .label("Cancelar edição")
-                                        .ghost()
-                                        .small()
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.clear_form(window, cx);
-                                            cx.notify();
-                                        })),
-                                )
-                            }),
-                    ),
+                h_flex().child(
+                    Button::new("write-template")
+                        .label("Novo modelo")
+                        .outline()
+                        .small()
+                        .disabled(self.form.writing || self.saving)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.clear_form(window, cx);
+                            this.form.writing = true;
+                            this.template_outcome = None;
+                            cx.notify();
+                        })),
+                ),
             )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_end()
-                    .child(
-                        v_flex()
-                            .gap_1()
-                            .w(px(260.))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .child("Prazo de despacho (dias úteis)"),
-                            )
-                            .child(Input::new(&self.dispatch_days).small()),
-                    )
-                    .child(
-                        Button::new("save-dispatch-days")
-                            .label("Salvar")
-                            .outline()
-                            .small()
-                            .disabled(self.saving)
-                            .on_click(cx.listener(|this, _, _, cx| this.save_dispatch_days(cx))),
-                    ),
-            )
+            .child(self.render_dispatch_days(cx))
             .children(
                 self.template_outcome
                     .as_ref()

@@ -432,7 +432,7 @@ pub fn guide(connection: Connection) -> Guide {
                 ],
                 then: Some(
                     "Depois de salvar, informe o @nome do canal (ou o id -100… de um canal \
-                 privado) em Divulgação e use Conferir canal: o app confirma que o bot é \
+                 privado) em Divulgação › Canais e use Conferir canal: o app confirma que o bot é \
                  administrador e pode publicar.",
                 ),
             };

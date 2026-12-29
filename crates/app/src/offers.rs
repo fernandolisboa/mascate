@@ -61,6 +61,8 @@ pub struct OffersScreen {
     product_pick: Picker,
     busy: bool,
     list: LongList,
+    /// Whether the form for a new offer is open.
+    adding: bool,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     /// Whether a read has landed: until then nothing is known to be empty.
@@ -130,6 +132,7 @@ impl OffersScreen {
             product_pick,
             busy: false,
             list: LongList::new("offers"),
+            adding: false,
             reads: 0,
             loaded: false,
             form: None,
@@ -330,9 +333,25 @@ impl OffersScreen {
                     ),
                     None => "Oferta registrada.".to_owned(),
                 };
+                this.adding = false;
                 this.form = Some(Outcome::Done(text.into()));
             },
         );
+    }
+
+    fn add_offer(&mut self, cx: &mut Context<Self>) {
+        self.adding = true;
+        self.form = None;
+        cx.notify();
+    }
+
+    fn add_offer_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new(id)
+            .label("Nova oferta")
+            .outline()
+            .small()
+            .disabled(self.adding)
+            .on_click(cx.listener(|this, _, _, cx| this.add_offer(cx)))
     }
 
     fn open_step(
@@ -445,7 +464,24 @@ impl OffersScreen {
             .border(t.border_width)
             .border_color(t.frame)
             .bg(t.surface)
-            .child(kit::section_heading("Nova oferta"))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .items_center()
+                    .child(kit::section_heading("Nova oferta"))
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("close-offer")
+                            .label("Cancelar")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.adding = false;
+                                this.form = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(field(
                 "Link",
                 Input::new(&self.link).small().into_any_element(),
@@ -742,6 +778,14 @@ impl Render for OffersScreen {
         }
         let context = preferences::work_context(cx);
         let selling_on = context.sales_channel();
+        parts
+            .actions
+            .push(self.add_offer_button("new-offer", cx).into_any_element());
+        if !self.adding {
+            parts
+                .notices
+                .extend(self.form.as_ref().map(|outcome| notice(outcome, cx)));
+        }
         parts.content.push(
             div()
                 .text_sm()
@@ -749,6 +793,9 @@ impl Render for OffersScreen {
                 .child(destination::text(suppliers_text(context), cx))
                 .into_any_element(),
         );
+        if self.adding {
+            parts.content.push(self.render_form(cx));
+        }
         if selling_on != Some(SalesChannelKind::Shopee) {
             parts.content.push(self.shopee.clone().into_any_element());
         }
@@ -761,7 +808,15 @@ impl Render for OffersScreen {
                 })
                 .map(|crawler| crawler.clone().into_any_element()),
         );
-        parts.content.push(self.render_form(cx));
+        let first = (self.loaded && self.histories.is_empty()).then(|| {
+            kit::empty_state(
+                "Nenhuma oferta ainda. Guarde uma das buscas acima ou cadastre em Nova oferta o \
+                 link de um produto que você achou, com preço e frete; registrar o mesmo link de \
+                 novo guarda o histórico de preço.",
+                vec![self.add_offer_button("first-offer", cx)],
+                cx,
+            )
+        });
         let ids = self
             .histories
             .iter()
@@ -777,13 +832,7 @@ impl Render for OffersScreen {
                 .when(!self.loaded, |list| {
                     list.child(kit::reading("as ofertas", cx))
                 })
-                .when(self.loaded && self.histories.is_empty(), |list| {
-                    list.child(div().text_sm().text_color(t.text2).child(
-                        "Nenhuma oferta ainda. Guarde uma das buscas acima ou cole o link de um \
-                         produto que você achou, com preço e frete; registrar o mesmo link de \
-                         novo guarda o histórico de preço.",
-                    ))
-                })
+                .children(first)
                 .child(rows)
                 .into_any_element(),
         );

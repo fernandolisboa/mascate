@@ -15,15 +15,19 @@ use gpui_kit::{
 use mascate_integrations::Connection;
 use mascate_kernel::RecordId;
 
+use crate::affiliate::AffiliateTab;
 use crate::appearance::look;
 use crate::connections::connection_name;
 use crate::parts::Place;
+use crate::promotion_channels::PromotionTab;
 use crate::settings::SettingsTab;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {
     Place(Place),
     Settings(SettingsTab),
+    Affiliate(AffiliateTab),
+    Promotion(PromotionTab),
     /// Settings › Conexões, with this one's card first.
     Connection(Connection),
     /// Pedidos on the one Order the Platform knows by this id.
@@ -38,6 +42,8 @@ impl Destination {
         match *self {
             Destination::Place(place) => place.name(),
             Destination::Settings(tab) => tab.name(),
+            Destination::Affiliate(tab) => tab.name(),
+            Destination::Promotion(tab) => tab.name(),
             Destination::Connection(connection) => connection_name(connection),
             Destination::Order(_) => Place::Orders.name(),
             Destination::Product(_) => Place::Stock.name(),
@@ -171,17 +177,51 @@ pub fn mentions(text: &str) -> Vec<(Range<usize>, Destination)> {
             else {
                 continue;
             };
-            let end = at + place.name().len();
+            let mut end = at + place.name().len();
+            let mut destination = Destination::Place(place);
+            if let Some(under) = text[end..].strip_prefix(" › ")
+                && let Some((named, tab)) = tab_of(place, under)
+            {
+                end += " › ".len() + named.len();
+                destination = tab;
+            }
             // "Produtos > Meus produtos" is a menu on a Platform's site.
             let elsewhere = text[end..].starts_with(" >");
             let taken = found.iter().any(|(range, _)| range.contains(&at));
             if !elsewhere && !taken {
-                found.push((at..end, Destination::Place(place)));
+                found.push((at..end, destination));
             }
         }
     }
     found.sort_by_key(|(range, _)| range.start);
     found
+}
+
+/// The tab of `place` that `under` starts by naming, or one of its headings,
+/// and the name as written.
+fn tab_of(place: Place, under: &str) -> Option<(&'static str, Destination)> {
+    let written = |tab: &'static str, headings: &[&'static str]| {
+        headings
+            .iter()
+            .copied()
+            .chain([tab])
+            .find(|name| names(under, name))
+    };
+    match place {
+        Place::Affiliate => AffiliateTab::ALL.into_iter().find_map(|tab| {
+            Some((
+                written(tab.name(), tab.headings())?,
+                Destination::Affiliate(tab),
+            ))
+        }),
+        Place::Promotion => PromotionTab::ALL.into_iter().find_map(|tab| {
+            Some((
+                written(tab.name(), tab.headings())?,
+                Destination::Promotion(tab),
+            ))
+        }),
+        _ => None,
+    }
 }
 
 /// Whether `text` starts with `name` as a whole word.
@@ -253,6 +293,31 @@ mod tests {
         assert_eq!(
             linked("Abra no Passo a passo."),
             [("Passo a passo", Destination::Place(Place::GuidedFlow))]
+        );
+    }
+
+    #[test]
+    fn a_tab_or_a_section_of_one_links_to_the_tab() {
+        assert_eq!(
+            linked("Crie um em Divulgação › Canais e volte."),
+            [(
+                "Divulgação › Canais",
+                Destination::Promotion(PromotionTab::Channels)
+            )]
+        );
+        assert_eq!(
+            linked("Use Encurtar num link em Afiliação › Links de afiliado."),
+            [(
+                "Afiliação › Links de afiliado",
+                Destination::Affiliate(AffiliateTab::Links)
+            )]
+        );
+        assert_eq!(
+            linked("Lance o gasto em Divulgação › Gastos."),
+            [(
+                "Divulgação › Gastos",
+                Destination::Promotion(PromotionTab::Spends)
+            )]
         );
     }
 

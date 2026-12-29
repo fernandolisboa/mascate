@@ -173,10 +173,10 @@ fn gap_text(gap: &Gap) -> String {
         Gap::Experience => "Conte a sua experiência no perfil abaixo.".into(),
         Gap::Results => "Escreva no perfil abaixo os resultados que você pode provar.".into(),
         Gap::AnyChannel => {
-            "Você não tem canal de divulgação cadastrado: crie um em Divulgação.".into()
+            "Você não tem canal de divulgação cadastrado: crie um em Divulgação › Canais.".into()
         }
         Gap::ChannelOn(network) => format!(
-            "Você não tem canal de {network} cadastrado. Se já tem um, cadastre em Divulgação; \
+            "Você não tem canal de {network} cadastrado. Se já tem um, cadastre em Divulgação › Canais; \
              senão, crie antes de pedir."
         ),
         Gap::FactsOf(channel) => format!(
@@ -219,7 +219,7 @@ fn doubt_text(doubt: &Doubt) -> String {
         ),
         Doubt::NetworkOf(channel) => format!(
             "O app não sabe em que rede fica {}. Se é a que ele pede, ponha o nome da rede no \
-             canal, em Divulgação.",
+             canal, em Divulgação › Canais.",
             channel.name
         ),
         Doubt::SeveralNetworks(channels) => format!(
@@ -767,7 +767,7 @@ impl PromoterProfileSection {
             .child(area("Resultados que você pode provar", &self.results))
             .when(self.channels.is_empty(), |form| {
                 form.child(div().text_sm().text_color(t.text2).child(destination::text(
-                    "Sem canal de divulgação ainda. Crie um em Divulgação para dizer onde você \
+                    "Sem canal de divulgação ainda. Crie um em Divulgação › Canais para dizer onde você \
                      publica e para quantas pessoas.",
                     cx,
                 )))

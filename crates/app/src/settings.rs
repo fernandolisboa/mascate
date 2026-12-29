@@ -8,7 +8,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -723,21 +722,25 @@ impl Render for SettingsScreen {
             .iter()
             .position(|tab| *tab == self.tab)
             .unwrap_or(0);
+        let screen = cx.entity();
         parts.content.push(
-            TabBar::new("settings-tabs")
-                .underline()
-                .when(window.viewport_size().width < ROOMY_TABS, |tabs| {
-                    tabs.xsmall()
-                })
-                .selected_index(selected)
-                .children(SettingsTab::ALL.map(|tab| Tab::new().label(tab.name())))
-                .on_click(cx.listener(|this, index: &usize, _, cx| {
-                    if let Some(tab) = SettingsTab::ALL.get(*index) {
-                        this.tab = *tab;
-                        cx.notify();
-                    }
-                }))
-                .into_any_element(),
+            kit::tab_bar(
+                "settings-tabs",
+                SettingsTab::ALL.map(SettingsTab::name),
+                selected,
+                move |index, _, cx| {
+                    screen.update(cx, |this, cx| {
+                        if let Some(tab) = SettingsTab::ALL.get(index) {
+                            this.tab = *tab;
+                            cx.notify();
+                        }
+                    })
+                },
+            )
+            .when(window.viewport_size().width < ROOMY_TABS, |tabs| {
+                tabs.xsmall()
+            })
+            .into_any_element(),
         );
         let heads = self.tab.heads_sections();
         for section in self.tab.sections() {

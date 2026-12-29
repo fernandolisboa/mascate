@@ -221,6 +221,8 @@ pub struct CalendarSection {
     month: u32,
     /// The event the form is editing, if any.
     editing: Option<RecordId>,
+    /// Whether the form for a new date is open.
+    adding: bool,
     /// The event asking to confirm its deletion.
     deleting: Option<RecordId>,
     busy: bool,
@@ -247,6 +249,7 @@ impl CalendarSection {
             weekday: Weekday::Sun,
             month: 5,
             editing: None,
+            adding: false,
             deleting: None,
             busy: false,
             reads: 0,
@@ -428,6 +431,7 @@ impl CalendarSection {
         fill(&self.days_after, days_after, window, cx);
         self.kind = RuleKind::of(event.rule);
         self.editing = Some(event.id);
+        self.adding = false;
         self.deleting = None;
         self.form = None;
         cx.notify();
@@ -445,6 +449,7 @@ impl CalendarSection {
         }
         self.kind = RuleKind::Yearly;
         self.editing = None;
+        self.adding = false;
         self.form = None;
         cx.notify();
     }
@@ -718,17 +723,13 @@ impl CalendarSection {
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     )
-                    .when(self.editing.is_some(), |buttons| {
-                        buttons.child(
-                            Button::new("cancel-event")
-                                .label("Cancelar")
-                                .ghost()
-                                .small()
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.clear(window, cx)),
-                                ),
-                        )
-                    }),
+                    .child(
+                        Button::new("cancel-event")
+                            .label("Cancelar")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+                    ),
             )
             .into_any_element()
     }
@@ -737,16 +738,42 @@ impl CalendarSection {
 impl Render for CalendarSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = look(cx).tokens;
-        let rows: Vec<AnyElement> = self
-            .events
-            .clone()
-            .iter()
-            .enumerate()
-            .map(|(index, event)| self.render_event(index, event, cx))
-            .collect();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (index, event) in self.events.clone().iter().enumerate() {
+            rows.push(self.render_event(index, event, cx));
+            if self.editing == Some(event.id) {
+                rows.push(self.render_form(cx));
+            }
+        }
+        let add = |id: &'static str, cx: &mut Context<Self>| {
+            Button::new(id)
+                .label("Nova data")
+                .outline()
+                .small()
+                .disabled(self.adding)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.clear(window, cx);
+                    this.adding = true;
+                    cx.notify();
+                }))
+        };
+        let open = self.adding || self.editing.is_some();
+        let first = (self.loaded && rows.is_empty()).then(|| {
+            kit::empty_state(
+                "Nenhuma data no calendário.",
+                vec![add("first-event", cx)],
+                cx,
+            )
+        });
         v_flex()
             .gap_3()
-            .child(kit::section_heading("Calendário"))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .items_center()
+                    .child(kit::section_heading("Calendário"))
+                    .child(add("new-event", cx)),
+            )
             .child(div().text_sm().text_color(t.text2).child(destination::text(
                 "As datas comerciais em que vale planejar promoções e posts, pela próxima data. \
                  Cada uma aparece em Hoje quando entra na antecedência, e a data é oferecida ao \
@@ -757,16 +784,15 @@ impl Render for CalendarSection {
             .when(!self.loaded, |list| {
                 list.child(kit::reading("o calendário", cx))
             })
-            .when(self.loaded && rows.is_empty(), |list| {
-                list.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhuma data no calendário: adicione abaixo."),
-                )
-            })
+            .children(first)
+            .when(self.adding, |list| list.child(self.render_form(cx)))
             .children(rows)
-            .child(self.render_form(cx))
+            .children(
+                self.form
+                    .as_ref()
+                    .filter(|_| !open)
+                    .map(|outcome| notice(outcome, cx)),
+            )
     }
 }
 

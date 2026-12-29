@@ -27,10 +27,12 @@ use mascate_marketing::{
 
 use crate::amazon_import::{pick_report, report_bytes, skipped_list};
 use crate::appearance::look;
+use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::merge_import::file_name;
+use crate::promotion_channels::PromotionTab;
 use crate::table::table_row;
 
 /// The app's Promotion Spends; absent when the database did not open.
@@ -1076,12 +1078,15 @@ impl Render for SpendsSection {
                     .map(|preview| self.render_preview(preview, cx)),
             )
             .when(rows.is_empty(), |section| {
-                section.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Crie um canal abaixo para lançar o gasto dele."),
-                )
+                section.child(kit::empty_state(
+                    "Crie um canal para lançar o gasto dele.",
+                    vec![destination::button(
+                        "go-channels",
+                        "Ir para Canais",
+                        Destination::Promotion(PromotionTab::Channels),
+                    )],
+                    cx,
+                ))
             })
             .children(rows)
             .into_any_element()

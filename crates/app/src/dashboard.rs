@@ -467,7 +467,7 @@ impl DashboardScreen {
             .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "Comissões de afiliado: as aprovadas e pagas das vendas do período, na moeda da \
                  plataforma e sem conversão; estornos e vendas canceladas ficam fora. Resultado \
-                 da afiliação: as comissões menos o gasto com divulgação lançado em Divulgação \
+                 da afiliação: as comissões menos o gasto com divulgação lançado em Divulgação › Gastos \
                  para os mesmos dias, na mesma moeda. O detalhe fica em Afiliação. Capital em \
                  estoque: as unidades de hoje pelo custo médio, qualquer que seja o período.",
                 cx,
