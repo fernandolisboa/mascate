@@ -177,7 +177,7 @@ impl Shell {
             cx.subscribe_in(
                 &home.read(cx).background.clone(),
                 window,
-                |shell, _, fix: &Destination, window, cx| shell.open(*fix, window, cx),
+                |shell, _, fix: &Destination, window, cx| shell.open(fix.clone(), window, cx),
             ),
             cx.subscribe_in(
                 &home.read(cx).question_alerts.clone(),
@@ -409,6 +409,16 @@ impl Shell {
                     settings.open_connection(connection, cx);
                 });
                 Place::Settings
+            }
+            Destination::Order(id) => {
+                self.orders
+                    .update(cx, |orders, cx| orders.show_order(id, window, cx));
+                Place::Orders
+            }
+            Destination::Product(product) => {
+                self.stock
+                    .update(cx, |stock, cx| stock.open(Some(product), window, cx));
+                Place::Stock
             }
         };
         self.go(place, window, cx);

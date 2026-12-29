@@ -31,6 +31,7 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::destination::Destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -38,6 +39,8 @@ use crate::layout;
 use crate::listings::{self, listings};
 use crate::long_list::LongList;
 use crate::mercado_livre;
+use crate::notification;
+use crate::parts::Place;
 use crate::parts::ScreenParts;
 
 /// The app's questions and reply templates; absent when the database did
@@ -195,7 +198,7 @@ fn notify_arrived(arrived: &[ChannelQuestion], names: &BTreeMap<String, String>,
         let mut listed: Vec<String> = arrived.iter().map(name).collect();
         listed.dedup();
         cx.show_system_notification(SystemNotification {
-            tag: "new-questions".into(),
+            tag: notification::tag(&Destination::Place(Place::Questions), "new").into(),
             title: format!("{} perguntas novas no Mercado Livre", arrived.len()).into(),
             body: format!("Em {}.", listed.join(", ")).into(),
             actions: Vec::new(),
@@ -204,7 +207,11 @@ fn notify_arrived(arrived: &[ChannelQuestion], names: &BTreeMap<String, String>,
     }
     for question in arrived {
         cx.show_system_notification(SystemNotification {
-            tag: format!("question-{}", question.id).into(),
+            tag: notification::tag(
+                &Destination::Place(Place::Questions),
+                &question.id.to_string(),
+            )
+            .into(),
             title: "Pergunta nova no Mercado Livre".into(),
             body: format!("{}: “{}”", name(question), question.text).into(),
             actions: Vec::new(),

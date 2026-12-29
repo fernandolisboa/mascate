@@ -38,6 +38,7 @@ use crate::kit;
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::mercado_livre;
+use crate::notification;
 use crate::parts::Place;
 use crate::parts::ScreenParts;
 
@@ -152,7 +153,7 @@ pub fn finished(outcome: &Result<Option<Round>, Failure>, cx: &mut App) {
 
 fn notify_unlocked(tool: SellerTool, cx: &App) {
     cx.show_system_notification(SystemNotification {
-        tag: format!("unlocked-{}", tool.name()).into(),
+        tag: notification::tag(&Destination::Place(Place::Reputation), tool.name()).into(),
         title: unlocked_title(tool).into(),
         body: format!(
             "Sua reputação chegou ao que o Mercado Livre pede: {}.",
@@ -179,7 +180,7 @@ fn notify_arrived(arrived: &[ArrivedReview], names: &BTreeMap<String, String>, c
         listed.sort();
         listed.dedup();
         cx.show_system_notification(SystemNotification {
-            tag: "low-reviews".into(),
+            tag: notification::tag(&Destination::Place(Place::Reputation), "reviews").into(),
             title: format!("{} avaliações baixas no Mercado Livre", arrived.len()).into(),
             body: format!("Em {}.", listed.join(", ")).into(),
             actions: Vec::new(),
@@ -188,7 +189,11 @@ fn notify_arrived(arrived: &[ArrivedReview], names: &BTreeMap<String, String>, c
     }
     for review in arrived {
         cx.show_system_notification(SystemNotification {
-            tag: format!("review-{}", review.review.id).into(),
+            tag: notification::tag(
+                &Destination::Place(Place::Reputation),
+                &review.review.id.to_string(),
+            )
+            .into(),
             title: format!(
                 "Avaliação de {} no Mercado Livre",
                 stars_text(review.review.rating)

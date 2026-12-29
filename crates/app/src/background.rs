@@ -461,7 +461,7 @@ impl BackgroundFailuresArea {
 
     fn render_trouble(&self, index: usize, trouble: Trouble, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
-        let fix = trouble.fix;
+        let fix = trouble.fix.clone();
         let tag = if trouble.reconnect {
             "Reconectar"
         } else {
@@ -495,7 +495,7 @@ impl BackgroundFailuresArea {
                     .label(format!("Abrir {}", fix.name()))
                     .outline()
                     .small()
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(fix))),
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(fix.clone()))),
             )
             .into_any_element()
     }

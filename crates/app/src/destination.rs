@@ -13,27 +13,34 @@ use gpui_kit::{
     UnderlineStyle, Window, px,
 };
 use mascate_integrations::Connection;
+use mascate_kernel::RecordId;
 
 use crate::appearance::look;
 use crate::connections::connection_name;
 use crate::parts::Place;
 use crate::settings::SettingsTab;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {
     Place(Place),
     Settings(SettingsTab),
     /// Settings › Conexões, with this one's card first.
     Connection(Connection),
+    /// Pedidos on the one Order the Platform knows by this id.
+    Order(SharedString),
+    /// Estoque on this Product.
+    Product(RecordId),
 }
 
 impl Destination {
     /// The screen or tab it lands on, as the navigation names it.
-    pub fn name(self) -> &'static str {
-        match self {
+    pub fn name(&self) -> &'static str {
+        match *self {
             Destination::Place(place) => place.name(),
             Destination::Settings(tab) => tab.name(),
             Destination::Connection(connection) => connection_name(connection),
+            Destination::Order(_) => Place::Orders.name(),
+            Destination::Product(_) => Place::Stock.name(),
         }
     }
 }
@@ -73,7 +80,7 @@ pub fn button(
         .small()
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            go(destination, window, cx);
+            go(destination.clone(), window, cx);
         })
 }
 
@@ -101,7 +108,7 @@ pub fn text(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     InteractiveText::new(id, styled)
         .on_click(ranges, move |at, window, cx| {
             cx.stop_propagation();
-            go(destinations[at], window, cx);
+            go(destinations[at].clone(), window, cx);
         })
         .into_any_element()
 }

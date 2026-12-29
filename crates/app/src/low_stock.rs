@@ -12,7 +12,9 @@ use mascate_kernel::RecordId;
 use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
+use crate::destination::Destination;
 use crate::kit;
+use crate::notification;
 use crate::purchases::units_text;
 use crate::stock::{self, inventory_failure, product_label};
 
@@ -150,7 +152,7 @@ pub fn notify(low: LowStock, products: &[Product], cx: &App) {
     let (sku, name) = product_label(products, low.product);
     cx.show_system_notification(SystemNotification {
         // One per Product: a newer alert replaces the older.
-        tag: format!("low-stock-{}", low.product).into(),
+        tag: notification::tag(&Destination::Product(low.product), "low-stock").into(),
         title: format!("Estoque baixo: {name}").into(),
         body: format!(
             "{sku}: {}. Hora de comprar mais.",

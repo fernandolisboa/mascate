@@ -186,6 +186,9 @@ impl ListingsScreen {
         };
         h_flex()
             .id(("listing", index))
+            // Out to the card's edges and back, so its padding opens it too.
+            .m_neg_3()
+            .p_3()
             .gap_3()
             .items_center()
             .cursor_pointer()
