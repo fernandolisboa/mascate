@@ -6,8 +6,8 @@ use mascate_kernel::Clock;
 use mascate_kernel::testing::{ManualClock, SequentialIds};
 use mascate_platform::{
     Appearance, Database, DuplicateKey, Flag, FlagChange, FlagError, FlagKind, Flags, LayoutId,
-    MIGRATIONS, ModuleMigrations, Phase, Registry, UiTheme, UiThemePreference, load_appearance,
-    migrate, save_appearance, system_user,
+    MIGRATIONS, ModuleMigrations, Phase, Registry, TextSize, UiTheme, UiThemePreference,
+    load_appearance, migrate, system_user,
 };
 
 const CRAWLER: Flag = Flag {
@@ -337,12 +337,13 @@ fn the_system_user_comes_from_the_environment() {
 fn a_database_from_the_first_release_migrates_and_keeps_the_appearance() {
     block_on(async {
         let dir = tempfile::tempdir().unwrap();
+        let ids = SequentialIds::default();
         let path = dir.path().join("mascate.db");
         let clock = ManualClock::at(Utc.with_ymd_and_hms(2026, 10, 3, 12, 0, 0).unwrap());
-        let ids = SequentialIds::default();
         let chosen = Appearance {
             theme: UiThemePreference::Fixed(UiTheme::Brass),
             layout: LayoutId::Studio,
+            text_size: TextSize::Standard,
         };
         {
             let first_release = ModuleMigrations {
@@ -351,7 +352,15 @@ fn a_database_from_the_first_release_migrates_and_keeps_the_appearance() {
             };
             let database = Database::open(&path).await.unwrap();
             migrate(&database, &clock, &[first_release]).await.unwrap();
-            save_appearance(&database, &clock, &ids, chosen)
+            // As that release wrote it: today's save knows newer columns.
+            database
+                .connection()
+                .execute(
+                    "INSERT INTO platform_appearance
+                        (id, theme, layout, created_at, updated_at)
+                     VALUES ('first', ?1, ?2, '2026-10-03T12:00:00Z', '2026-10-03T12:00:00Z')",
+                    [chosen.theme.code(), chosen.layout.code().to_owned()],
+                )
                 .await
                 .unwrap();
         }

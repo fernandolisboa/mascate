@@ -7,10 +7,12 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, Entity, Subscription, Window, div};
 use mascate_kernel::folded_words;
 
 use crate::appearance::look;
+use crate::keyboard;
+use crate::table::scaled;
 
 /// A situation a row of a list can be in; a row can be in several.
 pub trait Situation: Copy + PartialEq + 'static {
@@ -84,6 +86,8 @@ fn sift<S: Situation>(
 /// The search and the situation picked over one list of the view `V`.
 pub struct ListFilter<V, S> {
     typed: Entity<InputState>,
+    /// The field was asked for and may be off screen.
+    wanted: keyboard::Wanted,
     words: Vec<String>,
     situation: Option<S>,
     /// Where `V` keeps this filter.
@@ -108,11 +112,19 @@ impl<V: 'static, S: Situation> ListFilter<V, S> {
         });
         Self {
             typed,
+            wanted: keyboard::Wanted::default(),
             words: Vec::new(),
             situation: None,
             of,
             _typing: typing,
         }
+    }
+
+    /// Takes the keyboard to the search field.
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<V>) {
+        self.typed.update(cx, |typed, cx| typed.focus(window, cx));
+        self.wanted.ask();
+        cx.notify();
     }
 
     /// Shows every row in `situation`, whatever was typed before.
@@ -179,11 +191,13 @@ impl<V: 'static, S: Situation> ListFilter<V, S> {
             .gap_2()
             .items_center()
             .child(
-                div().w(px(280.)).child(
-                    Input::new(&self.typed)
-                        .small()
-                        .cleanable(true)
-                        .prefix(Icon::new(IconName::Search).small().text_color(t.text2)),
+                self.wanted.show(
+                    div().w(scaled(280.)).child(
+                        Input::new(&self.typed)
+                            .small()
+                            .cleanable(true)
+                            .prefix(Icon::new(IconName::Search).small().text_color(t.text2)),
+                    ),
                 ),
             )
             .child(

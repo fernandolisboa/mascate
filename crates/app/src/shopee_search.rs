@@ -31,6 +31,7 @@ use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::found_offers;
+use crate::keyboard;
 use crate::kit;
 use crate::offer_posts::StartPost;
 use crate::promotion_channels::promotion_channels;
@@ -660,7 +661,7 @@ impl ShopeeSearch {
                     .when(!facts.is_empty(), |column| {
                         column.child(div().text_xs().text_color(t.text2).child(facts.join(" · ")))
                     })
-                    .child(
+                    .child(keyboard::stop(
                         div()
                             .id(("shopee-shop-link", index))
                             .text_xs()
@@ -669,7 +670,7 @@ impl ShopeeSearch {
                             .cursor_pointer()
                             .child(link.clone())
                             .on_click(move |_, _, cx| cx.open_url(&link)),
-                    ),
+                    )),
             )
             .child(
                 Button::new(("view-shop", index))

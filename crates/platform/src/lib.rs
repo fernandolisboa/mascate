@@ -30,8 +30,8 @@ mod work_context;
 pub mod testing;
 
 pub use appearance::{
-    Appearance, LayoutId, ThemeFamily, ThemeMode, UiTheme, UiThemePreference, UnknownLayout,
-    UnknownUiTheme, UnknownUiThemePreference, load_appearance, save_appearance,
+    Appearance, LayoutId, TextSize, ThemeFamily, ThemeMode, UiTheme, UiThemePreference,
+    UnknownLayout, UnknownUiTheme, UnknownUiThemePreference, load_appearance, save_appearance,
 };
 pub use backups::{
     Backup, BackupError, BackupSettings, Backups, DEFAULT_KEEP, MAX_KEEP, RestoreError,
@@ -90,6 +90,7 @@ pub const MIGRATIONS: ModuleMigrations = ModuleMigrations {
         merging::CREATE_MERGES,
         work_context::CREATE_WORK_CONTEXT,
         window_size::CREATE_WINDOW_SIZE,
+        appearance::ADD_TEXT_SIZE,
     ],
 };
 

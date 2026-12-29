@@ -37,6 +37,7 @@ mod guided_flow;
 mod home;
 mod hotmart;
 mod instagram;
+mod keyboard;
 mod kit;
 mod kiwify;
 mod layout;
@@ -96,6 +97,7 @@ mod shopee;
 mod shopee_search;
 mod shopee_seller;
 mod short_io;
+mod shortcuts;
 mod side_by_side;
 mod span;
 mod startup;
@@ -563,7 +565,7 @@ fn main() {
                     updates::start_checking(cx);
                 }
             }
-            appearance::init(saved.theme, cx);
+            appearance::init(saved.theme, saved.text_size, cx);
             layout::show(saved.layout, cx);
 
             match tray::start() {

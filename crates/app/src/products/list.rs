@@ -15,6 +15,7 @@ use mascate_kernel::{Money, RecordId};
 use super::ProductsScreen;
 use crate::appearance::look;
 use crate::destination::{self, Destination};
+use crate::keyboard;
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::parts::Place;
@@ -206,26 +207,28 @@ impl ProductsScreen {
                     }),
             );
         let money = |amount: Option<Money>| amount.map_or_else(|| "–".to_owned(), Money::to_pt_br);
-        with_figures(
-            table_row(&t),
-            LEAST_NAME,
-            what,
-            [
-                count_cell(facts.on_hand.to_string()).font_semibold(),
-                money_cell(money(facts.average_cost)),
-                count_cell(facts.listings.to_string()),
-                money_cell(money(facts.lowest_price)),
-                action_cell(CHEVRON).child(
-                    Icon::new(IconName::ChevronRight)
-                        .size(px(CHEVRON))
-                        .text_color(t.text2),
-                ),
-            ],
+        keyboard::stop(
+            with_figures(
+                table_row(&t),
+                LEAST_NAME,
+                what,
+                [
+                    count_cell(facts.on_hand.to_string()).font_semibold(),
+                    money_cell(money(facts.average_cost)),
+                    count_cell(facts.listings.to_string()),
+                    money_cell(money(facts.lowest_price)),
+                    action_cell(CHEVRON).child(
+                        Icon::new(IconName::ChevronRight)
+                            .size(px(CHEVRON))
+                            .text_color(t.text2),
+                    ),
+                ],
+            )
+            .id(("product", index))
+            .cursor_pointer()
+            .hover(|row| row.border_color(t.accent_edge))
+            .on_click(cx.listener(move |this, _, window, cx| this.open(id, window, cx))),
         )
-        .id(("product", index))
-        .cursor_pointer()
-        .hover(|row| row.border_color(t.accent_edge))
-        .on_click(cx.listener(move |this, _, window, cx| this.open(id, window, cx)))
         .into_any_element()
     }
 }

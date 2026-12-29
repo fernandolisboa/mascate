@@ -10,6 +10,7 @@ use crate::backups;
 use crate::connections::AppConnections;
 use crate::destination::{self, Destination};
 use crate::event_alerts::{EventAlertsArea, OpenCalendar};
+use crate::keyboard;
 use crate::kit;
 use crate::layout;
 use crate::low_stock::{LowStockArea, OpenLowStock};
@@ -344,12 +345,14 @@ impl Home {
             // It is the area right below.
             return tag.into_any_element();
         }
-        div()
-            .id(("summary", area as usize))
-            .cursor_pointer()
-            .child(tag)
-            .on_click(cx.listener(move |home, _, window, cx| home.open(area, window, cx)))
-            .into_any_element()
+        keyboard::stop(
+            div()
+                .id(("summary", area as usize))
+                .cursor_pointer()
+                .child(tag)
+                .on_click(cx.listener(move |home, _, window, cx| home.open(area, window, cx))),
+        )
+        .into_any_element()
     }
 
     /// Opens the screen of `area`, on the rows it counts.

@@ -14,6 +14,7 @@ use mascate_kernel::RecordId;
 
 use super::{ListingsScreen, days, on_order_line, status_ink, status_name, stock_line};
 use crate::appearance::look;
+use crate::keyboard;
 use crate::kit;
 use crate::list_filter::{Findable, Sifted, Situation};
 use crate::offers::OpenProduct;
@@ -184,70 +185,72 @@ impl ListingsScreen {
             ),
             None => ("sem produto".to_owned(), t.text2),
         };
-        h_flex()
-            .id(("listing", index))
-            // Out to the card's edges and back, so its padding opens it too.
-            .m_neg_3()
-            .p_3()
-            .gap_3()
-            .items_center()
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(id, cx)))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(div().text_sm().font_medium().truncate().child(title))
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap_x_2()
-                            .gap_y_1()
-                            .items_center()
-                            .child(kit::tag(listing.channel.name(), t.text2, cx))
-                            .child(kit::tag(
-                                status_name(listed.status),
-                                status_ink(listed.status, &t),
-                                cx,
-                            ))
-                            .children(self.on_order_of(id).map(|mark| {
-                                kit::tag(
-                                    format!(
-                                        "Sob encomenda · {}",
-                                        days(mark.terms.availability_days)
-                                    ),
-                                    t.accent_text,
+        keyboard::stop(
+            h_flex()
+                .id(("listing", index))
+                // Out to the card's edges and back, so its padding opens it too.
+                .m_neg_3()
+                .p_3()
+                .gap_3()
+                .items_center()
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle(id, cx)))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(div().text_sm().font_medium().truncate().child(title))
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_x_2()
+                                .gap_y_1()
+                                .items_center()
+                                .child(kit::tag(listing.channel.name(), t.text2, cx))
+                                .child(kit::tag(
+                                    status_name(listed.status),
+                                    status_ink(listed.status, &t),
                                     cx,
-                                )
-                            }))
-                            .child(kit::tag(product, ink, cx)),
-                    ),
-            )
-            .child(
-                v_flex()
+                                ))
+                                .children(self.on_order_of(id).map(|mark| {
+                                    kit::tag(
+                                        format!(
+                                            "Sob encomenda · {}",
+                                            days(mark.terms.availability_days)
+                                        ),
+                                        t.accent_text,
+                                        cx,
+                                    )
+                                }))
+                                .child(kit::tag(product, ink, cx)),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .flex_none()
+                        .items_end()
+                        .gap_1()
+                        .child(div().font_medium().child(listed.price.to_pt_br()))
+                        .child(div().text_xs().text_color(t.text2).child(
+                            match listed.available_quantity {
+                                0 => "sem estoque".to_owned(),
+                                units => format!("{units} em estoque"),
+                            },
+                        )),
+                )
+                .child(
+                    Icon::new(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size(px(16.))
                     .flex_none()
-                    .items_end()
-                    .gap_1()
-                    .child(div().font_medium().child(listed.price.to_pt_br()))
-                    .child(div().text_xs().text_color(t.text2).child(
-                        match listed.available_quantity {
-                            0 => "sem estoque".to_owned(),
-                            units => format!("{units} em estoque"),
-                        },
-                    )),
-            )
-            .child(
-                Icon::new(if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .size(px(16.))
-                .flex_none()
-                .text_color(t.text2),
-            )
-            .into_any_element()
+                    .text_color(t.text2),
+                ),
+        )
+        .into_any_element()
     }
 
     /// Its codes and stock, and everything the owner can do with it.

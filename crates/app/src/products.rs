@@ -28,6 +28,7 @@ use crate::destination;
 use crate::drafts::StartDraft;
 use crate::failures;
 use crate::forms::{Outcome, notice, percent_text};
+use crate::keyboard;
 use crate::kit;
 use crate::layout;
 use crate::list_filter::{Findable, ListFilter};
@@ -83,6 +84,11 @@ pub struct ProductsScreen {
 impl EventEmitter<StartDraft> for ProductsScreen {}
 
 impl ProductsScreen {
+    /// Takes the keyboard to the list's search.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter.focus(window, cx);
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sku = cx.new(|cx| InputState::new(window, cx).placeholder("SKU"));
         let target = cx.new(|cx| InputState::new(window, cx).placeholder("padrão"));
@@ -567,7 +573,7 @@ fn price_history(history: &OfferHistory, cx: &gpui_kit::App) -> AnyElement {
             "{} · {}",
             history.latest.supplier.name, history.latest.title
         )))
-        .child(
+        .child(keyboard::stop(
             div()
                 .id(SharedString::from(format!(
                     "history-link-{}",
@@ -579,7 +585,7 @@ fn price_history(history: &OfferHistory, cx: &gpui_kit::App) -> AnyElement {
                 .cursor_pointer()
                 .child(link.clone())
                 .on_click(move |_, _, cx| cx.open_url(&link)),
-        )
+        ))
         .child(
             h_flex()
                 .text_xs()

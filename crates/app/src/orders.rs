@@ -761,6 +761,11 @@ pub struct OrdersScreen {
 }
 
 impl OrdersScreen {
+    /// Takes the keyboard to the list's search.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter.focus(window, cx);
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // A Sync in the background brings Orders this screen has not read,
         // and one of Product Ads their share of what the ads cost.

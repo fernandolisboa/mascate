@@ -560,7 +560,8 @@ mod tests {
     };
     use mascate_platform::testing::MemorySecretStore;
     use mascate_platform::{
-        FollowUp, LayoutId, Side, UiTheme, UiThemePreference, save_appearance, save_work_context,
+        FollowUp, LayoutId, Side, TextSize, UiTheme, UiThemePreference, save_appearance,
+        save_work_context,
     };
 
     use super::*;
@@ -1340,6 +1341,7 @@ mod tests {
                 Appearance {
                     theme: UiThemePreference::Fixed(UiTheme::BlackGold),
                     layout: LayoutId::Studio,
+                    text_size: TextSize::Large,
                 },
             )
             .await
@@ -1889,11 +1891,19 @@ mod tests {
                     assert!(opened.backup_before_migrating.is_some(), "{name}");
                 }
                 let database = opened.database;
+                // The text size arrived in 0.10.0: older samples open at
+                // the standard one.
+                let since_0_10_0 = Version::parse(released) >= Version::parse("0.10.0");
                 assert_eq!(
                     load_appearance(&database).await.unwrap(),
                     Appearance {
                         theme: UiThemePreference::Fixed(UiTheme::BlackGold),
                         layout: LayoutId::Studio,
+                        text_size: if since_0_10_0 {
+                            TextSize::Large
+                        } else {
+                            TextSize::Standard
+                        },
                     },
                     "{name}"
                 );

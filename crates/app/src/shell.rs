@@ -2,9 +2,10 @@ use std::rc::Rc;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
-use gpui_kit::{Entity, SharedString, Subscription, Window, div};
+use gpui_kit::{Entity, FocusHandle, SharedString, Subscription, Window, div};
 use mascate_affiliate::Program;
 use mascate_kernel::RecordId;
+use mascate_platform::TextSize;
 
 use crate::affiliate::AffiliateScreen;
 use crate::appearance;
@@ -36,7 +37,8 @@ use crate::questions::QuestionsScreen;
 use crate::reputation::ReputationScreen;
 use crate::reputation_alerts::OpenReputation;
 use crate::sales::SalesScreen;
-use crate::settings::SettingsScreen;
+use crate::settings::{SettingsScreen, SettingsTab};
+use crate::shortcuts::{self, Command};
 use crate::stock::StockScreen;
 use crate::title_bar;
 use crate::window_size;
@@ -47,6 +49,9 @@ use crate::work_context::WorkContext;
 pub struct Shell {
     place: Place,
     state: AppState,
+    /// Holds the keyboard while nothing on screen does, so that Tab always
+    /// has somewhere to go on from.
+    focus: FocusHandle,
     home: Entity<Home>,
     opportunities: Entity<OpportunitiesScreen>,
     offers: Entity<OffersScreen>,
@@ -118,6 +123,9 @@ impl Shell {
             },
             cx,
         );
+        let keyboard = cx.entity().downgrade();
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         let subscriptions = vec![
             cx.subscribe_in(
                 &opportunities,
@@ -265,6 +273,15 @@ impl Shell {
                 },
             ),
             window_size::remember(window, cx),
+            // What had the keyboard left the screen.
+            cx.on_focus_lost(window, |shell, window, cx| window.focus(&shell.focus, cx)),
+            cx.intercept_keystrokes(move |event, window, cx| {
+                let Some(command) = shortcuts::command(&event.keystroke) else {
+                    return;
+                };
+                cx.stop_propagation();
+                let _ = keyboard.update(cx, |shell, cx| shell.run(command, window, cx));
+            }),
             // "Seguir o sistema" switches with the system's light/dark setting.
             cx.observe_window_appearance(window, |_, window, cx| {
                 let preference = preferences::appearance(cx).theme;
@@ -274,6 +291,7 @@ impl Shell {
         Self {
             place,
             state,
+            focus,
             home,
             opportunities,
             offers,
@@ -304,6 +322,60 @@ impl Shell {
             self.switch_context(WorkContext::All, window, cx);
         }
         self.place = place;
+    }
+
+    fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::Open(place) => self.open(Destination::Place(place), window, cx),
+            Command::Shortcuts => {
+                self.open(Destination::Settings(SettingsTab::Appearance), window, cx)
+            }
+            Command::Search => match self.place {
+                Place::Orders => self
+                    .orders
+                    .update(cx, |orders, cx| orders.focus_search(window, cx)),
+                Place::Sales => self
+                    .sales
+                    .update(cx, |sales, cx| sales.focus_search(window, cx)),
+                Place::Products => self
+                    .products
+                    .update(cx, |products, cx| products.focus_search(window, cx)),
+                Place::Listings => self
+                    .listings
+                    .update(cx, |listings, cx| listings.focus_search(window, cx)),
+                Place::Stock => self
+                    .stock
+                    .update(cx, |stock, cx| stock.focus_search(window, cx)),
+                _ => {}
+            },
+            Command::NextTab => self.step_tab(1, cx),
+            Command::PreviousTab => self.step_tab(-1, cx),
+            Command::LargerText | Command::SmallerText | Command::StandardText => {
+                let size = preferences::appearance(cx).text_size;
+                let size = match command {
+                    Command::LargerText => size.up(),
+                    Command::SmallerText => size.down(),
+                    _ => TextSize::Standard,
+                };
+                self.settings
+                    .update(cx, |settings, cx| settings.set_text_size(size, cx));
+            }
+        }
+    }
+
+    fn step_tab(&mut self, by: isize, cx: &mut Context<Self>) {
+        match self.place {
+            Place::Affiliate => self
+                .affiliate
+                .update(cx, |affiliate, cx| affiliate.step_tab(by, cx)),
+            Place::Promotion => self
+                .promotion
+                .update(cx, |promotion, cx| promotion.step_tab(by, cx)),
+            Place::Settings => self
+                .settings
+                .update(cx, |settings, cx| settings.step_tab(by, cx)),
+            _ => {}
+        }
     }
 
     /// Opens Compras with a new Purchase Order filled in for a sale on an
@@ -536,6 +608,7 @@ impl Render for Shell {
         };
         v_flex()
             .size_full()
+            .track_focus(&self.focus)
             .child(title_bar::title_bar(
                 preferences::work_context(cx),
                 Rc::new(move |context, window, cx| {

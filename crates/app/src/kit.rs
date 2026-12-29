@@ -6,10 +6,11 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, Hsla, SharedString, Stateful, Window, div, px};
+use gpui_kit::{App, Div, Hsla, SharedString, Window, div, px};
 
 use crate::appearance::{Tokens, look};
 use crate::destination;
+use crate::keyboard::{self, Stop};
 
 /// The tabs of a screen that holds more than one subject, `selected` picked.
 pub fn tab_bar(
@@ -17,11 +18,21 @@ pub fn tab_bar(
     names: impl IntoIterator<Item = &'static str>,
     selected: usize,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+    cx: &App,
 ) -> TabBar {
-    TabBar::new(id)
+    let look = look(cx);
+    let t = look.tokens;
+    // The bar remembers where its tabs were to slide the mark between them,
+    // so another text size is another bar.
+    TabBar::new(format!("{id}-{}", look.text_size.code()))
         .underline()
         .selected_index(selected)
-        .children(names.into_iter().map(|name| Tab::new().label(name)))
+        .children(names.into_iter().map(|name| {
+            Tab::new()
+                .label(name)
+                .tab_index(0)
+                .focus_visible(move |tab| tab.border_2().border_color(t.focus).bg(t.hover))
+        }))
         .on_click(move |index, window, cx| on_pick(*index, window, cx))
 }
 
@@ -187,9 +198,9 @@ pub fn external_link(
     label: impl Into<SharedString>,
     url: impl Into<String>,
     cx: &App,
-) -> Stateful<Div> {
+) -> Stop {
     let url = url.into();
-    div()
+    let link = div()
         .id(id.into())
         .flex()
         .gap_1()
@@ -199,5 +210,6 @@ pub fn external_link(
         .cursor_pointer()
         .child(label.into())
         .child(Icon::new(IconName::ExternalLink).size(px(12.)))
-        .on_click(move |_, _, cx| cx.open_url(&url))
+        .on_click(move |_, _, cx| cx.open_url(&url));
+    keyboard::stop(link)
 }

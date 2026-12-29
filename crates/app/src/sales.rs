@@ -151,6 +151,11 @@ pub struct SalesScreen {
 }
 
 impl SalesScreen {
+    /// Takes the keyboard to the list's search.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter.focus(window, cx);
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Each Order Sync brings new Orders and, after it, their Fees; each
         // Sync of Product Ads, what the ads cost.

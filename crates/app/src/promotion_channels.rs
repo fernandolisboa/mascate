@@ -42,6 +42,7 @@ use crate::promoter_profile::PromoterProfileSection;
 use crate::promotion_spends::SpendsSection;
 use crate::result_promises::TextCheckSection;
 use crate::sales_events::CalendarSection;
+use crate::shortcuts;
 use crate::table::table_row;
 use crate::{pinterest, telegram};
 
@@ -267,6 +268,10 @@ impl PromotionScreen {
         self.profile
             .update(cx, |profile, cx| profile.refresh(window, cx));
         self.run(window, cx, |_| async { Ok(()) }, |_, _, _, _| {});
+    }
+
+    pub fn step_tab(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.open(shortcuts::stepped(&PromotionTab::ALL, self.tab, by), cx);
     }
 
     pub fn open(&mut self, tab: PromotionTab, cx: &mut Context<Self>) {
@@ -1179,6 +1184,7 @@ impl Render for PromotionScreen {
                         }
                     })
                 },
+                cx,
             )
             .into_any_element(),
         );
