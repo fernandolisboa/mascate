@@ -11,7 +11,7 @@ use mascate_platform::WindowSize;
 use crate::preferences;
 
 /// The size of the first run.
-const FIRST: Size<Pixels> = Size {
+pub const FIRST: Size<Pixels> = Size {
     width: px(1100.),
     height: px(720.),
 };

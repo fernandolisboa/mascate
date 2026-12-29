@@ -27,6 +27,7 @@ tray-icon.workspace = true
 embed-resource.workspace = true
 
 [dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
 image.workspace = true
 mascate-kernel = { workspace = true, features = ["test-support"] }
 mascate-platform = { workspace = true, features = ["test-support"] }

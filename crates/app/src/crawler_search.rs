@@ -11,7 +11,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, EventEmitter, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, Entity, EventEmitter, Subscription, Window, div};
 use mascate_catalog::{
     CatalogError, FoundOffer, OfferOrder, OfferSearch, OfferSource, SearchedOffer,
 };
@@ -27,6 +27,7 @@ use crate::found_offers;
 use crate::kit;
 use crate::restricted::AppFlags;
 use crate::shopee_search::OffersKept;
+use crate::table::scaled;
 
 pub struct CrawlerSearch {
     site: CrawledSite,
@@ -270,7 +271,11 @@ impl CrawlerSearch {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(div().w(px(320.)).child(Input::new(&self.keyword).small()))
+                    .child(
+                        div()
+                            .w(scaled(330.))
+                            .child(Input::new(&self.keyword).small()),
+                    )
                     .child(
                         Button::new("search-crawler")
                             .label("Buscar")

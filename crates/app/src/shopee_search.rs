@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, ClipboardItem, Entity, EventEmitter, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, ClipboardItem, Entity, EventEmitter, Subscription, Window, div};
 use mascate_affiliate::AffiliatePlatform;
 use mascate_catalog::{
     CatalogError, FoundOffer, FoundShop, OfferOrder, OfferSearch, OfferSource, ProductSource,
@@ -36,6 +36,7 @@ use crate::kit;
 use crate::offer_posts::StartPost;
 use crate::promotion_channels::promotion_channels;
 use crate::shopee;
+use crate::table::scaled;
 
 /// Tells the Ofertas screen that offers were kept, so it reads them again.
 pub struct OffersKept;
@@ -544,9 +545,17 @@ impl ShopeeSearch {
                     .items_center()
                     .child(mode(Mode::Items, "Produtos", "mode-items"))
                     .child(mode(Mode::Shops, "Lojas", "mode-shops"))
-                    .child(div().w(px(320.)).child(Input::new(&self.keyword).small()))
+                    .child(
+                        div()
+                            .w(scaled(330.))
+                            .child(Input::new(&self.keyword).small()),
+                    )
                     .when(self.mode == Mode::Items, |row| {
-                        row.child(div().w(px(240.)).child(Input::new(&self.category).small()))
+                        row.child(
+                            div()
+                                .w(scaled(260.))
+                                .child(Input::new(&self.category).small()),
+                        )
                     })
                     .child(
                         Button::new("search-shopee")

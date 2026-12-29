@@ -804,8 +804,15 @@ pub(super) fn released_databases() -> PathBuf {
 fn write_this_versions_sample_database() {
     let path = released_databases().join(format!("{}.db", env!("CARGO_PKG_VERSION")));
     let _ = std::fs::remove_file(&path);
+    write_sample(&path);
+}
+
+/// Saves one of everything the app keeps in a new database at `path`.
+pub fn write_sample(path: &Path) {
+    let scratch = tempfile::tempdir().unwrap();
+    let scratch = scratch.path();
     block_on(async {
-        let database = open(&path, &std::env::temp_dir()).await.unwrap().database;
+        let database = open(path, scratch).await.unwrap().database;
         let clock = Arc::new(SystemClock);
         let ids = Arc::new(UuidV7Generator);
         save_appearance(
@@ -848,7 +855,7 @@ fn write_this_versions_sample_database() {
         reminders.dismiss(MODULE_REMINDERS[0][0].key).await.unwrap();
         let catalog = Catalog::new(
             database.clone(),
-            std::env::temp_dir().join("mascate-sample-products"),
+            scratch.join("produtos"),
             clock.clone(),
             ids.clone(),
         );
@@ -1093,11 +1100,11 @@ fn write_this_versions_sample_database() {
         let backups = Backups::new(
             database.clone(),
             MODULE_MIGRATIONS,
-            std::env::temp_dir().join("mascate-sample-backups"),
+            scratch.join("backups"),
             clock,
             ids,
         );
-        merge_another_computers_copy(&database, &backups, &catalog).await;
+        merge_another_computers_copy(&database, &backups, &catalog, scratch).await;
         backups
             .save_settings(&BackupSettings {
                 folder: PathBuf::from(if cfg!(windows) {
@@ -1264,19 +1271,19 @@ async fn merge_another_computers_copy(
     database: &Arc<Database>,
     backups: &Backups,
     catalog: &Catalog,
+    scratch: &Path,
 ) {
-    let other = std::env::temp_dir().join("mascate-outro-computador.db");
-    let _ = std::fs::remove_file(&other);
+    let other = scratch.join("mascate-outro-computador.db");
     database
         .connection()
         .execute("VACUUM INTO ?1", [other.to_str().unwrap()])
         .await
         .unwrap();
     {
-        let other = open(&other, &std::env::temp_dir()).await.unwrap().database;
+        let other = open(&other, scratch).await.unwrap().database;
         Catalog::new(
             other.clone(),
-            std::env::temp_dir().join("mascate-outro-computador-produtos"),
+            scratch.join("produtos-do-outro"),
             Arc::new(SystemClock),
             Arc::new(UuidV7Generator),
         )

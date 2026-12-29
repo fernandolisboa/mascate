@@ -803,6 +803,7 @@ impl Render for OfferPostsSection {
                 .gap_2()
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .gap_3()
                         .items_center()
                         .child(kit::section_heading("Fila de publicação"))
