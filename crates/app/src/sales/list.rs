@@ -14,10 +14,12 @@ use super::{
 use crate::appearance::look;
 use crate::catalog;
 use crate::destination::{self, Destination};
+use crate::keyboard;
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::orders::{self, sold_text};
 use crate::parts::Place;
+use crate::table::scaled;
 use crate::table::{margin_cell, money_cell, row_name, table_heading, table_row, with_figures};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,45 +178,47 @@ impl SalesScreen {
                 .w_full()
                 .child(margin_detail(margin, order.channel, cx))
         });
-        with_figures(
-            table_row(&t),
-            LEAST_SALE,
-            h_flex()
-                .gap_3()
-                .child(day_cell().child(catalog::day(order.sold.ordered_at)))
-                .child(what),
-            [
-                money_cell(margin.revenue.to_pt_br()),
-                money_cell(margin.channel_fees().to_pt_br()),
-            ]
-            .into_iter()
-            .chain(shows_ads.then(|| money_cell(margin.fees_of(FeeKind::Ads).to_pt_br())))
-            .chain([
-                money_cell(margin.tax.to_pt_br()),
-                money_cell(cost_text(margin)),
-                margin_cell()
-                    .font_semibold()
-                    .text_color(margin_ink(margin, &t))
-                    .child(margin_text(margin)),
-            ]),
+        keyboard::stop(
+            with_figures(
+                table_row(&t),
+                LEAST_SALE,
+                h_flex()
+                    .gap_3()
+                    .child(day_cell().child(catalog::day(order.sold.ordered_at)))
+                    .child(what),
+                [
+                    money_cell(margin.revenue.to_pt_br()),
+                    money_cell(margin.channel_fees().to_pt_br()),
+                ]
+                .into_iter()
+                .chain(shows_ads.then(|| money_cell(margin.fees_of(FeeKind::Ads).to_pt_br())))
+                .chain([
+                    money_cell(margin.tax.to_pt_br()),
+                    money_cell(cost_text(margin)),
+                    margin_cell()
+                        .font_semibold()
+                        .text_color(margin_ink(margin, &t))
+                        .child(margin_text(margin)),
+                ]),
+            )
+            .children(detail)
+            .id(("sale", index))
+            .cursor_pointer()
+            .hover(|row| row.border_color(t.accent_edge))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.open.remove(&id) {
+                    this.open.insert(id);
+                }
+                cx.notify();
+            })),
         )
-        .children(detail)
-        .id(("sale", index))
-        .cursor_pointer()
-        .hover(|row| row.border_color(t.accent_edge))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if !this.open.remove(&id) {
-                this.open.insert(id);
-            }
-            cx.notify();
-        }))
         .into_any_element()
     }
 }
 
 /// The column of a sale's day.
 fn day_cell() -> Div {
-    div().w(px(90.)).flex_none()
+    div().w(scaled(90.)).flex_none()
 }
 
 #[cfg(test)]

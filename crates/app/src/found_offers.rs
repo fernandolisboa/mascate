@@ -14,6 +14,7 @@ use mascate_catalog::{
 use rust_decimal::Decimal;
 
 use crate::appearance::look;
+use crate::keyboard;
 use crate::kit;
 
 /// The card of `item`, the `index`th found: title, facts and link on the
@@ -70,7 +71,7 @@ pub fn item_card(
                         .gap_0p5()
                         .child(div().font_medium().child(found.title.clone()))
                         .child(div().text_xs().text_color(t.text2).child(facts.join(" · ")))
-                        .child(
+                        .child(keyboard::stop(
                             div()
                                 .id((name, index))
                                 .text_xs()
@@ -79,7 +80,7 @@ pub fn item_card(
                                 .cursor_pointer()
                                 .child(link.clone())
                                 .on_click(move |_, _, cx| cx.open_url(&link)),
-                        ),
+                        )),
                 )
                 .child(
                     v_flex()

@@ -5,9 +5,14 @@
 
 use gpui_kit::component::{StyledExt as _, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, SharedString, div, px, transparent_black};
+use gpui_kit::{Div, Rems, SharedString, div, rems, transparent_black};
 
 use crate::appearance::Tokens;
+
+/// `pixels` at the standard text size, growing with the text.
+pub(crate) fn scaled(pixels: f32) -> Rems {
+    rems(pixels / 16.)
+}
 
 /// A row's frame, for tables and for lists of things.
 pub(crate) fn table_row(t: &Tokens) -> Div {
@@ -44,7 +49,7 @@ pub(crate) fn with_figures(
 ) -> Div {
     line.flex_wrap()
         .gap_y_1()
-        .child(div().flex_1().min_w(px(least)).child(first))
+        .child(div().flex_1().min_w(scaled(least)).child(first))
         .child(
             h_flex()
                 .min_w_0()
@@ -67,7 +72,10 @@ pub(crate) fn row_name(name: impl Into<SharedString>) -> Div {
 /// A right-aligned cell that gives up some of its `width` before a line of
 /// them gets cut.
 fn cell(width: f32) -> Div {
-    div().w(px(width)).min_w(px(width * 0.75)).text_right()
+    div()
+        .w(scaled(width))
+        .min_w(scaled(width * 0.75))
+        .text_right()
 }
 
 /// A column of amounts, wide enough for "R$ 11.190,20".
@@ -87,5 +95,5 @@ pub(crate) fn margin_cell() -> Div {
 
 /// A column of tags or buttons, `width` wide.
 pub(crate) fn action_cell(width: f32) -> Div {
-    div().w(px(width)).flex_none().flex().justify_end()
+    div().w(scaled(width)).flex_none().flex().justify_end()
 }

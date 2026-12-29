@@ -64,6 +64,7 @@ use crate::promotion_spends;
 use crate::restricted::AppFlags;
 use crate::sales::day_start;
 use crate::short_io;
+use crate::shortcuts;
 use crate::side_by_side::{joined, side_by_side};
 use crate::span::{SpanChanged, SpanPicker};
 use crate::work_context::WorkContext;
@@ -667,6 +668,10 @@ impl AffiliateScreen {
         };
         screen.refresh(window, cx);
         screen
+    }
+
+    pub fn step_tab(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.open(shortcuts::stepped(&AffiliateTab::ALL, self.tab, by), cx);
     }
 
     pub fn open(&mut self, tab: AffiliateTab, cx: &mut Context<Self>) {
@@ -1646,6 +1651,7 @@ impl Render for AffiliateScreen {
                         }
                     })
                 },
+                cx,
             )
             .into_any_element(),
         );

@@ -8,11 +8,26 @@ use std::rc::Rc;
 
 use gpui_kit::component::{Theme, ThemeConfig, ThemeConfigColors};
 use gpui_kit::{App, Global, Hsla, Pixels, SharedString, Window, WindowAppearance, px, rgb};
-use mascate_platform::{ThemeFamily, ThemeMode, UiTheme, UiThemePreference};
+use mascate_platform::{TextSize, ThemeFamily, ThemeMode, UiTheme, UiThemePreference};
 
 use crate::palette::{Palette, Rgb, UiFont, palette};
 
 const MONO_FAMILY: &str = "JetBrains Mono";
+
+/// The size of the text each [`TextSize`] starts from, and with it of every
+/// measure given in `rems`.
+fn base_size(size: TextSize) -> f32 {
+    match size {
+        TextSize::Standard => 16.,
+        TextSize::Large => 18.,
+        TextSize::Larger => 20.,
+    }
+}
+
+/// How many times bigger than standard everything measured by the text is.
+pub fn text_scale(size: TextSize) -> f32 {
+    base_size(size) / base_size(TextSize::Standard)
+}
 
 const MONO_FONTS: [&[u8]; 4] = [
     include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
@@ -44,6 +59,8 @@ pub struct Tokens {
     pub accent_edge: Hsla,
     pub success: Hsla,
     pub danger: Hsla,
+    /// The ring around what has the keyboard's focus.
+    pub focus: Hsla,
     /// Corner radius of controls.
     pub radius: Pixels,
     /// Corner radius of cards and panels.
@@ -71,6 +88,7 @@ impl Tokens {
             accent_edge: color(p.accent_edge),
             success: color(p.success),
             danger: color(p.danger),
+            focus: color(p.focus),
             radius: px(f32::from(p.radius)),
             radius_lg: px(f32::from(p.radius_lg())),
             border_width: px(f32::from(p.border_width)),
@@ -81,6 +99,7 @@ impl Tokens {
 /// The theme on screen and the tokens Mascate paints with besides gpui-kit.
 pub struct Look {
     pub theme: UiTheme,
+    pub text_size: TextSize,
     pub tokens: Tokens,
     /// The platform's interface and monospace families, which base themes
     /// keep (a terminal theme replaces both while it is on).
@@ -110,7 +129,7 @@ fn mode_of(appearance: WindowAppearance) -> ThemeMode {
 
 /// Embeds the terminal font and shows the theme `preference` picks for the
 /// system's current appearance. Call once, after `gpui_kit::init`.
-pub fn init(preference: UiThemePreference, cx: &mut App) {
+pub fn init(preference: UiThemePreference, text_size: TextSize, cx: &mut App) {
     let fonts = MONO_FONTS.iter().map(|&font| Cow::Borrowed(font)).collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         // Terminal themes then fall back to the platform's fonts.
@@ -124,6 +143,7 @@ pub fn init(preference: UiThemePreference, cx: &mut App) {
     let chosen = preference.resolve(mode_of(cx.window_appearance()));
     cx.set_global(Look {
         theme: chosen,
+        text_size,
         tokens: Tokens::new(palette(chosen)),
         system_font,
         system_mono,
@@ -139,6 +159,13 @@ pub fn follow(preference: UiThemePreference, mode: ThemeMode, cx: &mut App) {
     }
 }
 
+/// Writes every screen at `size` from the next frame on.
+pub fn resize_text(size: TextSize, cx: &mut App) {
+    let theme = look(cx).theme;
+    cx.global_mut::<Look>().text_size = size;
+    show(theme, cx);
+}
+
 /// Repaints every window in `theme`.
 fn show(theme: UiTheme, cx: &mut App) {
     let look = cx.global_mut::<Look>();
@@ -148,6 +175,7 @@ fn show(theme: UiTheme, cx: &mut App) {
         theme,
         look.system_font.clone(),
         look.system_mono.clone(),
+        look.text_size,
     ));
     // `update` re-syncs gpui-kit's token copies and refreshes every window.
     Theme::update(cx, |gpui_theme| gpui_theme.apply_config(&config));
@@ -158,7 +186,12 @@ fn hex(value: Rgb) -> Option<SharedString> {
 }
 
 /// The gpui-kit theme for `theme`: the palette on gpui-kit's keys.
-fn config(theme: UiTheme, system_font: SharedString, system_mono: SharedString) -> ThemeConfig {
+fn config(
+    theme: UiTheme,
+    system_font: SharedString,
+    system_mono: SharedString,
+    text_size: TextSize,
+) -> ThemeConfig {
     let p = palette(theme);
     let terminal = theme.family() == ThemeFamily::Terminal;
     let (font, mono) = match p.font {
@@ -172,10 +205,10 @@ fn config(theme: UiTheme, system_font: SharedString, system_mono: SharedString) 
             ThemeMode::Light => gpui_kit::component::ThemeMode::Light,
             ThemeMode::Dark => gpui_kit::component::ThemeMode::Dark,
         },
-        font_size: None,
+        font_size: Some(base_size(text_size)),
         font_family: Some(font),
         mono_font_family: Some(mono),
-        mono_font_size: None,
+        mono_font_size: Some(13. * text_scale(text_size)),
         radius: Some(usize::from(p.radius)),
         radius_lg: Some(usize::from(p.radius_lg())),
         // Soft shadows only lift light base cards; terminal and dark themes

@@ -1,5 +1,5 @@
 //! Lists that grow with use, such as Orders, drawing only the rows on
-//! screen (#260). The list takes its whole height inside the screen that
+//! screen and one out of sight on each side (#260, #266). The list takes its whole height inside the screen that
 //! scrolls it, so what comes before and after it scrolls along, and rows
 //! may have any height: one is measured each time it shows, and one not
 //! shown yet counts as high as the others are on average.
@@ -44,6 +44,17 @@ impl<K: Eq + Hash> Heights<K> {
 /// The height of a list of rows `heights` high, `gap` apart.
 fn total(heights: &[Pixels], gap: Pixels) -> Pixels {
     heights.iter().copied().sum::<Pixels>() + gap * heights.len().saturating_sub(1) as f32
+}
+
+/// Where drawing starts: one row before the first on screen, so that Shift+Tab
+/// has a row to go back to (#266), as the one past the last gives Tab a row
+/// to go on to.
+fn first_drawn(heights: &[Pixels], gap: Pixels, above: Pixels) -> (usize, Pixels) {
+    let (first, top) = first_shown(heights, gap, above);
+    match first.checked_sub(1) {
+        Some(before) if first < heights.len() => (before, top - heights[before] - gap),
+        _ => (first, top),
+    }
 }
 
 /// The first row that reaches below `above`, counted from the top of the
@@ -159,16 +170,18 @@ impl<K: Clone + Eq + Hash + 'static> Element for LongListRows<K> {
             on_screen.bottom() - bounds.top(),
         );
         let heights = self.heights.borrow().of(&self.rows);
-        let (first, mut at) = first_shown(&heights, self.gap, top);
+        let (first, mut at) = first_drawn(&heights, self.gap, top);
         let space = size(
             AvailableSpace::Definite(bounds.size.width),
             AvailableSpace::MinContent,
         );
         let mut shown = Vec::new();
+        let mut past = false;
         for index in first..self.rows.len() {
-            if at >= bottom {
+            if past {
                 break;
             }
+            past = at >= bottom;
             let row = (self.row)(index, cx);
             let mut row = v_flex().w(bounds.size.width).child(row).into_any_element();
             let height = row.layout_as_root(space, window, cx).height;
@@ -253,6 +266,17 @@ mod tests {
         assert_eq!(total(&[], GAP), px(0.));
         assert_eq!(total(&[px(40.)], GAP), px(40.));
         assert_eq!(total(&[px(40.), px(60.), px(20.)], GAP), px(140.));
+    }
+
+    #[test]
+    fn a_row_out_of_sight_is_drawn_on_each_side_for_the_keyboard() {
+        let heights = [px(40.), px(60.), px(20.)];
+
+        assert_eq!(first_drawn(&heights, GAP, px(-200.)), (0, px(0.)));
+        assert_eq!(first_drawn(&heights, GAP, px(40.)), (0, px(0.)));
+        assert_eq!(first_drawn(&heights, GAP, px(110.)), (1, px(50.)));
+        // Scrolled past the list, none of it is on the way to anywhere.
+        assert_eq!(first_drawn(&heights, GAP, px(500.)).0, 3);
     }
 
     #[test]

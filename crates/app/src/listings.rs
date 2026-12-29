@@ -48,6 +48,7 @@ use crate::forms::{
     ChannelLine, Outcome, Picker, amount_text, channel_report, input, notice, percent_text, picker,
     refill,
 };
+use crate::keyboard;
 use crate::kit;
 use crate::layout;
 use crate::list_filter::{Findable, ListFilter};
@@ -310,6 +311,11 @@ pub struct ListingsScreen {
 impl EventEmitter<OpenProduct> for ListingsScreen {}
 
 impl ListingsScreen {
+    /// Takes the keyboard to the list's search.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter.focus(window, cx);
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let simulator = Simulator::new(window, cx);
         // The simulator's margin follows every keystroke.
@@ -1828,19 +1834,21 @@ impl ListingsScreen {
                     .text_color(t.text2)
                     .child(div().min_w_0().child(facts.join(" · ")))
                     .children(listed.link.clone().map(|link| {
-                        div()
-                            .id(gpui_kit::SharedString::from(format!("open-{id}")))
-                            .flex()
-                            .gap_1()
-                            .items_center()
-                            .text_color(t.accent_text)
-                            .cursor_pointer()
-                            .child(format!("Abrir {}", sales_channels::on(listing.channel)))
-                            .child(
-                                gpui_kit::component::Icon::new(IconName::ExternalLink)
-                                    .size(px(12.)),
-                            )
-                            .on_click(move |_, _, cx| cx.open_url(&link))
+                        keyboard::stop(
+                            div()
+                                .id(gpui_kit::SharedString::from(format!("open-{id}")))
+                                .flex()
+                                .gap_1()
+                                .items_center()
+                                .text_color(t.accent_text)
+                                .cursor_pointer()
+                                .child(format!("Abrir {}", sales_channels::on(listing.channel)))
+                                .child(
+                                    gpui_kit::component::Icon::new(IconName::ExternalLink)
+                                        .size(px(12.)),
+                                )
+                                .on_click(move |_, _, cx| cx.open_url(&link)),
+                        )
                     })),
             )
             .children(

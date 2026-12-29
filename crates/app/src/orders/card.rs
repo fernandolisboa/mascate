@@ -17,6 +17,7 @@ use super::{OrdersScreen, asks_to_buy, due_tag, on_order_text, sold_text};
 use crate::appearance::{Tokens, look};
 use crate::catalog;
 use crate::destination;
+use crate::keyboard;
 use crate::kit;
 use crate::purchases::{BuyForSale, units_text};
 use crate::sales;
@@ -83,69 +84,71 @@ impl OrdersScreen {
                 .text_color(sales::margin_ink(margin, &t))
                 .child(sales::margin_line(margin))
         });
-        h_flex()
-            .id(("order", index))
-            // Out to the card's edges and back, so its padding opens it too.
-            .m_neg_3()
-            .p_3()
-            .gap_3()
-            .items_center()
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.open.remove(&id) {
-                    this.open.insert(id);
-                }
-                cx.notify();
-            }))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .truncate()
-                            .child(sold_text(order)),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap_x_2()
-                            .gap_y_1()
-                            .items_center()
-                            .child(kit::tag(order.channel.name(), t.text2, cx))
-                            .child(kit::tag(status, ink, cx))
-                            .children(due.map(|(text, ink)| kit::tag(text, ink, cx)))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(t.text2)
-                                    .child(facts.join(" · ")),
-                            ),
-                    ),
-            )
-            .child(
-                v_flex()
+        keyboard::stop(
+            h_flex()
+                .id(("order", index))
+                // Out to the card's edges and back, so its padding opens it too.
+                .m_neg_3()
+                .p_3()
+                .gap_3()
+                .items_center()
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.open.remove(&id) {
+                        this.open.insert(id);
+                    }
+                    cx.notify();
+                }))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .truncate()
+                                .child(sold_text(order)),
+                        )
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_x_2()
+                                .gap_y_1()
+                                .items_center()
+                                .child(kit::tag(order.channel.name(), t.text2, cx))
+                                .child(kit::tag(status, ink, cx))
+                                .children(due.map(|(text, ink)| kit::tag(text, ink, cx)))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .text_color(t.text2)
+                                        .child(facts.join(" · ")),
+                                ),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .flex_none()
+                        .items_end()
+                        .gap_1()
+                        .child(div().font_medium().child(sold.total.to_pt_br()))
+                        .children(margin),
+                )
+                .child(
+                    Icon::new(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size(px(16.))
                     .flex_none()
-                    .items_end()
-                    .gap_1()
-                    .child(div().font_medium().child(sold.total.to_pt_br()))
-                    .children(margin),
-            )
-            .child(
-                Icon::new(if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .size(px(16.))
-                .flex_none()
-                .text_color(t.text2),
-            )
-            .into_any_element()
+                    .text_color(t.text2),
+                ),
+        )
+        .into_any_element()
     }
 
     /// Who bought it and where it goes, with the cart it came in.

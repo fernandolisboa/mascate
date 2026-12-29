@@ -22,6 +22,7 @@ use crate::crawler_search::CrawlerSearch;
 use crate::crawlers::crawlers;
 use crate::destination;
 use crate::forms::{Choice, Outcome, Picker, input, notice, picker, refill};
+use crate::keyboard;
 use crate::kit;
 use crate::layout;
 use crate::long_list::LongList;
@@ -725,7 +726,7 @@ impl OffersScreen {
                                 offer.supplier.name,
                                 day(offer.observed_at)
                             )))
-                            .child(
+                            .child(keyboard::stop(
                                 div()
                                     .id(("offer-link", index))
                                     .text_xs()
@@ -734,7 +735,7 @@ impl OffersScreen {
                                     .cursor_pointer()
                                     .child(link.clone())
                                     .on_click(move |_, _, cx| cx.open_url(&link)),
-                            ),
+                            )),
                     )
                     .child(
                         v_flex()

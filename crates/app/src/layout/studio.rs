@@ -11,6 +11,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, div, px};
 
 use crate::appearance::look;
+use crate::keyboard;
 use crate::parts::{AppState, Navigation, Place, ScreenParts};
 
 pub(super) fn shell(navigation: Navigation, screen: AnyElement, cx: &App) -> AnyElement {
@@ -30,7 +31,7 @@ fn tabs(nav: &Navigation, cx: &App) -> AnyElement {
     let tab = |place: Place| {
         let pick = Rc::clone(&nav.on_pick);
         let selected = place == nav.current;
-        h_flex()
+        let tab = h_flex()
             .id(("tab", place as usize))
             .gap_1p5()
             .px_2p5()
@@ -53,7 +54,8 @@ fn tabs(nav: &Navigation, cx: &App) -> AnyElement {
             })
             .child(Icon::new(place.icon()).size(px(14.)))
             .child(place.name())
-            .on_click(move |_, window, cx| pick(place, window, cx))
+            .on_click(move |_, window, cx| pick(place, window, cx));
+        keyboard::stop(tab)
     };
     // Sixteen places as tabs need more than a window's width, so each area
     // folds into a menu of its places; the one holding the current place
@@ -189,7 +191,8 @@ pub(super) fn screen(parts: ScreenParts, cx: &App) -> AnyElement {
                 )
                 .children(parts.actions),
         )
-        .child(
+        .child(keyboard::follow_focus(
+            "studio-follow",
             v_flex()
                 .id("studio-screen")
                 .flex_1()
@@ -199,6 +202,6 @@ pub(super) fn screen(parts: ScreenParts, cx: &App) -> AnyElement {
                 .gap_3()
                 .children(parts.notices)
                 .children(parts.content),
-        )
+        ))
         .into_any_element()
 }

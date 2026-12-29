@@ -11,18 +11,21 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, ClickEvent, Entity, Hsla, MouseButton, Pixels, SharedString, Subscription, Window,
-    div, px,
+    AnyElement, App, ClickEvent, Div, Entity, Hsla, MouseButton, Pixels, SharedString,
+    Subscription, Window, div, px,
 };
 use mascate_integrations::Connection;
-use mascate_platform::{Appearance, LayoutId, ThemeFamily, ThemeMode, UiTheme, UiThemePreference};
+use mascate_platform::{
+    Appearance, LayoutId, TextSize, ThemeFamily, ThemeMode, UiTheme, UiThemePreference,
+};
 
 use crate::ad_campaigns::AdsSettingsSection;
-use crate::appearance::{self, color, look};
+use crate::appearance::{self, color, look, text_scale};
 use crate::backups::BackupSection;
 use crate::connections::{ConnectionsSection, connection_name};
 use crate::error_log::ErrorLogSection;
 use crate::finance::FinanceSection;
+use crate::keyboard;
 use crate::kit;
 use crate::layout;
 use crate::listing_copy::CopySettingsSection;
@@ -33,6 +36,8 @@ use crate::preferences;
 use crate::pricing::PricingSection;
 use crate::restricted::RestrictedFeaturesSection;
 use crate::sales_channels::ChannelRankingSection;
+use crate::shortcuts::{self, SHORTCUTS};
+use crate::table::scaled;
 use crate::updates::UpdatesSection;
 
 fn theme_name(theme: UiTheme) -> &'static str {
@@ -103,6 +108,42 @@ fn theme_choices(mode: ThemeMode) -> SearchableVec<ThemeChoice> {
             })
             .collect::<Vec<_>>(),
     )
+}
+
+fn text_size_name(size: TextSize) -> &'static str {
+    match size {
+        TextSize::Standard => "Padrão",
+        TextSize::Large => "Grande",
+        TextSize::Larger => "Maior",
+    }
+}
+
+/// Every shortcut: its keys and what they do.
+fn shortcut_list(cx: &App) -> Div {
+    let t = look(cx).tokens;
+    let line = |keys: String, what: String| {
+        h_flex()
+            .gap_3()
+            .items_start()
+            .child(div().flex_none().w(scaled(140.)).font_medium().child(keys))
+            .child(div().min_w_0().text_color(t.text2).child(what))
+    };
+    v_flex()
+        .gap_1()
+        .text_sm()
+        .child(line(
+            "Tab, Shift+Tab".into(),
+            "Andar pelo menu, pelas abas, pelas linhas e pelos botões".into(),
+        ))
+        .child(line(
+            "Enter, Espaço".into(),
+            "Abrir o que está marcado".into(),
+        ))
+        .children(
+            SHORTCUTS
+                .into_iter()
+                .map(|(keys, command)| line(shortcuts::label(keys), command.name())),
+        )
 }
 
 /// The narrowest window where every tab fits at its usual size.
@@ -283,6 +324,10 @@ impl SettingsScreen {
         }
     }
 
+    pub fn step_tab(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.open(shortcuts::stepped(&SettingsTab::ALL, self.tab, by), cx);
+    }
+
     /// Shows `tab`, asked from another screen.
     pub fn open(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         self.tab = tab;
@@ -350,6 +395,42 @@ impl SettingsScreen {
         layout::show(layout, cx);
     }
 
+    /// Writes the app at `size`, as picked here or by a shortcut.
+    pub fn set_text_size(&mut self, size: TextSize, cx: &mut Context<Self>) {
+        let saved = preferences::appearance(cx);
+        if size == saved.text_size {
+            return;
+        }
+        self.save(
+            Appearance {
+                text_size: size,
+                ..saved
+            },
+            cx,
+        );
+        appearance::resize_text(size, cx);
+    }
+
+    fn text_size_choice(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = preferences::appearance(cx).text_size;
+        h_flex()
+            .flex_wrap()
+            .gap_2()
+            .children(TextSize::ALL.into_iter().map(|size| {
+                Button::new(("text-size", size as usize))
+                    .label(text_size_name(size))
+                    .small()
+                    .map(|button| {
+                        if size == chosen {
+                            button.primary()
+                        } else {
+                            button.outline()
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_text_size(size, cx)))
+            }))
+    }
+
     fn save(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
         self.error = None;
         self.saves += 1;
@@ -408,46 +489,50 @@ impl SettingsScreen {
                 )
         };
 
-        let follow = option(
-            "theme-follow",
-            following,
-            "Seguir o sistema",
-            "Muda entre um tema claro e um escuro junto com o Windows ou o Linux.",
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.set_theme(this.following(), window, cx);
-        }))
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_2()
-                // Opening a picker is not a click on the row: from a fixed
-                // theme it would switch to following the system at once.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(div().text_sm().text_color(t.text2).child("Claro"))
-                .child(
-                    div()
-                        .w(px(240.))
-                        .child(Select::new(&self.light_theme).small()),
-                )
-                .child(div().text_sm().text_color(t.text2).child("Escuro"))
-                .child(
-                    div()
-                        .w(px(240.))
-                        .child(Select::new(&self.dark_theme).small()),
-                ),
+        let follow = keyboard::stop(
+            option(
+                "theme-follow",
+                following,
+                "Seguir o sistema",
+                "Muda entre um tema claro e um escuro junto com o Windows ou o Linux.",
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.set_theme(this.following(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    // Opening a picker is not a click on the row: from a fixed
+                    // theme it would switch to following the system at once.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(div().text_sm().text_color(t.text2).child("Claro"))
+                    .child(
+                        div()
+                            .w(px(240.))
+                            .child(Select::new(&self.light_theme).small()),
+                    )
+                    .child(div().text_sm().text_color(t.text2).child("Escuro"))
+                    .child(
+                        div()
+                            .w(px(240.))
+                            .child(Select::new(&self.dark_theme).small()),
+                    ),
+            ),
         );
 
-        let always = option(
-            "theme-fixed",
-            !following,
-            "Sempre o mesmo tema",
-            "Escolha um dos temas abaixo.",
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            let current = look(cx).theme;
-            this.set_theme(UiThemePreference::Fixed(current), window, cx);
-        }));
+        let always = keyboard::stop(
+            option(
+                "theme-fixed",
+                !following,
+                "Sempre o mesmo tema",
+                "Escolha um dos temas abaixo.",
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                let current = look(cx).theme;
+                this.set_theme(UiThemePreference::Fixed(current), window, cx);
+            })),
+        );
 
         v_flex()
             .gap_3()
@@ -460,10 +545,16 @@ impl SettingsScreen {
                     .children(layouts),
             )
             .child(div().h_2())
+            .child(kit::section_heading("Tamanho do texto"))
+            .child(self.text_size_choice(cx))
+            .child(div().h_2())
             .child(kit::section_heading("Tema"))
             .child(follow)
             .child(always)
             .child(h_flex().flex_wrap().gap_3().children(cards))
+            .child(div().h_2())
+            .child(kit::section_heading("Atalhos do teclado"))
+            .child(shortcut_list(cx))
             .into_any_element()
     }
 
@@ -525,41 +616,45 @@ impl SettingsScreen {
                 .child(block(t.surface).w_full().h(px(6.)))
                 .into_any_element(),
         };
-        v_flex()
-            .id(("layout-card", layout as usize))
-            .w(px(260.))
-            .overflow_hidden()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(if chosen { t.accent } else { t.frame })
-            .when(chosen, |card| card.border_2())
-            .bg(t.surface)
-            .cursor_pointer()
-            .hover(|card| card.border_color(t.accent_edge))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_layout(layout, cx)))
-            .child(div().h(px(84.)).p_2().bg(t.app).child(sketch))
-            .child(
-                v_flex()
-                    .px_2p5()
-                    .py_2()
-                    .gap_0p5()
-                    .border_t_1()
-                    .border_color(t.border)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(kit::radio(chosen, cx))
-                            .child(div().text_sm().font_medium().child(layout_name(layout))),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(t.text2)
-                            .child(layout_description(layout)),
-                    ),
-            )
-            .into_any_element()
+        keyboard::stop(
+            v_flex()
+                .id(("layout-card", layout as usize))
+                .w(px(260.))
+                .overflow_hidden()
+                .rounded(t.radius_lg)
+                .border(t.border_width)
+                .border_color(if chosen { t.accent } else { t.frame })
+                .when(chosen, |card| card.border_2())
+                .bg(t.surface)
+                .cursor_pointer()
+                .hover(|card| card.border_color(t.accent_edge))
+                .on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.set_layout(layout, cx)),
+                )
+                .child(div().h(px(84.)).p_2().bg(t.app).child(sketch))
+                .child(
+                    v_flex()
+                        .px_2p5()
+                        .py_2()
+                        .gap_0p5()
+                        .border_t_1()
+                        .border_color(t.border)
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(kit::radio(chosen, cx))
+                                .child(div().text_sm().font_medium().child(layout_name(layout))),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(t.text2)
+                                .child(layout_description(layout)),
+                        ),
+                ),
+        )
+        .into_any_element()
     }
 
     /// A theme in its own colors: a small preview, its name and kind, and
@@ -622,52 +717,54 @@ impl SettingsScreen {
         } else {
             "AA"
         };
-        v_flex()
-            .id(("theme-card", theme as usize))
-            .w(px(186.))
-            .overflow_hidden()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(if chosen { t.accent } else { t.frame })
-            .when(chosen, |card| card.border_2())
-            .bg(t.surface)
-            .cursor_pointer()
-            .hover(|card| card.border_color(t.accent_edge))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.set_theme(UiThemePreference::Fixed(theme), window, cx)
-            }))
-            .child(preview)
-            .child(
-                v_flex()
-                    .px_2p5()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(t.border)
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(theme_name(theme)),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .justify_between()
-                            .child(div().text_xs().text_color(t.text2).child(theme_kind(theme)))
-                            .child(
-                                h_flex()
-                                    .gap_0p5()
-                                    .text_xs()
-                                    .text_color(t.success)
-                                    .child(Icon::new(IconName::Check).size(px(12.)))
-                                    .child(level),
-                            ),
-                    ),
-            )
-            .into_any_element()
+        keyboard::stop(
+            v_flex()
+                .id(("theme-card", theme as usize))
+                .w(px(186.))
+                .overflow_hidden()
+                .rounded(t.radius_lg)
+                .border(t.border_width)
+                .border_color(if chosen { t.accent } else { t.frame })
+                .when(chosen, |card| card.border_2())
+                .bg(t.surface)
+                .cursor_pointer()
+                .hover(|card| card.border_color(t.accent_edge))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.set_theme(UiThemePreference::Fixed(theme), window, cx)
+                }))
+                .child(preview)
+                .child(
+                    v_flex()
+                        .px_2p5()
+                        .py_2()
+                        .border_t_1()
+                        .border_color(t.border)
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(theme_name(theme)),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .justify_between()
+                                .child(div().text_xs().text_color(t.text2).child(theme_kind(theme)))
+                                .child(
+                                    h_flex()
+                                        .gap_0p5()
+                                        .text_xs()
+                                        .text_color(t.success)
+                                        .child(Icon::new(IconName::Check).size(px(12.)))
+                                        .child(level),
+                                ),
+                        ),
+                ),
+        )
+        .into_any_element()
     }
 }
 
@@ -736,10 +833,12 @@ impl Render for SettingsScreen {
                         }
                     })
                 },
+                cx,
             )
-            .when(window.viewport_size().width < ROOMY_TABS, |tabs| {
-                tabs.xsmall()
-            })
+            .when(
+                window.viewport_size().width < ROOMY_TABS * text_scale(look(cx).text_size),
+                |tabs| tabs.xsmall(),
+            )
             .into_any_element(),
         );
         let heads = self.tab.heads_sections();

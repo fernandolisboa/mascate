@@ -34,6 +34,7 @@ use crate::low_stock;
 use crate::parts::ScreenParts;
 use crate::purchases::{self, units_text};
 use crate::stock_mirror;
+use crate::table::scaled;
 use crate::table::{count_cell, money_cell, table_heading, table_row, with_figures};
 
 use list::{StockRow, StockSituation};
@@ -94,6 +95,11 @@ pub struct StockScreen {
 }
 
 impl StockScreen {
+    /// Takes the keyboard to the list's search.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter.focus(window, cx);
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut screen = Self {
             shown: None,
@@ -606,7 +612,7 @@ impl StockScreen {
 
 /// The column of a movement's day.
 fn day_cell() -> Div {
-    div().w(px(90.)).flex_none()
+    div().w(scaled(90.)).flex_none()
 }
 
 /// The least room for a Product's name beside its balances.

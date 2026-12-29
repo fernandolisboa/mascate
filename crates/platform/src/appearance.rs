@@ -271,15 +271,64 @@ impl FromStr for LayoutId {
     }
 }
 
+/// How big the text is, with the space around it. What the owner picks
+/// for comfort, on top of the system's own scaling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextSize {
+    #[default]
+    Standard,
+    Large,
+    Larger,
+}
+
+impl TextSize {
+    pub const ALL: [TextSize; 3] = [TextSize::Standard, TextSize::Large, TextSize::Larger];
+
+    /// Stable code, used in storage.
+    pub fn code(self) -> &'static str {
+        match self {
+            TextSize::Standard => "standard",
+            TextSize::Large => "large",
+            TextSize::Larger => "larger",
+        }
+    }
+
+    /// Reads the stored form; a size this version does not know gives the
+    /// default.
+    pub fn from_code_or_default(code: &str) -> Self {
+        TextSize::ALL
+            .into_iter()
+            .find(|size| size.code() == code)
+            .unwrap_or_default()
+    }
+
+    /// The next size up, or this one when it is the largest.
+    pub fn up(self) -> Self {
+        match self {
+            TextSize::Standard => TextSize::Large,
+            TextSize::Large | TextSize::Larger => TextSize::Larger,
+        }
+    }
+
+    /// The next size down, or this one when it is the smallest.
+    pub fn down(self) -> Self {
+        match self {
+            TextSize::Larger => TextSize::Large,
+            TextSize::Large | TextSize::Standard => TextSize::Standard,
+        }
+    }
+}
+
 /// The owner's interface choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Appearance {
     pub theme: UiThemePreference,
     pub layout: LayoutId,
+    pub text_size: TextSize,
 }
 
 const TABLE: &str = "platform_appearance";
-const COLUMNS: &[&str] = &["theme", "layout"];
+const COLUMNS: &[&str] = &["theme", "layout", "text_size"];
 
 pub(crate) const CREATE_APPEARANCE: Migration = Migration {
     version: 1,
@@ -295,6 +344,14 @@ pub(crate) const CREATE_APPEARANCE: Migration = Migration {
     );",
 };
 
+pub(crate) const ADD_TEXT_SIZE: Migration = Migration {
+    version: 9,
+    name: "add the text size to the appearance",
+    risky: false,
+    sql: "ALTER TABLE platform_appearance
+          ADD COLUMN text_size TEXT NOT NULL DEFAULT 'standard';",
+};
+
 /// The saved appearance, or the default before anything was saved.
 pub async fn load_appearance(database: &Database) -> Result<Appearance, libsql::Error> {
     let Some(row) = single_row::load(database.connection(), TABLE, COLUMNS).await? else {
@@ -303,6 +360,7 @@ pub async fn load_appearance(database: &Database) -> Result<Appearance, libsql::
     Ok(Appearance {
         theme: UiThemePreference::from_code_or_default(&row.get::<String>(0)?),
         layout: LayoutId::from_code_or_default(&row.get::<String>(1)?),
+        text_size: TextSize::from_code_or_default(&row.get::<String>(2)?),
     })
 }
 
@@ -322,6 +380,7 @@ pub async fn save_appearance(
         vec![
             Value::Text(appearance.theme.code()),
             Value::Text(appearance.layout.code().into()),
+            Value::Text(appearance.text_size.code().into()),
         ],
     )
     .await

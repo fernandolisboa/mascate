@@ -7,8 +7,10 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Pixels, Window, div, px};
 
-use crate::appearance::look;
+use crate::appearance::{look, text_scale};
+use crate::keyboard;
 use crate::parts::{Navigation, Place, ScreenParts};
+use crate::table::scaled;
 
 /// The height of a line of the sidebar, a place or a heading, with room
 /// around it, and what the sidebar and the title bar take besides them.
@@ -18,8 +20,8 @@ const AROUND_LINES: Pixels = px(64.);
 /// Whether `lines` of the sidebar fit with room around them in a window
 /// `height` tall. Closer together, every place shows in the window the app
 /// first opens, instead of the last ones waiting under a scroll.
-fn fits_roomy(lines: usize, height: Pixels) -> bool {
-    ROOMY_LINE * lines + AROUND_LINES <= height
+fn fits_roomy(lines: usize, height: Pixels, scale: f32) -> bool {
+    (ROOMY_LINE * lines + AROUND_LINES) * scale <= height
 }
 
 pub(super) fn shell(
@@ -55,11 +57,11 @@ fn sidebar(nav: Navigation, height: Pixels, cx: &App) -> AnyElement {
             .iter()
             .map(|(name, places)| places.len() + usize::from(name.is_some()))
             .sum::<usize>();
-    let roomy = fits_roomy(lines, height);
+    let roomy = fits_roomy(lines, height, text_scale(look(cx).text_size));
     let row = |place: Place| {
         let pick = Rc::clone(&nav.on_pick);
         let selected = place == nav.current;
-        h_flex()
+        let row = h_flex()
             .id(("nav", place as usize))
             .gap_2()
             .px_2()
@@ -81,7 +83,8 @@ fn sidebar(nav: Navigation, height: Pixels, cx: &App) -> AnyElement {
                     .text_color(if selected { t.accent_text } else { t.text2 }),
             )
             .child(div().flex_1().min_w_0().truncate().child(place.name()))
-            .on_click(move |_, window, cx| pick(place, window, cx))
+            .on_click(move |_, window, cx| pick(place, window, cx));
+        keyboard::stop(row)
     };
 
     let groups = groups.into_iter().map(|(name, places)| {
@@ -107,21 +110,22 @@ fn sidebar(nav: Navigation, height: Pixels, cx: &App) -> AnyElement {
 
     v_flex()
         .flex_none()
-        .w(px(216.))
+        .w(scaled(216.))
         .h_full()
         .p_2p5()
         .bg(t.surface)
         .border_r(t.border_width)
         .border_color(t.border)
         // A short window scrolls the places and keeps Settings at the foot.
-        .child(
+        .child(keyboard::follow_focus(
+            "nav-follow",
             v_flex()
                 .id("nav-places")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
                 .children(groups),
-        )
+        ))
         .child(
             v_flex()
                 .gap_0p5()
@@ -135,7 +139,7 @@ fn sidebar(nav: Navigation, height: Pixels, cx: &App) -> AnyElement {
 
 pub(super) fn screen(parts: ScreenParts, cx: &App) -> AnyElement {
     let t = look(cx).tokens;
-    v_flex()
+    let page = v_flex()
         .id("workspace-screen")
         .size_full()
         .overflow_y_scroll()
@@ -159,8 +163,8 @@ pub(super) fn screen(parts: ScreenParts, cx: &App) -> AnyElement {
                 .children(parts.actions),
         )
         .children(parts.notices)
-        .children(parts.content)
-        .into_any_element()
+        .children(parts.content);
+    keyboard::follow_focus("workspace-follow", page).into_any_element()
 }
 
 #[cfg(test)]
@@ -175,12 +179,13 @@ mod tests {
                 .map(|group| group.places.len() + usize::from(group.name.is_some()))
                 .sum::<usize>();
 
-        assert!(!fits_roomy(every_line, px(720.)));
-        assert!(fits_roomy(every_line, px(1000.)));
+        assert!(!fits_roomy(every_line, px(720.), 1.));
+        assert!(fits_roomy(every_line, px(1000.), 1.));
+        assert!(!fits_roomy(every_line, px(1000.), 1.25));
     }
 
     #[test]
     fn a_context_with_few_places_keeps_its_room() {
-        assert!(fits_roomy(10, px(720.)));
+        assert!(fits_roomy(10, px(720.), 1.));
     }
 }
