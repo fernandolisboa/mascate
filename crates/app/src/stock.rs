@@ -21,6 +21,7 @@ use mascate_kernel::{Money, RecordId};
 
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day};
+use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
@@ -782,7 +783,7 @@ pub fn inventory_failure(error: &InventoryError) -> String {
                 .into()
         }
         InventoryError::Unreadable(_) | InventoryError::Sql(_) => {
-            format!("Não consegui ler ou gravar o estoque: {error}")
+            failures::technical("Não consegui ler ou gravar o estoque", &error)
         }
     }
 }

@@ -23,6 +23,7 @@ use mascate_platform::{
 use crate::appearance::look;
 use crate::catalog::catalog;
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{self, Outcome};
 use crate::kit;
 use crate::merge_import::{self, MergeFailed};
@@ -99,7 +100,7 @@ fn when(backup: &Backup) -> String {
 }
 
 fn backup_failed(error: BackupError) -> String {
-    format!("Não consegui fazer o Backup: {error}")
+    failures::technical("Não consegui fazer o Backup", &error)
 }
 
 /// Why `action` refused a file the Restore's check turned down; `Err` when
@@ -129,22 +130,24 @@ fn restore_refused(error: RestoreError) -> String {
 fn merge_refused(error: MergeError, action: &str) -> String {
     match error {
         MergeError::Refused(error) => file_refused(error, action)
-            .unwrap_or_else(|error| format!("Não consegui ler o outro banco: {error}")),
+            .unwrap_or_else(|error| failures::technical("Não consegui ler o outro banco", &error)),
         MergeError::OwnDatabase(_) => {
             "Esse arquivo é o próprio banco do app; escolha o do outro computador.".to_string()
         }
-        MergeError::Backup(error) => {
-            format!("Não consegui fazer o Backup antes de mesclar, então nada mudou: {error}")
-        }
-        error => format!("Não consegui {action}: {error}"),
+        MergeError::Backup(error) => failures::technical(
+            "Não consegui fazer o Backup antes de mesclar, então nada mudou",
+            &error,
+        ),
+        error => failures::technical(&format!("Não consegui {action}"), &error),
     }
 }
 
 fn merge_failed(failed: MergeFailed) -> String {
     match failed {
-        MergeFailed::Products(error) => {
-            format!("Não consegui ler os produtos antes de mesclar, então nada mudou: {error}")
-        }
+        MergeFailed::Products(error) => failures::technical(
+            "Não consegui ler os produtos antes de mesclar, então nada mudou",
+            &error,
+        ),
         MergeFailed::Merge(error @ (MergeError::Refused(_) | MergeError::Backup(_))) => {
             merge_refused(error, "mesclar")
         }
@@ -257,7 +260,8 @@ impl BackupSection {
                     Ok(merges) => this.merges = merges,
                     Err(error) => {
                         this.outcome = Some(Outcome::Failed(
-                            format!("Não consegui ler as mesclagens feitas: {error}").into(),
+                            failures::technical("Não consegui ler as mesclagens feitas", &error)
+                                .into(),
                         ));
                     }
                 }
@@ -310,7 +314,8 @@ impl BackupSection {
                     Ok(listed) => this.newest = listed.into_iter().next(),
                     Err(error) => {
                         this.outcome = Some(Outcome::Failed(
-                            format!("Não consegui ler a pasta de Backups: {error}").into(),
+                            failures::technical("Não consegui ler a pasta de Backups", &error)
+                                .into(),
                         ));
                     }
                 }
@@ -331,10 +336,9 @@ impl BackupSection {
         cx.global_mut::<AppBackups>().settings = settings.clone();
         let saving = self.saves.save(
             async move {
-                backups
-                    .save_settings(&settings)
-                    .await
-                    .map_err(|error| format!("Não consegui salvar as opções de Backup: {error}"))
+                backups.save_settings(&settings).await.map_err(|error| {
+                    failures::technical("Não consegui salvar as opções de Backup", &error)
+                })
             },
             cx.background_executor(),
         );
@@ -382,7 +386,8 @@ impl BackupSection {
                 }
                 Ok(Err(error)) => {
                     this.outcome = Some(Outcome::Failed(
-                        format!("Não consegui abrir o seletor de pastas: {error}").into(),
+                        failures::technical("Não consegui abrir o seletor de pastas", &error)
+                            .into(),
                     ));
                     cx.notify();
                 }
@@ -418,12 +423,12 @@ impl BackupSection {
                                 "Esse arquivo é o próprio banco do app; escolha outro nome."
                                     .to_string()
                             }
-                            error => format!("Não consegui exportar: {error}"),
+                            error => failures::technical("Não consegui exportar", &error),
                         })
                 }),
                 Ok(Err(error)) => {
                     this.outcome = Some(Outcome::Failed(
-                        format!("Não consegui abrir a janela de salvar: {error}").into(),
+                        failures::technical("Não consegui abrir a janela de salvar", &error).into(),
                     ));
                     cx.notify();
                 }
@@ -450,7 +455,8 @@ impl BackupSection {
                 }
                 Ok(Err(error)) => {
                     this.outcome = Some(Outcome::Failed(
-                        format!("Não consegui abrir o seletor de arquivos: {error}").into(),
+                        failures::technical("Não consegui abrir o seletor de arquivos", &error)
+                            .into(),
                     ));
                     cx.notify();
                 }
@@ -475,7 +481,8 @@ impl BackupSection {
                 }
                 Ok(Err(error)) => {
                     this.outcome = Some(Outcome::Failed(
-                        format!("Não consegui abrir o seletor de arquivos: {error}").into(),
+                        failures::technical("Não consegui abrir o seletor de arquivos", &error)
+                            .into(),
                     ));
                     cx.notify();
                 }

@@ -24,7 +24,7 @@ use mascate_affiliate::{
 use mascate_kernel::{ChannelSpend, RecordId, channel_day};
 use mascate_marketing::{ChannelKind, OfferPost, PostStatus, PromotionChannel, PromotionSpend};
 
-use crate::affiliate::{CommissionChanges, affiliate};
+use crate::affiliate::{self, CommissionChanges, affiliate};
 use crate::affiliate_links::{
     AffiliateLinkCreated, AffiliateLinksSection, LinkFocus, ProgramAdded, tagger,
 };
@@ -35,14 +35,14 @@ use crate::commission_dashboard::{figure, money_text, pause_text, profit_ink, ro
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
-use crate::offer_posts::{OfferPostsSection, PostChanges, StartPost, offer_posts};
+use crate::offer_posts::{OfferPostsSection, PostChanges, StartPost, offer_posts, post_failure};
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::promotion_channels::{
-    ChannelChanges, failure as channel_failure, kind_note, promotion_channels, typed_channel,
+    self, ChannelChanges, failure as channel_failure, kind_note, promotion_channels, typed_channel,
 };
 use crate::promotion_rules::PromotionRulesSection;
-use crate::promotion_spends::{SpendChanges, SpendsSection, promotion_spends};
+use crate::promotion_spends::{self, SpendChanges, SpendsSection, promotion_spends};
 use crate::result_promises::findings_notice;
 use crate::sales::table_row;
 use crate::span::{SpanChanged, SpanPicker};
@@ -479,11 +479,23 @@ impl GuidedFlowScreen {
         let read = self.reads;
         let working = cx.background_executor().spawn(async move {
             let mut held = Held {
-                programs: affiliate.programs().await.map_err(|e| e.to_string())?,
-                affiliations: affiliate.affiliations().await.map_err(|e| e.to_string())?,
-                links: affiliate.links().await.map_err(|e| e.to_string())?,
-                posts: posts.posts().await.map_err(|e| e.to_string())?,
-                channels: channels.channels().await.map_err(|e| e.to_string())?,
+                programs: affiliate
+                    .programs()
+                    .await
+                    .map_err(|e| affiliate::failure(&e))?,
+                affiliations: affiliate
+                    .affiliations()
+                    .await
+                    .map_err(|e| affiliate::failure(&e))?,
+                links: affiliate
+                    .links()
+                    .await
+                    .map_err(|e| affiliate::failure(&e))?,
+                posts: posts.posts().await.map_err(|e| post_failure(&e))?,
+                channels: channels
+                    .channels()
+                    .await
+                    .map_err(|e| promotion_channels::failure(&e))?,
                 ..Held::default()
             };
             let mut linked: Vec<RecordId> = held.links.iter().map(|link| link.channel).collect();
@@ -491,8 +503,12 @@ impl GuidedFlowScreen {
             linked.dedup();
             for channel in held.channels.iter().filter(|channel| paid(channel.kind)) {
                 if linked.contains(&channel.id) {
-                    held.spends
-                        .extend(spends.spends(channel.id).await.map_err(|e| e.to_string())?);
+                    held.spends.extend(
+                        spends
+                            .spends(channel.id)
+                            .await
+                            .map_err(|e| promotion_spends::failure(&e))?,
+                    );
                 }
             }
             if let Some(first) = held.links.iter().map(|link| link.created_at).min() {
@@ -502,7 +518,7 @@ impl GuidedFlowScreen {
                         sold: first..Utc::now() + TimeDelta::days(1),
                     })
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| affiliate::failure(&e))?;
             }
             Ok::<_, String>(held)
         });
@@ -532,11 +548,7 @@ impl GuidedFlowScreen {
                             this.read_results(window, cx);
                         }
                     }
-                    Err(error) => {
-                        this.outcome = Some(Outcome::Failed(
-                            format!("Não consegui ler o passo a passo: {error}").into(),
-                        ))
-                    }
+                    Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
                 }
                 cx.notify();
             });
@@ -562,13 +574,19 @@ impl GuidedFlowScreen {
                     sold: during.clone(),
                 })
                 .await
-                .map_err(|e| e.to_string())?;
-            let links = affiliate.links().await.map_err(|e| e.to_string())?;
+                .map_err(|e| affiliate::failure(&e))?;
+            let links = affiliate
+                .links()
+                .await
+                .map_err(|e| affiliate::failure(&e))?;
             let clicks = affiliate
                 .link_clicks(during)
                 .await
-                .map_err(|e| e.to_string())?;
-            let spent: Vec<ChannelSpend> = spending.spent(days).await.map_err(|e| e.to_string())?;
+                .map_err(|e| affiliate::failure(&e))?;
+            let spent: Vec<ChannelSpend> = spending
+                .spent(days)
+                .await
+                .map_err(|e| promotion_spends::failure(&e))?;
             let spends = context.spends_in(&spent, &commissions, &links);
             let shown: Vec<Commission> = commissions
                 .into_iter()
@@ -1411,10 +1429,7 @@ impl GuidedFlowScreen {
                 .text_color(t.text2)
                 .child("Lendo o resultado…")
                 .into_any_element(),
-            Some(Err(error)) => {
-                kit::error_notice(format!("Não consegui ler o resultado: {error}"), cx)
-                    .into_any_element()
-            }
+            Some(Err(error)) => kit::error_notice(error.clone(), cx).into_any_element(),
             Some(Ok(results)) => self.render_figures(current, results, &t),
         };
         v_flex()

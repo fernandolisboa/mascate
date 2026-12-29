@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mascate_kernel::{Pause, PlatformError, ThreadPause};
-use mascate_platform::http_agent;
+use mascate_platform::{http_agent, log_error};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tungstenite::{Message, WebSocket};
@@ -405,7 +405,7 @@ impl BrowserSession {
             tab.call("Page.enable", json!({}))?;
             let navigated = tab.call("Page.navigate", json!({ "url": url }))?;
             if let Some(why) = navigated.get("errorText").and_then(Value::as_str) {
-                return Err(PlatformError::Failed(format!("a página não abriu: {why}")));
+                return Err(failed("a página não abriu", why));
             }
             tab.wait_for_load();
             let mut value = Value::Null;
@@ -428,9 +428,8 @@ impl BrowserSession {
     /// it picks, opening `url`, and waits for it to say which port.
     fn launch(&self, window: bool, url: &str) -> Result<Running, PlatformError> {
         let program = self.program.as_ref().ok_or_else(not_installed)?;
-        std::fs::create_dir_all(&self.profile).map_err(|error| {
-            PlatformError::Failed(format!("não consegui criar a pasta do navegador: {error}"))
-        })?;
+        std::fs::create_dir_all(&self.profile)
+            .map_err(|error| failed("não consegui criar a pasta do navegador", error))?;
         let port_file = self.profile.join(PORT_FILE);
         let _ = std::fs::remove_file(&port_file);
         let mut command = Command::new(program);
@@ -450,9 +449,7 @@ impl BrowserSession {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| {
-                PlatformError::Failed(format!("não consegui abrir o navegador: {error}"))
-            })?;
+            .map_err(|error| failed("não consegui abrir o navegador", error))?;
         for _ in 0..START_ATTEMPTS {
             if let Some((port, browser)) = std::fs::read_to_string(&port_file)
                 .ok()
@@ -603,8 +600,7 @@ fn new_tab(endpoint: &str, url: &str) -> Result<Target, PlatformError> {
         .body_mut()
         .read_to_string()
         .map_err(not_answering)?;
-    serde_json::from_str(&body)
-        .map_err(|error| PlatformError::Failed(format!("o navegador respondeu sem a aba: {error}")))
+    serde_json::from_str(&body).map_err(|error| failed("o navegador respondeu sem a aba", error))
 }
 
 fn close_tab(endpoint: &str, id: &str) {
@@ -613,8 +609,15 @@ fn close_tab(endpoint: &str, id: &str) {
         .call();
 }
 
+/// A failure of the browser's: the owner reads `what`, and the technical
+/// `why` goes to the error log.
+pub(crate) fn failed(what: &str, why: impl std::fmt::Display) -> PlatformError {
+    log_error!("{what}: {why}");
+    PlatformError::Failed(what.into())
+}
+
 fn not_answering(error: impl std::fmt::Display) -> PlatformError {
-    PlatformError::Failed(format!("o navegador parou de responder: {error}"))
+    failed("o navegador parou de responder", error)
 }
 
 /// One tab's WebSocket, which takes a command and answers it by its id,
@@ -629,11 +632,8 @@ impl Tab {
     /// Connects to a WebSocket on this computer only: the DevTools Protocol
     /// drives the whole browser, so it never goes to another address.
     fn connect(url: &str) -> Result<Self, PlatformError> {
-        let address = loopback(url).ok_or_else(|| {
-            PlatformError::Failed(format!(
-                "o navegador indicou um endereço fora do computador: {url}"
-            ))
-        })?;
+        let address = loopback(url)
+            .ok_or_else(|| failed("o navegador indicou um endereço fora do computador", url))?;
         let stream = TcpStream::connect_timeout(&address, COMMAND_WAIT).map_err(not_answering)?;
         stream
             .set_read_timeout(Some(COMMAND_WAIT))
@@ -660,9 +660,9 @@ impl Tab {
         let id = self.send(method, params)?;
         let deadline = Instant::now() + COMMAND_WAIT;
         loop {
-            let message = self.next(deadline)?.ok_or_else(|| {
-                PlatformError::Failed(format!("o navegador não respondeu a {method}"))
-            })?;
+            let message = self
+                .next(deadline)?
+                .ok_or_else(|| failed("o navegador não respondeu a tempo", method))?;
             if message.get("id").and_then(Value::as_u64) != Some(id) {
                 continue;
             }
@@ -671,9 +671,7 @@ impl Tab {
                     .get("message")
                     .and_then(Value::as_str)
                     .unwrap_or("erro sem descrição");
-                return Err(PlatformError::Failed(format!(
-                    "o navegador recusou {method}: {why}"
-                )));
+                return Err(failed("o navegador recusou um comando do app", why));
             }
             return Ok(message.get("result").cloned().unwrap_or(Value::Null));
         }
@@ -702,9 +700,7 @@ impl Tab {
                 .or_else(|| exception.get("text"))
                 .and_then(Value::as_str)
                 .unwrap_or("erro sem descrição");
-            return Err(PlatformError::Failed(format!(
-                "a leitura da página falhou: {why}"
-            )));
+            return Err(failed("a leitura da página falhou", why));
         }
         Ok(answer
             .pointer("/result/value")

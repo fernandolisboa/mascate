@@ -22,6 +22,7 @@ use mascate_kernel::{Currency, ListingType, Money, Percentage, RecordId, Timesta
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, failure};
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, amount_text, count, input, notice, percent_text};
 use crate::kit;
 use crate::layout;
@@ -200,10 +201,12 @@ impl OpportunitiesScreen {
         let working = cx.background_executor().spawn(async move {
             let changed = change(catalog.clone()).await;
             let read = async {
-                let tax = taxes
-                    .rate()
-                    .await
-                    .map_err(|error| Failure::Text(error.to_string()))?;
+                let tax = taxes.rate().await.map_err(|error| {
+                    Failure::Text(failures::technical(
+                        "Não consegui ler a alíquota de imposto",
+                        &error,
+                    ))
+                })?;
                 Ok::<_, Failure>(Snapshot {
                     settings: catalog.discovery_settings().await?,
                     followed: catalog.mascate_categories().await?,

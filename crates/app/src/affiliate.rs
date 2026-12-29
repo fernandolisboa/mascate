@@ -44,6 +44,7 @@ use crate::appearance::{Tokens, look};
 use crate::catalog::{NO_DATABASE, day, day_and_time};
 use crate::commission_dashboard::{Clicks, CommissionDashboard};
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::layout;
@@ -52,7 +53,7 @@ use crate::payouts::{PayoutsChanged, PayoutsSection};
 use crate::preferences;
 use crate::product_links::{CreateLinkFor, ProductLinksChanged, ProductLinksSection};
 use crate::program_joins::{ProgramJoinsSection, ProgramsJoined};
-use crate::promotion_channels::{ChannelChanges, promotion_channels};
+use crate::promotion_channels::{self, ChannelChanges, promotion_channels};
 use crate::promotion_rules::PromotionRulesSection;
 use crate::promotion_spends;
 use crate::restricted::AppFlags;
@@ -195,8 +196,9 @@ async fn panel_outcomes(affiliate: &Affiliate, panels: &Panels, flags: &Flags) -
         Err(error) => {
             return vec![SyncOutcome {
                 platform: AffiliatePlatform::MercadoLivre,
-                result: Err(format!(
-                    "Não consegui ler as funcionalidades restritas para ler os painéis: {error}"
+                result: Err(failures::technical(
+                    "Não consegui ler as funcionalidades restritas para ler os painéis",
+                    &error,
                 )),
             }];
         }
@@ -265,13 +267,17 @@ fn sync_failure(platform: AffiliatePlatform, error: &AffiliateError) -> String {
             "A {name} pediu para esperar e continuou pedindo; o próximo Sync tenta de novo."
         ),
         AffiliateError::Platform(PlatformError::Refused(why)) => {
-            format!("A {name} recusou a consulta: {why}")
+            format!(
+                "A {name} recusou a consulta: {}. Confira as permissões das chaves em \
+                 Configurações › Conexões.",
+                failures::reason(why)
+            )
         }
         AffiliateError::Platform(PlatformError::NotFound) => {
             format!("A {name} não encontrou as vendas pedidas.")
         }
         AffiliateError::Platform(PlatformError::Failed(why)) => {
-            format!("Não consegui falar com a {name}: {why}")
+            failures::unreachable(&format!("a {name}"), why)
         }
         error => failure(error),
     }
@@ -689,14 +695,17 @@ impl AffiliateScreen {
                     read_at: affiliate.clicks_read_at().await?,
                 };
                 let channels = match channels {
-                    Some(channels) => channels.channels().await.map_err(|error| error.to_string()),
+                    Some(channels) => channels
+                        .channels()
+                        .await
+                        .map_err(|error| promotion_channels::failure(&error)),
                     None => Ok(Vec::new()),
                 };
                 let spends = match spending {
                     Some(spending) => spending
                         .spent(days)
                         .await
-                        .map_err(|error| error.to_string()),
+                        .map_err(|error| promotion_spends::failure(&error)),
                     None => Ok(Vec::new()),
                 };
                 Ok::<_, AffiliateError>(Snapshot {
@@ -727,10 +736,7 @@ impl AffiliateScreen {
                                     &snapshot.clicks.affiliate_links,
                                 ),
                                 Err(error) => {
-                                    this.outcome = Some(Outcome::Failed(
-                                        format!("Não consegui ler o gasto com divulgação: {error}")
-                                            .into(),
-                                    ));
+                                    this.outcome = Some(Outcome::Failed(error.clone().into()));
                                     Vec::new()
                                 }
                             };
@@ -740,12 +746,7 @@ impl AffiliateScreen {
                             let channels = match snapshot.channels {
                                 Ok(channels) => Some(channels),
                                 Err(error) => {
-                                    this.outcome = Some(Outcome::Failed(
-                                        format!(
-                                            "Não consegui ler os canais de divulgação: {error}"
-                                        )
-                                        .into(),
-                                    ));
+                                    this.outcome = Some(Outcome::Failed(error.into()));
                                     None
                                 }
                             };
@@ -1367,7 +1368,27 @@ fn tag_refusal(refusal: &TagRefusal) -> String {
         TagRefusal::BadTag(platform) => {
             format!("A {} não aceita essa marcação.", platform.name())
         }
-        TagRefusal::Platform(error) => format!("A plataforma não respondeu: {error}"),
+        TagRefusal::Platform(error) => platform_failure(error),
+    }
+}
+
+/// Why a call to a Platform the caller does not name failed.
+fn platform_failure(error: &PlatformError) -> String {
+    match error {
+        PlatformError::NotConnected => {
+            "Conecte a conta da plataforma em Configurações › Conexões.".into()
+        }
+        PlatformError::Expired => "A plataforma não aceita mais o login; reconecte a conta em \
+                                   Configurações › Conexões."
+            .into(),
+        PlatformError::RateLimited => {
+            "A plataforma pediu para esperar. Tente de novo daqui a alguns minutos.".into()
+        }
+        PlatformError::Refused(why) => {
+            format!("A plataforma recusou o pedido: {}.", failures::reason(why))
+        }
+        PlatformError::NotFound => "A plataforma não encontrou o que foi pedido.".into(),
+        PlatformError::Failed(why) => failures::unreachable("a plataforma", why),
     }
 }
 
@@ -1418,7 +1439,7 @@ pub(crate) fn failure(error: &AffiliateError) -> String {
             flag.reason, flag.name
         ),
         AffiliateError::Flag(error) => {
-            format!("Não consegui ler as funcionalidades restritas: {error}")
+            failures::technical("Não consegui ler as funcionalidades restritas", &error)
         }
         AffiliateError::NoSuchProspect => "Esse produto mudou; a lista foi atualizada.".into(),
         AffiliateError::NoProspectKey => "Cole o endereço da página do produto.".into(),
@@ -1447,9 +1468,9 @@ pub(crate) fn failure(error: &AffiliateError) -> String {
             "O pedido já foi enviado: o texto e a mensagem ficam como estavam.".into()
         }
         AffiliateError::RequestAnswered => "O produtor já respondeu este pedido.".into(),
-        AffiliateError::Platform(error) => format!("A plataforma não respondeu: {error}"),
+        AffiliateError::Platform(error) => platform_failure(error),
         AffiliateError::Unreadable(_) | AffiliateError::Sql(_) => {
-            format!("Não consegui ler ou gravar as comissões no banco: {error}")
+            failures::technical("Não consegui ler ou gravar as comissões no banco", &error)
         }
     }
 }

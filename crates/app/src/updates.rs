@@ -23,6 +23,7 @@ use mascate_platform::{
 };
 
 use crate::appearance::look;
+use crate::failures;
 use crate::kit;
 use crate::ordered_saves::OrderedSaves;
 
@@ -226,7 +227,7 @@ fn finish_install(finish: Finish, cx: &mut App) -> Result<(), String> {
     match finish {
         Finish::RunInstaller(installer) => {
             run_installer_after_exit(&installer)
-                .map_err(|error| format!("Não consegui abrir o instalador: {error}"))?;
+                .map_err(|error| failures::technical("Não consegui abrir o instalador", &error))?;
             cx.quit();
         }
         Finish::Restart(program) => {
@@ -262,7 +263,10 @@ fn set_silent(silent: bool, cx: &mut App) {
             save_update_settings(&database, &SystemClock, &UuidV7Generator, settings)
                 .await
                 .map_err(|error| {
-                    format!("Não consegui salvar a opção de atualização silenciosa: {error}")
+                    failures::technical(
+                        "Não consegui salvar a opção de atualização silenciosa",
+                        &error,
+                    )
                 })
         },
         cx.background_executor(),
@@ -287,7 +291,7 @@ fn check_failed(error: &UpdateError) -> String {
         UpdateError::Release(ReleaseError::Network(_)) => {
             "Não consegui falar com o GitHub agora; tento mais tarde.".into()
         }
-        error => format!("Não consegui procurar versão nova: {error}"),
+        error => failures::technical("Não consegui procurar versão nova", &error),
     }
 }
 
@@ -305,7 +309,7 @@ fn install_failed(error: &UpdateError) -> String {
         UpdateError::Release(ReleaseError::Network(_) | ReleaseError::RateLimited) => {
             "Não consegui falar com o GitHub agora; tente de novo daqui a pouco.".into()
         }
-        error => format!("Não consegui instalar: {error}"),
+        error => failures::technical("Não consegui instalar", &error),
     }
 }
 

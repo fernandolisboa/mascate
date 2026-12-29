@@ -18,6 +18,7 @@ use mascate_platform::{Build, Environment};
 
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, input, notice};
 
 /// Listing Copy and the Claude API's adapter that writes it.
@@ -83,15 +84,16 @@ pub fn writer_failure(error: &PlatformError) -> String {
                 .into()
         }
         PlatformError::Refused(why) => format!(
-            "A Anthropic recusou o pedido: {why}. Se for o modelo, confira o nome em \
-             Configurações › Vendas › Textos com IA."
+            "A Anthropic não atendeu o pedido: {}. Se for o modelo, confira o nome em \
+             Configurações › Vendas › Textos com IA.",
+            failures::reason(why)
         ),
         PlatformError::NotFound => {
             "A Anthropic não encontrou o que foi pedido; confira o modelo em Configurações › \
              Vendas › Textos com IA."
                 .into()
         }
-        PlatformError::Failed(why) => format!("Não consegui falar com a Anthropic: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("a Anthropic", why),
     }
 }
 
@@ -114,7 +116,7 @@ pub fn failure(error: &CopyError) -> String {
              e hífens, até {MODEL_MAX_CHARS} caracteres."
         ),
         CopyError::Sql(error) => {
-            format!("Não consegui ler o modelo do texto com IA no banco: {error}")
+            failures::technical("Não consegui ler o modelo do texto com IA no banco", &error)
         }
     }
 }

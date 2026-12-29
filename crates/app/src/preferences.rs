@@ -7,6 +7,7 @@ use gpui_kit::{App, Global, Task};
 use mascate_kernel::{SystemClock, UuidV7Generator};
 use mascate_platform::{Appearance, Database, save_appearance, save_work_context};
 
+use crate::failures;
 use crate::ordered_saves::OrderedSaves;
 use crate::work_context::WorkContext;
 
@@ -59,7 +60,7 @@ pub fn set_appearance(appearance: Appearance, cx: &mut App) -> Task<Result<(), S
         async move {
             save_appearance(&database, &SystemClock, &UuidV7Generator, appearance)
                 .await
-                .map_err(|error| format!("Não consegui salvar a aparência: {error}"))
+                .map_err(|error| failures::technical("Não consegui salvar a aparência", &error))
         },
         &executor,
     )
@@ -84,7 +85,9 @@ pub fn set_work_context(context: WorkContext, cx: &mut App) -> Task<Result<(), S
         async move {
             save_work_context(&database, &SystemClock, &UuidV7Generator, context.code())
                 .await
-                .map_err(|error| format!("Não consegui salvar o contexto de trabalho: {error}"))
+                .map_err(|error| {
+                    failures::technical("Não consegui salvar o contexto de trabalho", &error)
+                })
         },
         &executor,
     )

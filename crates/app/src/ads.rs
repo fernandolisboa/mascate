@@ -22,6 +22,7 @@ use mascate_marketing::{
 };
 
 use crate::catalog;
+use crate::failures;
 use crate::listings::{self, listings};
 use crate::pricing;
 use crate::reputation::{self, reputation};
@@ -103,7 +104,7 @@ pub(crate) fn channel_failure(kind: SalesChannelKind, error: &AdsError) -> Strin
         AdsError::Sending => {
             "Essa mudança já está a caminho do Mercado Livre; aguarde a resposta.".into()
         }
-        error => format!("Não consegui ler ou gravar o Product Ads no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar o Product Ads no banco", &error),
     }
 }
 

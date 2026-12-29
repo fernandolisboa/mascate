@@ -8,6 +8,7 @@ use gpui_kit::{ClickEvent, SharedString, Window, div};
 use mascate_platform::{error_log_file, log_error};
 
 use crate::appearance::look;
+use crate::failures;
 use crate::kit;
 
 #[derive(Default)]
@@ -25,7 +26,7 @@ impl ErrorLogSection {
             }
             Some(Err(error)) => {
                 log_error!("could not open the error log: {error}");
-                Some(format!("Não consegui abrir o registro: {error}").into())
+                Some(failures::technical("Não consegui abrir o registro", &error).into())
             }
             None => Some("Não encontrei a pasta de dados do usuário.".into()),
         };

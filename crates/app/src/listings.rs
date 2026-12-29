@@ -40,6 +40,7 @@ use crate::ads;
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, product_choice};
 use crate::drafts::{self, DraftPublished, DraftsSection};
+use crate::failures;
 use crate::forms::{Outcome, Picker, amount_text, input, notice, percent_text, picker, refill};
 use crate::kit;
 use crate::layout;
@@ -2415,10 +2416,10 @@ pub(crate) fn channel_failure(kind: SalesChannelKind, error: &ListingError) -> S
         ListingError::NotTheRanking => "A ordem precisa ter cada canal conectado uma vez só; \
              a lista foi atualizada."
             .into(),
-        ListingError::Stock(_) => format!("Não consegui ler o estoque: {error}"),
+        ListingError::Stock(_) => failures::technical("Não consegui ler o estoque", &error),
         ListingError::Platform(error) => sales_channels::failure(kind, error),
         ListingError::Unreadable(_) | ListingError::Sql(_) => {
-            format!("Não consegui ler ou gravar no banco: {error}")
+            failures::technical("Não consegui ler ou gravar no banco", &error)
         }
         ListingError::UnknownDraft(_)
         | ListingError::Published(_)
@@ -2495,7 +2496,7 @@ pub(crate) fn price_failure(
         PricingError::Currencies(_) => "O custo e o preço estão em moedas diferentes.".into(),
         PricingError::Platform(error) => sales_channels::failure(kind, error),
         PricingError::Stock(_) | PricingError::Unreadable(_) | PricingError::Sql(_) => {
-            format!("Não consegui ler ou gravar no banco: {error}")
+            failures::technical("Não consegui ler ou gravar no banco", &error)
         }
     }
 }

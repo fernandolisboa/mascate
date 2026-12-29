@@ -12,6 +12,7 @@ use mascate_platform::{Build, Environment};
 
 use crate::affiliate::failure;
 use crate::connections::AppConnections;
+use crate::failures;
 
 /// Short.io's adapter.
 pub struct AppShortIo(pub Arc<ShortIo>);
@@ -79,7 +80,7 @@ pub fn shorten_failure(error: &AffiliateError) -> String {
              Short.io."
         ),
         PlatformError::NotFound => "O Short.io não achou o domínio.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com o Short.io: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("o Short.io", why),
     }
 }
 
@@ -114,7 +115,8 @@ pub fn clicks_failure(error: &AffiliateError) -> String {
             format!("o Short.io recusou: {why}")
         }
         AffiliateError::Platform(PlatformError::Failed(why)) => {
-            format!("não consegui falar com o Short.io: {why}")
+            failures::note("no usable answer from o Short.io", why);
+            "não consegui falar com o Short.io agora; o próximo Sync tenta de novo".to_owned()
         }
         error => failure(error),
     };

@@ -12,6 +12,7 @@ use gpui_kit::{AnyElement, Global, SharedString, Window, div};
 use mascate_platform::{FlagChange, FlagError, FlagKind, FlagStatus, Flags, TurnOnRequest};
 
 use crate::appearance::look;
+use crate::failures;
 use crate::kit;
 
 /// The app's flags and the system user who switches them; absent when the
@@ -66,7 +67,10 @@ impl RestrictedFeaturesSection {
         };
         match app.flags.request_turn_on(key) {
             Ok(request) => self.confirming = Some(request),
-            Err(error) => self.error = Some(error.to_string().into()),
+            Err(error) => {
+                self.error =
+                    Some(failures::technical("Não consegui ler a funcionalidade", &error).into())
+            }
         }
         cx.notify();
     }
@@ -120,11 +124,19 @@ impl RestrictedFeaturesSection {
                 match statuses {
                     Ok(statuses) => this.statuses = Some(statuses),
                     Err(error) => {
-                        this.error = Some(format!("Não consegui ler as flags: {error}").into());
+                        this.error = Some(
+                            failures::technical(
+                                "Não consegui ler as funcionalidades restritas",
+                                &error,
+                            )
+                            .into(),
+                        );
                     }
                 }
                 if let Err(error) = outcome {
-                    this.error = Some(format!("Não consegui mudar a flag: {error}").into());
+                    this.error = Some(
+                        failures::technical("Não consegui mudar a funcionalidade", &error).into(),
+                    );
                 }
                 cx.notify();
             });

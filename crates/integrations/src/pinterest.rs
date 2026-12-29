@@ -32,7 +32,7 @@ use serde_json::json;
 use crate::answers::{NO_REASON, https_link};
 use crate::base64::encoded;
 use crate::escaped::escaped;
-use crate::posting::{before_sending, never_sent, read_photo};
+use crate::posting::{before_sending, never_sent, read_photo, unconfirmed, unsent};
 use crate::retry::{Attempt, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 use crate::single_use_tokens::{Fresh, Tokens};
 use answers::{BoardAnswer, BoardsPage, ErrorAnswer, PinAnswer, TokenAnswer};
@@ -390,9 +390,9 @@ impl PostDestination for Pinterest {
                 .send(&body);
             let response = sent.map_err(|error| {
                 if never_sent(&error) {
-                    PublishFailure::NotSent(error.to_string())
+                    unsent("o Pinterest", &error.to_string())
                 } else {
-                    PublishFailure::Unconfirmed(error.to_string())
+                    unconfirmed("o Pinterest", error.to_string())
                 }
             })?;
             match response.status().as_u16() {
@@ -416,7 +416,8 @@ impl PostDestination for Pinterest {
                 }
                 429 => return Err(PublishFailure::RateLimited),
                 status @ 500..=599 => {
-                    return Err(PublishFailure::Unconfirmed(
+                    return Err(unconfirmed(
+                        "o Pinterest",
                         refusal(response)
                             .unwrap_or_else(|| format!("o Pinterest respondeu {status}")),
                     ));

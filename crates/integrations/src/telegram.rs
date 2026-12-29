@@ -17,12 +17,12 @@ use mascate_marketing::{
     ConfirmedPost, DestinationCheck, DestinationStanding, PostDestination, PostImage,
     PublishFailure, PublishedPost,
 };
-use mascate_platform::{Secret, SecretStore, http_agent, slow_http_agent};
+use mascate_platform::{Secret, SecretStore, http_agent, log_error, slow_http_agent};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::posting::{Photo, never_sent, read_photo};
+use crate::posting::{Photo, never_sent, read_photo, unconfirmed, unsent};
 use crate::retry::{Pause, Repeats, ThreadPause};
 
 /// Telegram's Bot API, unless a test points elsewhere.
@@ -86,7 +86,12 @@ impl Telegram {
         let token = self
             .store
             .read(BOT_TOKEN)
-            .map_err(|error| PublishFailure::NotSent(error.to_string()))?
+            .map_err(|error| {
+                log_error!("could not read the Telegram token: {error}");
+                PublishFailure::NotSent(
+                    "não consegui ler o token do bot no cofre do sistema".into(),
+                )
+            })?
             .ok_or(PublishFailure::NotConnected)?;
         let well_formed = !token.expose().is_empty()
             && token
@@ -158,9 +163,9 @@ impl Telegram {
         let response = sent.map_err(|error| {
             let text = hidden(error.to_string(), token);
             Refusal::Failed(if never_sent(&error) {
-                PublishFailure::NotSent(text)
+                unsent("o Telegram", &text)
             } else {
-                PublishFailure::Unconfirmed(text)
+                unconfirmed("o Telegram", text)
             })
         })?;
         let status = response.status().as_u16();
@@ -170,10 +175,7 @@ impl Telegram {
             .limit(MAX_ANSWER_BYTES)
             .read_to_vec()
             .map_err(|error| {
-                Refusal::Failed(PublishFailure::Unconfirmed(hidden(
-                    error.to_string(),
-                    token,
-                )))
+                Refusal::Failed(unconfirmed("o Telegram", hidden(error.to_string(), token)))
             })?;
         let envelope: Option<Envelope<T>> = serde_json::from_slice(&bytes).ok();
         let Some(envelope) = envelope else {
@@ -202,7 +204,7 @@ impl Telegram {
             // A token Telegram does not know is 401; one it cannot even
             // read as a token is 404 on every method.
             401 | 404 => Refusal::Failed(PublishFailure::Expired),
-            500..=599 => Refusal::Failed(PublishFailure::Unconfirmed(description)),
+            500..=599 => Refusal::Failed(unconfirmed("o Telegram", description)),
             _ => Refusal::Failed(PublishFailure::Refused(description)),
         })
     }

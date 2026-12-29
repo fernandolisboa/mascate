@@ -22,6 +22,7 @@ use rust_decimal::Decimal;
 
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
+use crate::failures;
 use crate::forms::{Outcome, count, notice};
 use crate::kit;
 use crate::merge_import::file_name;
@@ -320,7 +321,10 @@ pub(crate) fn pick_report<V: 'static>(
             }
             Ok(Err(error)) => picked(
                 this,
-                Err(format!("Não consegui abrir o seletor de arquivos: {error}")),
+                Err(failures::technical(
+                    "Não consegui abrir o seletor de arquivos",
+                    &error,
+                )),
                 cx,
             ),
             _ => {}
@@ -332,7 +336,8 @@ pub(crate) fn pick_report<V: 'static>(
 /// The bytes of a report file the owner picked; one over 50 MB is not
 /// `what`.
 pub(crate) fn report_bytes(path: &Path, what: &str) -> Result<Vec<u8>, String> {
-    let unreadable = |error: std::io::Error| format!("Não consegui ler o arquivo: {error}");
+    let unreadable =
+        |error: std::io::Error| failures::technical("Não consegui ler o arquivo", &error);
     if std::fs::metadata(path).map_err(unreadable)?.len() > LARGEST_FILE {
         return Err(format!("O arquivo passa de 50 MB: não é {what}."));
     }
@@ -346,7 +351,10 @@ fn read_file(path: &Path) -> Result<EarningsReport, String> {
              no Associates Central, exporte Relatórios › Ganhos em CSV ou Excel. Nada foi gravado."
             .into(),
         ReportError::Unreadable(why) => {
-            format!("Não consegui ler a planilha ({why}). Nada foi gravado.")
+            failures::note("could not read the spreadsheet", why);
+            "Não consegui ler a planilha, então nada foi gravado. Exporte o relatório de novo e \
+             escolha o arquivo outra vez."
+                .into()
         }
     })
 }

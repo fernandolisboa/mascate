@@ -14,6 +14,7 @@ use mascate_marketing::{
     WrittenTexts, practices_in,
 };
 
+use crate::failures;
 use crate::forms::count;
 use crate::listing_copy::writer_failure;
 use crate::promotion_rules::practice_name;
@@ -159,7 +160,7 @@ pub(crate) fn reading_failure(error: &ReadError) -> String {
         ),
         ReadError::Writer(error) => writer_failure(error),
         ReadError::Sql(error) => {
-            format!("Não consegui ler o modelo do texto com IA no banco: {error}")
+            failures::technical("Não consegui ler o modelo do texto com IA no banco", &error)
         }
     }
 }
@@ -190,7 +191,7 @@ pub(crate) fn writing_failure(error: &RequestTextError) -> String {
                 .join("; ")
         ),
         RequestTextError::Sql(error) => {
-            format!("Não consegui ler o modelo do texto com IA no banco: {error}")
+            failures::technical("Não consegui ler o modelo do texto com IA no banco", &error)
         }
     }
 }

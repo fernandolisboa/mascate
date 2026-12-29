@@ -24,6 +24,7 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, day, product_choice};
+use crate::failures;
 use crate::forms::{Choice, Outcome, Picker, input, notice, parse_day, picker, refill};
 use crate::kit;
 use crate::layout;
@@ -1177,7 +1178,7 @@ pub fn failure(error: &PurchaseOrderError) -> String {
         }
         PurchaseOrderError::Stock(error) => inventory_failure(error),
         PurchaseOrderError::Unreadable(_) | PurchaseOrderError::Sql(_) => {
-            format!("Não consegui ler ou gravar no banco: {error}")
+            failures::technical("Não consegui ler ou gravar no banco", &error)
         }
     }
 }

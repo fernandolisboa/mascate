@@ -30,6 +30,7 @@ use mascate_marketing::{
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
@@ -90,7 +91,7 @@ pub fn failure(error: &QuestionError) -> String {
         QuestionError::InvalidSettings => {
             format!("O prazo de despacho vai de 1 a {MAX_DISPATCH_DAYS} dias úteis.")
         }
-        error => format!("Não consegui ler ou gravar as perguntas no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar as perguntas no banco", &error),
     }
 }
 

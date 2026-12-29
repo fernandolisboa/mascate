@@ -26,6 +26,7 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::layout;
@@ -210,7 +211,10 @@ fn failure(kind: SalesChannelKind, error: &QualityError) -> String {
 }
 
 fn failure_reading(error: &QualityError) -> String {
-    format!("Não consegui ler ou gravar a qualidade dos anúncios: {error}")
+    failures::technical(
+        "Não consegui ler ou gravar a qualidade dos anúncios",
+        &error,
+    )
 }
 
 /// Everything the screen shows, read in one go off the UI thread.

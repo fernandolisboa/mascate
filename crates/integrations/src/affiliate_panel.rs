@@ -18,7 +18,7 @@ use mascate_kernel::{Currency, Money, PlatformError, Timestamp, brasilia, fold, 
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::browser::{BrowserSession, not_installed};
+use crate::browser::{BrowserSession, failed, not_installed};
 use crate::crawler::asks_who_is_there;
 
 /// Reads every table on the page, by its `<table>` or ARIA roles, as the
@@ -165,11 +165,8 @@ impl Panel {
                 .is_ok_and(|page| page.is_login() || !page.tables.is_empty())
         };
         let value = self.evaluate(url, TABLES_SCRIPT, &ready)?;
-        let page = PanelPage::deserialize(&value).map_err(|error| {
-            PlatformError::Failed(format!(
-                "a leitura do painel voltou sem as tabelas: {error}"
-            ))
-        })?;
+        let page = PanelPage::deserialize(&value)
+            .map_err(|error| failed("a leitura do painel voltou sem as tabelas", error))?;
         let logged_out = page.is_login();
         self.set_logged_out(logged_out);
         if logged_out {

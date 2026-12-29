@@ -149,7 +149,10 @@ fn each_shape_fails_as_the_others_do() {
         ] {
             server.serve(MESSAGES, 200, fixture(cut));
             assert!(
-                matches!(write(), Err(PlatformError::Failed(_))),
+                matches!(
+                    write(),
+                    Err(PlatformError::Refused(_) | PlatformError::Failed(_))
+                ),
                 "{shape:?} {cut}"
             );
         }

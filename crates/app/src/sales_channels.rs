@@ -22,6 +22,7 @@ use mascate_marketing::{ChannelAds, QualitySource};
 
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::listings;
 use crate::work_context::WorkContext;
@@ -242,9 +243,13 @@ pub fn failure(kind: SalesChannelKind, error: &PlatformError) -> String {
             "{opening} pediu para esperar antes de consultar de novo. Tente daqui a alguns \
              minutos; o que já foi lido ficou salvo."
         ),
-        PlatformError::Refused(why) => format!("{opening} recusou a consulta ({why})."),
+        PlatformError::Refused(why) => format!(
+            "{opening} recusou o pedido: {}. Corrija o que a resposta aponta, no app ou no \
+             painel de vendedor, e tente de novo.",
+            failures::reason(why)
+        ),
         PlatformError::NotFound => format!("{opening} não encontrou o que foi pedido."),
-        PlatformError::Failed(why) => format!("Não consegui falar com {}: {why}", the(kind)),
+        PlatformError::Failed(why) => failures::unreachable(&the(kind), why),
     }
 }
 
@@ -618,13 +623,15 @@ mod tests {
             failure(SalesChannelKind::Amazon, &PlatformError::NotConnected),
             "Conecte a conta da Amazon em Configurações › Conexões para sincronizar."
         );
-        assert_eq!(
-            failure(
-                SalesChannelKind::Amazon,
-                &PlatformError::Failed("timeout".into())
-            ),
-            "Não consegui falar com a Amazon: timeout"
+        let unreachable = failure(
+            SalesChannelKind::Amazon,
+            &PlatformError::Failed("timeout".into()),
         );
+        assert!(
+            unreachable.starts_with("Não consegui falar com a Amazon agora."),
+            "{unreachable}"
+        );
+        assert!(!unreachable.contains("timeout"), "{unreachable}");
         assert!(
             not_connected(SalesChannelKind::Amazon, &ConnectionState::NotConfigured)
                 .starts_with("A conta de vendedor da Amazon não está conectada.")

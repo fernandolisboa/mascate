@@ -38,6 +38,7 @@ use mascate_marketing::SellerTool;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::failures;
 use crate::forms::{Choice, Outcome, Picker, day_text, input, notice, parse_day, picker, refill};
 use crate::kit;
 use crate::layout;
@@ -124,7 +125,7 @@ pub(crate) fn failure(
         ),
         PromotionError::Pricing(error) => match listing {
             Some(listing) => price_failure(error, channel, listing, products),
-            None => format!("Não consegui calcular a margem: {error}"),
+            None => failures::technical("Não consegui calcular a margem", &error),
         },
         PromotionError::Platform(error) => sales_channels::failure(channel, error),
         PromotionError::Currencies(_) => "Os valores estão em moedas diferentes.".into(),
@@ -137,7 +138,7 @@ pub(crate) fn failure(
 pub(crate) fn minimum_failure(error: &PromotionError) -> String {
     match error {
         PromotionError::InvalidMinimum => "A margem mínima vai de 0 até menos de 100%.".into(),
-        error => format!("Não consegui ler ou gravar as promoções no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar as promoções no banco", &error),
     }
 }
 

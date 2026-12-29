@@ -39,6 +39,7 @@ use mascate_platform::default_owner_folder;
 use crate::ads;
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
 use crate::layout;
@@ -114,7 +115,7 @@ pub fn failure(error: &OrderError) -> String {
         OrderError::NoTracking => "Digite a transportadora e o código de rastreio, cada um com \
                                    até 64 caracteres."
             .into(),
-        error => format!("Não consegui ler ou gravar os pedidos no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar os pedidos no banco", &error),
     }
 }
 
@@ -523,9 +524,9 @@ pub fn print_label(
         std::fs::create_dir_all(&folder)
             .and_then(|()| std::fs::write(folder.join(&label.file_name), &label.pdf))
             .map_err(|error| {
-                format!(
-                    "Não consegui salvar a etiqueta em {}: {error}",
-                    folder.display()
+                failures::technical(
+                    &format!("Não consegui salvar a etiqueta em {}", folder.display()),
+                    &error,
                 )
             })?;
         Ok::<_, String>(folder.join(&label.file_name))
@@ -640,7 +641,7 @@ impl OrdersScreen {
             let tax = taxes
                 .rate()
                 .await
-                .map_err(|e| format!("Não consegui ler a alíquota de imposto: {e}"))?;
+                .map_err(|e| failures::technical("Não consegui ler a alíquota de imposto", &e))?;
             let ad_costs = ads::costs(product_ads.as_deref()).await?;
             Ok::<_, String>(Snapshot {
                 sales: orders

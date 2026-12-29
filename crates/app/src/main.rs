@@ -26,6 +26,7 @@ mod drafts;
 mod eduzz;
 mod error_log;
 mod event_alerts;
+mod failures;
 mod finance;
 mod forms;
 mod found_offers;

@@ -19,6 +19,7 @@ use mascate_marketing::ProductAds;
 
 use crate::ads;
 use crate::appearance::look;
+use crate::failures;
 use crate::forms::{Outcome, amount_text, input, notice};
 use crate::orders;
 use crate::pricing;
@@ -57,7 +58,7 @@ pub(crate) async fn volume(sources: &VolumeSources) -> Result<VolumeCheck, Strin
         .taxes
         .rate()
         .await
-        .map_err(|e| format!("Não consegui ler a alíquota de imposto: {e}"))?;
+        .map_err(|e| failures::technical("Não consegui ler a alíquota de imposto", &e))?;
     let ad_costs = ads::costs(sources.product_ads.as_deref()).await?;
     let since = SystemClock.now() - TimeDelta::days(VOLUME_WINDOW_DAYS);
     let period = sources
@@ -66,13 +67,13 @@ pub(crate) async fn volume(sources: &VolumeSources) -> Result<VolumeCheck, Strin
         .await
         .map_err(|e| orders::failure(&e))?;
     let sold = SalesSummary::of(&period, Currency::Brl)
-        .map_err(|e| format!("Vendas em moedas diferentes: {e}"))?
+        .map_err(|_| failures::mixed_currencies("vendas"))?
         .revenue;
     sources
         .volume
         .check(sold)
         .await
-        .map_err(|e| format!("Não consegui ler o limite de vendas: {e}"))
+        .map_err(|e| failures::technical("Não consegui ler o limite de vendas", &e))
 }
 
 /// The Reminders Finance raises now: the sales volume one, while the sales
@@ -126,7 +127,8 @@ impl FinanceSection {
                     }),
                     Err(error) => {
                         this.outcome = Some(Outcome::Failed(
-                            format!("Não consegui ler o limite de vendas: {error}").into(),
+                            failures::technical("Não consegui ler o limite de vendas", &error)
+                                .into(),
                         ));
                     }
                 }
@@ -171,7 +173,8 @@ impl FinanceSection {
                         Outcome::Failed("O limite precisa ser acima de zero.".into())
                     }
                     Err(error) => Outcome::Failed(
-                        format!("Não consegui salvar o limite de vendas: {error}").into(),
+                        failures::technical("Não consegui salvar o limite de vendas", &error)
+                            .into(),
                     ),
                 });
                 cx.notify();

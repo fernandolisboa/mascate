@@ -8,6 +8,8 @@ use mascate_integrations::ShopeeSeller;
 use mascate_kernel::PlatformError;
 use mascate_platform::{Build, Environment};
 
+use crate::failures;
+
 /// Shopee's Seller Center, where the owner sends an Order's NF-e and
 /// arranges a shipment the app cannot.
 pub const SELLER_CENTER: &str = "https://seller.shopee.com.br";
@@ -49,7 +51,7 @@ pub fn login_failure(error: &PlatformError) -> String {
             "A Shopee pediu para esperar. Tente de novo daqui a alguns minutos.".into()
         }
         PlatformError::NotFound => "A Shopee não encontrou o app ou a loja.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com a Shopee: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("a Shopee", why),
     }
 }
 

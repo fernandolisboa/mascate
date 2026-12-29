@@ -27,6 +27,7 @@ use mascate_kernel::{Currency, Money, RecordId, SalesChannelKind, parse_amount};
 
 use crate::appearance::look;
 use crate::catalog;
+use crate::failures;
 use crate::forms::{Outcome, amount_text, input, notice};
 use crate::kit;
 use crate::listings::{breakdown_line, channel_failure, price_failure};
@@ -171,11 +172,14 @@ pub fn failure(
         RepricingError::Listing(error) => channel_failure(kind, error),
         RepricingError::Pricing(error) => match listing {
             Some(listing) => price_failure(error, kind, listing, products),
-            None => format!("Não consegui calcular a margem: {error}"),
+            None => failures::technical("Não consegui calcular a margem", &error),
         },
         RepricingError::Platform(error) => sales_channels::failure(kind, error),
         RepricingError::Flag(_) | RepricingError::Unreadable(_) | RepricingError::Sql(_) => {
-            format!("Não consegui ler ou gravar a reprecificação no banco: {error}")
+            failures::technical(
+                "Não consegui ler ou gravar a reprecificação no banco",
+                &error,
+            )
         }
     }
 }

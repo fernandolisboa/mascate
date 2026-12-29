@@ -30,6 +30,7 @@ use rust_decimal::Decimal;
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::layout;
@@ -65,7 +66,7 @@ pub(crate) fn failure(error: &ReputationError) -> String {
     match error {
         ReputationError::Platform(error) => mercado_livre::failure(error),
         ReputationError::NotFound => "Não encontrei essa avaliação; atualize a tela.".into(),
-        error => format!("Não consegui ler ou gravar a reputação no banco: {error}"),
+        error => failures::technical("Não consegui ler ou gravar a reputação no banco", &error),
     }
 }
 

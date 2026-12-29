@@ -20,6 +20,7 @@ use crate::ads::AdsSyncs;
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::{Tokens, look};
 use crate::dashboard::{SaleSources, SoldPeriod};
+use crate::failures;
 use crate::kit;
 use crate::orders::OrderSyncs;
 use crate::sales::{amount_text, margin_cell, orders_text, table_row};
@@ -86,7 +87,7 @@ pub(crate) async fn compare_linked(
     products.dedup();
     let ids: Vec<RecordId> = products.iter().map(|(_, id)| *id).collect();
     let rows = ResellOrPromote::of(&ids, &sold.lines, &linked(earned))
-        .map_err(|e| format!("Valores em moedas diferentes: {e}"))?
+        .map_err(|_| failures::mixed_currencies("valores"))?
         .into_iter()
         .map(|compared| (sold.names[&compared.product].clone(), compared))
         .collect();
@@ -309,7 +310,7 @@ async fn read_card(
         .filter(|promoted| promoted.linked_to == Some(product))
         .collect();
     let compared = ResellOrPromote::of(&[product], &sold.lines, &linked(&earned))
-        .map_err(|e| format!("Valores em moedas diferentes: {e}"))?;
+        .map_err(|_| failures::mixed_currencies("valores"))?;
     Ok(CardRead {
         promoted_as,
         compared,

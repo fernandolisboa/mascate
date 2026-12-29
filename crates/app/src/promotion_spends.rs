@@ -27,6 +27,7 @@ use mascate_marketing::{
 
 use crate::amazon_import::{pick_report, report_bytes, skipped_list};
 use crate::appearance::look;
+use crate::failures;
 use crate::forms::{Outcome, amount_text, count, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::merge_import::file_name;
@@ -59,7 +60,7 @@ const RECENT_DAYS: i64 = 30;
 /// How many spends a channel's list shows, the latest first.
 const LISTED_SPENDS: usize = 40;
 
-fn failure(error: &SpendError) -> String {
+pub(crate) fn failure(error: &SpendError) -> String {
     match error {
         SpendError::BadPeriod => "O último dia vem antes do primeiro.".into(),
         SpendError::BadAmount => "Digite quanto gastou, acima de zero, como 150,00.".into(),
@@ -75,7 +76,7 @@ fn failure(error: &SpendError) -> String {
             format!("Escolha o canal da campanha {campaign} antes de importar.")
         }
         SpendError::Unreadable(_) | SpendError::Sql(_) => {
-            format!("Não consegui ler ou gravar os gastos no banco: {error}")
+            failures::technical("Não consegui ler ou gravar os gastos no banco", &error)
         }
     }
 }
@@ -106,7 +107,10 @@ fn report_failure(error: &SpendReportError) -> String {
              e escolha o arquivo. Nada foi gravado."
             .into(),
         SpendReportError::Unreadable(why) => {
-            format!("Não consegui ler a planilha ({why}). Nada foi gravado.")
+            failures::note("could not read the spreadsheet", why);
+            "Não consegui ler a planilha, então nada foi gravado. Exporte o relatório de novo e \
+             escolha o arquivo outra vez."
+                .into()
         }
     }
 }

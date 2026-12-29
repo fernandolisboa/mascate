@@ -272,7 +272,7 @@ fn a_declined_or_cut_answer_never_becomes_a_copy() {
         .serve(MESSAGES, 200, anthropic_fixture("message-max-tokens.json"));
     assert!(matches!(
         s.anthropic.write(&request()),
-        Err(PlatformError::Failed(_))
+        Err(PlatformError::Refused(_))
     ));
 }
 
@@ -287,7 +287,7 @@ fn an_answer_that_never_matched_the_schema_is_discarded_and_not_billed_again() {
 
     assert_eq!(
         s.anthropic.write(&request()),
-        Err(PlatformError::Failed(
+        Err(PlatformError::Refused(
             "o texto veio fora do formato pedido; gere de novo".into()
         ))
     );

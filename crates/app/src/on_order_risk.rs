@@ -122,9 +122,7 @@ impl OnOrderRiskArea {
                         this.error = None;
                     }
                     Err(error) => {
-                        this.error = Some(
-                            format!("Não consegui ler os anúncios sob encomenda: {error}").into(),
-                        );
+                        this.error = Some(error.into());
                     }
                 }
                 cx.notify();

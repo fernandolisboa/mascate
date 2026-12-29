@@ -8,6 +8,8 @@ use mascate_integrations::{ConnectionState, ShopeeAffiliates};
 use mascate_kernel::PlatformError;
 use mascate_platform::{Build, Environment};
 
+use crate::failures;
+
 /// The Shopee Affiliate Open API's adapter.
 pub struct AppShopee(pub Arc<ShopeeAffiliates>);
 
@@ -61,9 +63,12 @@ pub fn failure(error: &PlatformError) -> String {
              de novo daqui a alguns minutos."
                 .into()
         }
-        PlatformError::Refused(why) => format!("A Shopee recusou a busca: {why}"),
+        PlatformError::Refused(why) => format!(
+            "A Shopee recusou a busca: {}. Confira o que a resposta aponta e tente de novo.",
+            failures::reason(why)
+        ),
         PlatformError::NotFound => "A Shopee não encontrou o que foi pedido.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com a Shopee: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("a Shopee", why),
     }
 }
 
@@ -100,7 +105,10 @@ pub fn validated_failure(error: &PlatformError) -> String {
              de novo daqui a alguns minutos."
                 .into()
         }
-        PlatformError::Refused(why) => format!("A Shopee recusou a consulta: {why}"),
+        PlatformError::Refused(why) => format!(
+            "A Shopee recusou a consulta: {}. Confira o que a resposta aponta e tente de novo.",
+            failures::reason(why)
+        ),
         PlatformError::NotFound => {
             "A Shopee não encontrou conversões validadas com esse validationId; confira o \
              número no faturamento."

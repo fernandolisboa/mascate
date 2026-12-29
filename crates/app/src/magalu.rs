@@ -8,6 +8,8 @@ use mascate_integrations::Magalu;
 use mascate_kernel::PlatformError;
 use mascate_platform::{Build, Environment};
 
+use crate::failures;
+
 /// The Magalu adapter, for the login in Configurações › Conexões.
 pub struct AppMagalu(pub Arc<Magalu>);
 
@@ -52,7 +54,7 @@ pub fn login_failure(error: &PlatformError) -> String {
             "A Magalu pediu para esperar. Tente de novo daqui a alguns minutos.".into()
         }
         PlatformError::NotFound => "A Magalu não encontrou o cliente ou a loja.".into(),
-        PlatformError::Failed(why) => format!("Não consegui falar com a Magalu: {why}"),
+        PlatformError::Failed(why) => failures::unreachable("a Magalu", why),
     }
 }
 

@@ -8,6 +8,7 @@ use gpui_kit::{App, Global};
 use mascate_catalog::{Catalog, CatalogError, InvalidLink, InvalidSku, Product, SupplierOffer};
 use mascate_kernel::Timestamp;
 
+use crate::failures;
 use crate::forms::Choice;
 
 /// The app's catalog; absent when the database did not open.
@@ -106,7 +107,7 @@ pub fn failure(error: &CatalogError) -> String {
             path.display()
         ),
         CatalogError::Unreadable(_) | CatalogError::Sql(_) => {
-            format!("Não consegui ler ou gravar no banco: {error}")
+            failures::technical("Não consegui ler ou gravar no banco", &error)
         }
     }
 }

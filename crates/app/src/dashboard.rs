@@ -35,6 +35,7 @@ use crate::ads::{self, AdsSyncs};
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE};
+use crate::failures;
 use crate::finance::{self, VolumeSources};
 use crate::forms::{Outcome, day_text, notice};
 use crate::kit;
@@ -105,7 +106,7 @@ impl SaleSources {
             .taxes
             .rate()
             .await
-            .map_err(|e| format!("Não consegui ler a alíquota de imposto: {e}"))?;
+            .map_err(|e| failures::technical("Não consegui ler a alíquota de imposto", &e))?;
         let ad_costs = ads::costs(self.product_ads.as_deref()).await?;
         let period = self
             .orders
@@ -160,9 +161,9 @@ async fn read(
 ) -> Result<Snapshot, String> {
     let sold = sources.sales.read(during.clone(), context).await?;
     let summary = SalesSummary::of(&sold.period, Currency::Brl)
-        .map_err(|e| format!("Vendas em moedas diferentes: {e}"))?;
+        .map_err(|_| failures::mixed_currencies("vendas"))?;
     let by_channel = SalesSummary::by_channel(&sold.period, Currency::Brl)
-        .map_err(|e| format!("Vendas em moedas diferentes: {e}"))?;
+        .map_err(|_| failures::mixed_currencies("vendas"))?;
     let stock = sources
         .inventory
         .stock()
@@ -196,7 +197,7 @@ async fn read(
             continue;
         }
         let summary = ReleaseSummary::of(&payments, during.clone(), Currency::Brl)
-            .map_err(|e| format!("Valores {} em moedas diferentes: {e}", wallet(channel).of))?;
+            .map_err(|_| failures::mixed_currencies(&format!("valores {}", wallet(channel).of)))?;
         releases.push((channel, summary));
     }
     let mut commissions = resell_or_promote::earned(&sources.affiliate, during).await?;
@@ -204,7 +205,7 @@ async fn read(
         .promotion_spends
         .spent(days)
         .await
-        .map_err(|e| format!("Não consegui ler o gasto com divulgação: {e}"))?;
+        .map_err(|e| failures::technical("Não consegui ler o gasto com divulgação", &e))?;
     let links = sources
         .affiliate
         .links()
@@ -399,11 +400,9 @@ impl DashboardScreen {
         };
         match MarginReport::of(&snapshot.lines, Currency::Brl, order) {
             Ok(report) => self.report = Some(report),
-            Err(error) => {
+            Err(_) => {
                 self.report = None;
-                self.outcome = Some(Outcome::Failed(
-                    format!("Vendas em moedas diferentes: {error}").into(),
-                ));
+                self.outcome = Some(Outcome::Failed(failures::mixed_currencies("vendas").into()));
             }
         }
     }

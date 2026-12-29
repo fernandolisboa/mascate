@@ -36,6 +36,7 @@ use crate::affiliate_panels::{MarketTexts, panels};
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
 use crate::crawlers::{self, crawlers};
+use crate::failures;
 use crate::forms::{Outcome, amount_text, day_text, input, notice, parse_day, percent_text};
 use crate::kit;
 use crate::layout;
@@ -648,7 +649,7 @@ impl ProspectsScreen {
                         }
                         Err(error) => {
                             this.outcome = Some(Outcome::Failed(
-                                format!("Não consegui ler o garimpo: {error}").into(),
+                                failures::technical("Não consegui ler o garimpo", &error).into(),
                             ))
                         }
                     }
@@ -1787,7 +1788,10 @@ pub fn market_failure(platform: AffiliatePlatform, error: &PlatformError) -> Str
         }
         PlatformError::Refused(why) => format!("Não li o mercado da {name}: {why}."),
         PlatformError::NotFound => format!("O mercado da {name} não abriu essa página."),
-        PlatformError::Failed(why) => format!("Não consegui ler o mercado da {name}: {why}"),
+        PlatformError::Failed(why) => format!(
+            "Não consegui ler o mercado da {name}: {}. Tente de novo em alguns minutos.",
+            failures::reason(why)
+        ),
     }
 }
 

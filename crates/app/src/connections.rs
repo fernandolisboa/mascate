@@ -24,6 +24,7 @@ use mascate_platform::Build;
 
 use crate::appearance::look;
 use crate::credential_guides::guide;
+use crate::failures;
 use crate::kit;
 use crate::{instagram, magalu, mercado_livre, pinterest, shopee_seller};
 
@@ -430,15 +431,17 @@ impl ConnectionsSection {
                 .iter()
                 .map(|(name, value)| (*name, value.as_str()))
                 .collect();
-            connections
-                .save(connection, &values)
-                .map_err(|error| format!("Não consegui salvar no cofre do sistema: {error}"))?;
+            connections.save(connection, &values).map_err(|error| {
+                failures::technical("Não consegui salvar no cofre do sistema", &error)
+            })?;
             match (connection, instagram) {
                 // The dashboard's token lasts 60 days from when it was made,
                 // which is about when the owner pastes it.
-                (Connection::Instagram, Some(instagram)) => instagram
-                    .token_pasted()
-                    .map_err(|error| format!("Não consegui salvar no cofre do sistema: {error}")),
+                (Connection::Instagram, Some(instagram)) => {
+                    instagram.token_pasted().map_err(|error| {
+                        failures::technical("Não consegui salvar no cofre do sistema", &error)
+                    })
+                }
                 _ => Ok(()),
             }
         });
@@ -587,9 +590,9 @@ impl ConnectionsSection {
 
     fn remove(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.run(index, window, cx, move |connections, connection| {
-            connections
-                .remove(connection)
-                .map_err(|error| format!("Não consegui remover do cofre do sistema: {error}"))
+            connections.remove(connection).map_err(|error| {
+                failures::technical("Não consegui remover do cofre do sistema", &error)
+            })
         });
     }
 
@@ -672,7 +675,12 @@ impl ConnectionsSection {
     fn problems(&self, index: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let card = &self.cards[index];
         let failed = match card.snapshot.as_ref().map(|s| &s.state) {
-            Some(ConnectionState::Failed { reason }) => Some(SharedString::from(reason.clone())),
+            Some(ConnectionState::Failed { reason }) => {
+                Some(SharedString::from(failures::technical(
+                    "Não consegui ler o cofre do sistema, onde ficam as chaves",
+                    reason,
+                )))
+            }
             _ => None,
         };
         failed

@@ -72,8 +72,7 @@ impl LowStockArea {
                         this.error = None;
                     }
                     Err(error) => {
-                        this.error =
-                            Some(format!("Não consegui ler o estoque baixo: {error}").into());
+                        this.error = Some(error.into());
                     }
                 }
                 cx.notify();

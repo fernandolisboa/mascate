@@ -259,7 +259,7 @@ fn a_refusal_without_words_names_the_status() {
 
     assert_eq!(
         s.short_io.shorten(HOTMART_LINK, "0000000b"),
-        Err(PlatformError::Refused("Short.io answered 402".into()))
+        Err(PlatformError::Refused("o Short.io respondeu 402".into()))
     );
 }
 
