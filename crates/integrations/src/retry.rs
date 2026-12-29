@@ -21,6 +21,18 @@ pub(crate) const PAST_A_MINUTE: Backoff = Backoff {
     retries: 4,
 };
 
+/// Whether a request that may have reached a Platform can go again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Repeats {
+    /// A read: again after a limit, a 5xx or a lost answer.
+    Freely,
+    /// A write: again only after a 429, which says nothing was done. After
+    /// a 5xx or a lost answer it may already have gone through.
+    AfterLimit,
+    /// Not at all: what it carries may be out of date after a wait.
+    Never,
+}
+
 /// The outcome of one attempt.
 pub(crate) enum Attempt<T> {
     /// Final, whether it worked or not.

@@ -10,6 +10,7 @@ use serde_json::json;
 use super::MercadoLivre;
 use super::answers::{QuestionAnswer, QuestionSearch, UserAnswer, time, whole_id};
 use super::sales_channel::path_id;
+use crate::retry::Repeats;
 
 /// Questions per page of `/questions/search`.
 const SEARCH_PAGE: u32 = 50;
@@ -63,7 +64,9 @@ impl ChannelQuestions for MercadoLivre {
     fn answer(&self, id: &str, text: &str) -> Result<(), PlatformError> {
         let question: u64 = path_id(id)?.parse().map_err(|_| PlatformError::NotFound)?;
         let body = json!({ "question_id": question, "text": text }).to_string();
-        self.signed("/answers", |bearer| self.posting("/answers", bearer, &body))?;
+        self.signed("/answers", Repeats::AfterLimit, |bearer| {
+            self.posting("/answers", bearer, &body)
+        })?;
         Ok(())
     }
 }

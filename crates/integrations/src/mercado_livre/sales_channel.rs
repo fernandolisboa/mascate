@@ -10,11 +10,12 @@ use mascate_commerce::{
 use mascate_kernel::{ListingType, Money, Percentage, PlatformError, SalesChannelKind};
 use rust_decimal::Decimal;
 
-use super::MercadoLivre;
 use super::answers::{
     Attribute, CategoryAnswer, ItemVariationIds, MultigetEntry, SellerItem, SellerItems,
     UserAnswer, decimal, money,
 };
+use super::{MercadoLivre, read_json};
+use crate::retry::Repeats;
 
 /// Listings per page of the seller's listings; the most Mercado Livre allows.
 const SEARCH_PAGE: &str = "100";
@@ -159,10 +160,15 @@ impl SalesChannel for MercadoLivre {
 
     /// Like the price, a listing with variations names every one of them,
     /// read right before, and a stock only on the ones in `stock`. Zero
-    /// units make Mercado Livre pause the listing until some return.
+    /// units make Mercado Livre pause the listing until some return. Neither
+    /// request waits to go again: a sale during the wait would be undone by
+    /// units counted before it, and the queue sends them again after the
+    /// next Order Sync (ADR 0017).
     fn set_stock(&self, id: &str, stock: &[ChannelStock]) -> Result<(), PlatformError> {
-        let id = path_id(id)?;
-        let item: ItemVariationIds = self.get(&format!("/items/{id}"), &[])?;
+        let path = format!("/items/{}", path_id(id)?);
+        let item: ItemVariationIds = read_json(self.signed(&path, Repeats::Never, |bearer| {
+            self.getting(&path, &[], &[], bearer)
+        })?)?;
         let body = if item.variations.is_empty() {
             match stock {
                 [
@@ -200,7 +206,7 @@ impl SalesChannel for MercadoLivre {
                 .collect();
             format!(r#"{{"variations":[{}]}}"#, variations.join(","))
         };
-        self.put(&format!("/items/{id}"), &body)
+        self.put_repeating(&path, &body, Repeats::Never)
     }
 
     fn pause(&self, id: &str) -> Result<(), PlatformError> {

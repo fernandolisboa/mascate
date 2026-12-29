@@ -11,7 +11,7 @@ use mascate_commerce::{
     ChannelAutomation, ChannelPriceAutomation, RepricingLimits, RepricingStatus, SalesChannel,
 };
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::ManualClock;
+use mascate_kernel::testing::{ManualClock, RecordedPauses};
 use mascate_kernel::{Currency, Money, PlatformError};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{Secret, SecretStore};
@@ -61,7 +61,8 @@ impl Fake {
         let clock = Arc::new(ManualClock::at(
             Utc.with_ymd_and_hms(2026, 10, 16, 12, 0, 0).unwrap(),
         ));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock);
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock)
+            .with_pause(Arc::new(RecordedPauses::default()));
         server.serve("/oauth/token", 200, fixture("token.json"));
         server.serve(RULES, 200, fixture("pricing-automation-rules.json"));
         Self { server, adapter }

@@ -99,7 +99,7 @@ impl Anthropic {
             status @ (400 | 402..=499) => Attempt::Done(Err(PlatformError::Refused(
                 read_json::<ErrorAnswer>(response, "Anthropic")
                     .map(|answer| answer.error.message)
-                    .unwrap_or_else(|_| format!("Anthropic answered {status}")),
+                    .unwrap_or_else(|_| format!("a Anthropic respondeu {status}")),
             ))),
             status => Attempt::Done(Err(PlatformError::Failed(format!(
                 "Anthropic answered {status}"

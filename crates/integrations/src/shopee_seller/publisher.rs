@@ -263,7 +263,7 @@ impl ListingPublisher for ShopeeSeller {
     ) -> Result<Vec<PublishedVariation>, PlatformError> {
         let item = item_id(id)?;
         let wanted = listing.variations.as_ref().ok_or_else(|| {
-            PlatformError::Refused("the listing has no variations to send".into())
+            PlatformError::Refused("o anúncio não tem variações para enviar".into())
         })?;
         let mut models = self.models(item)?;
         if models.model.is_empty() {
@@ -573,7 +573,7 @@ fn item_body(listing: &ListingToPublish, prepared: &Prepared) -> Result<String, 
     }
     let weight = prepared
         .weight
-        .ok_or_else(|| PlatformError::Refused("no weight".into()))?;
+        .ok_or_else(|| PlatformError::Refused("falta o peso do pacote".into()))?;
     let logistics: Vec<Value> = prepared
         .logistics
         .iter()

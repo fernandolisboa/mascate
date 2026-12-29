@@ -22,6 +22,7 @@ use super::answers::{
 };
 use super::sales_channel::path_id;
 use super::{MercadoLivre, SITE, failed, number, read_json, text};
+use crate::retry::Repeats;
 
 /// Product Ads, among the advertising products (Brand Ads, Display...).
 const PRODUCT_ADS: &str = "PADS";
@@ -199,15 +200,15 @@ impl ChannelAdCampaigns for MercadoLivre {
             "/advertising/{SITE}/product_ads/ad_groups/{}",
             path_id(group)?
         );
-        let campaign_id: u64 = campaign
-            .parse()
-            .map_err(|_| PlatformError::Refused("a campaign id is a number".into()))?;
+        let campaign_id: u64 = campaign.parse().map_err(|_| {
+            PlatformError::Refused("o código da campanha precisa ser um número".into())
+        })?;
         let status_code = match status {
             AdStatus::Active => "active",
             AdStatus::Paused => "paused",
             AdStatus::Other => {
                 return Err(PlatformError::Refused(
-                    "an ad is set to active or paused".into(),
+                    "um anúncio pago fica ativo ou pausado".into(),
                 ));
             }
         };
@@ -277,7 +278,7 @@ impl MercadoLivre {
         body: &str,
     ) -> Result<ureq::http::Response<ureq::Body>, PlatformError> {
         let url = format!("{}{path}", self.api);
-        self.answered(|bearer| {
+        self.answered(path, Repeats::AfterLimit, |bearer| {
             let request = match write {
                 Write::Post => self.agent.post(&url),
                 Write::Put => self.agent.put(&url),
@@ -397,7 +398,7 @@ fn campaign_path(campaign: &str) -> Result<String, PlatformError> {
 fn plan_fields(plan: &CampaignPlan) -> Result<Vec<String>, PlatformError> {
     if plan.budget.currency() != CURRENCY {
         return Err(PlatformError::Refused(
-            "Mercado Livre Brasil takes a campaign's budget in reais".into(),
+            "o Mercado Livre só recebe o orçamento da campanha em reais".into(),
         ));
     }
     let target = plan
@@ -420,7 +421,7 @@ fn status_code(status: CampaignStatus) -> Result<&'static str, PlatformError> {
         CampaignStatus::Active => Ok("active"),
         CampaignStatus::Paused => Ok("paused"),
         CampaignStatus::Other => Err(PlatformError::Refused(
-            "a campaign is set to active or paused".into(),
+            "uma campanha fica ativa ou pausada".into(),
         )),
     }
 }

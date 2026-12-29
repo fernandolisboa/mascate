@@ -85,7 +85,8 @@ fn setup() -> Setup {
     let clock = Arc::new(ManualClock::at(
         Utc.with_ymd_and_hms(2026, 10, 5, 12, 0, 0).unwrap(),
     ));
-    let mercado_livre = MercadoLivre::new(server.url(), "Mascate/test", store, clock);
+    let mercado_livre = MercadoLivre::new(server.url(), "Mascate/test", store, clock)
+        .with_pause(Arc::new(RecordedPauses::default()));
     server.serve("/oauth/token", 200, mercado_livre_fixture("token.json"));
     Setup {
         server,

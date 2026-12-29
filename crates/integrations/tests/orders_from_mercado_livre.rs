@@ -12,7 +12,7 @@ use mascate_commerce::{
     Receiver, ReturnStatus, ReturnedItem, Shipment, ShipmentStatus, ShippingLabels,
 };
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::ManualClock;
+use mascate_kernel::testing::{ManualClock, RecordedPauses};
 use mascate_kernel::{Currency, ListingType, Money, PlatformError, Timestamp};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore};
 use mascate_platform::{Secret, SecretStore};
@@ -76,7 +76,8 @@ impl Fake {
             store.write(name, &Secret::new(value)).unwrap();
         }
         let clock = Arc::new(ManualClock::at(noon()));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock);
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock)
+            .with_pause(Arc::new(RecordedPauses::default()));
         let fake = Self { server, adapter };
         fake.serve("/oauth/token", "token.json");
         fake.serve("/users/me", "users-me.json");

@@ -9,6 +9,7 @@ use mascate_kernel::{Currency, Money, PlatformError};
 use super::MercadoLivre;
 use super::answers::{OrderAnswer, WalletPaymentAnswer, decimal, time, whole_id};
 use super::sales_channel::path_id;
+use crate::retry::Repeats;
 
 impl ChannelPayments for MercadoLivre {
     /// An Order Mercado Livre no longer has is left out.
@@ -64,7 +65,7 @@ impl MercadoLivre {
     fn get_payment(&self, id: &str) -> Result<WalletPaymentAnswer, PlatformError> {
         let path = format!("/v1/payments/{}", path_id(id)?);
         let url = format!("{}{path}", self.payments_api);
-        let response = self.signed(&path, |bearer| {
+        let response = self.signed(&path, Repeats::Freely, |bearer| {
             self.agent
                 .get(&url)
                 .header("Accept", "application/json")

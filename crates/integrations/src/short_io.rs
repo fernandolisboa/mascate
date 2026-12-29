@@ -163,7 +163,7 @@ fn failed<T>(response: ureq::http::Response<ureq::Body>) -> Attempt<T> {
             read_json::<ErrorAnswer>(response, "Short.io")
                 .ok()
                 .and_then(|answer| answer.message.or(answer.error))
-                .unwrap_or_else(|| format!("Short.io answered {status}")),
+                .unwrap_or_else(|| format!("o Short.io respondeu {status}")),
         ))),
         status => Attempt::Done(Err(PlatformError::Failed(format!(
             "Short.io answered {status}"

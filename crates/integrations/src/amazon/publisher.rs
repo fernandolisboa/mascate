@@ -53,7 +53,7 @@ impl ListingPublisher for Amazon {
 
     fn upload_picture(&self, _file_name: &str, _bytes: &[u8]) -> Result<String, PlatformError> {
         Err(PlatformError::Refused(
-            "an offer on an existing ASIN takes the pictures Amazon already has".into(),
+            "uma oferta num ASIN que já existe usa as fotos que a Amazon já tem".into(),
         ))
     }
 
@@ -70,7 +70,7 @@ impl ListingPublisher for Amazon {
     fn publish(&self, listing: &ListingToPublish) -> Result<PublishedListing, PlatformError> {
         if !self.find_by_seller_sku(&listing.seller_sku)?.is_empty() {
             return Err(PlatformError::Refused(format!(
-                "Amazon already has a listing with the SKU {}",
+                "a Amazon já tem um anúncio com o SKU {}",
                 listing.seller_sku
             )));
         }
@@ -82,7 +82,7 @@ impl ListingPublisher for Amazon {
                 .map(|issue| issue.message)
                 .collect();
             return Err(PlatformError::Refused(if messages.is_empty() {
-                "Amazon found the offer invalid".into()
+                "a Amazon considerou a oferta inválida, sem dizer o motivo".into()
             } else {
                 messages.join("; ")
             }));
@@ -151,7 +151,7 @@ impl Amazon {
     ) -> Result<Submission, PlatformError> {
         if listing.seller_sku.is_empty() {
             return Err(PlatformError::Refused(
-                "an Amazon listing needs a SKU".into(),
+                "um anúncio na Amazon precisa de um SKU".into(),
             ));
         }
         let path = format!("{}/{}", self.items_path()?, escaped(&listing.seller_sku));

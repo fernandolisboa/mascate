@@ -29,7 +29,7 @@ use mascate_platform::{Secret, SecretStore, http_agent, slow_http_agent};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use crate::answers::https_link;
+use crate::answers::{NO_REASON, https_link};
 use crate::base64::encoded;
 use crate::escaped::escaped;
 use crate::posting::{before_sending, never_sent, read_photo};
@@ -217,7 +217,7 @@ impl Pinterest {
                 400 | 401 | 403 => Attempt::Done(Ok(Err(read_json::<ErrorAnswer>(response)
                     .ok()
                     .and_then(ErrorAnswer::why)
-                    .unwrap_or_else(|| "refused".into())))),
+                    .unwrap_or_else(|| NO_REASON.into())))),
                 429 => Attempt::Again(PlatformError::RateLimited),
                 status @ 500..=599 => Attempt::Again(PlatformError::Failed(format!(
                     "Pinterest answered {status} for the login"
@@ -442,7 +442,7 @@ fn attempt(
         401 => Attempt::Done(Err(PlatformError::Expired)),
         // The login lacks a scope the call needs.
         403 => Attempt::Done(Err(PlatformError::Refused(
-            refusal(response).unwrap_or_else(|| "refused".into()),
+            refusal(response).unwrap_or_else(|| NO_REASON.into()),
         ))),
         404 => Attempt::Done(Err(PlatformError::NotFound)),
         429 => Attempt::Again(PlatformError::RateLimited),

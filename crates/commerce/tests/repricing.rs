@@ -35,6 +35,8 @@ struct Automation {
     price_to_win: Mutex<Option<Money>>,
     /// Fails every call while set.
     failure: Mutex<Option<PlatformError>>,
+    /// The listings whose automation was asked for, failed or not.
+    read: Mutex<Vec<String>>,
 }
 
 impl Automation {
@@ -84,6 +86,7 @@ impl ChannelPriceAutomation for Automation {
     }
 
     fn automation(&self, id: &str) -> Result<Option<ChannelAutomation>, PlatformError> {
+        self.read.lock().unwrap().push(id.to_owned());
         self.check()?;
         Ok(self
             .running
@@ -678,6 +681,57 @@ fn a_round_reads_the_automation_paused_by_a_promotion_and_one_ended_in_the_chann
                 .at,
             reading.at
         );
+    });
+}
+
+/// Each listing would wait for the same answer from a channel that is down.
+#[test]
+fn a_channel_that_is_down_is_not_asked_about_every_listing() {
+    block_on(async {
+        let fx = Fixture::new().await;
+        let ids = ["MLB1", "MLB2", "MLB3", "MLB4"];
+        let listings = fx
+            .listed(
+                &fx.mercado_livre,
+                ids.iter().map(|id| (priced(id, "100"), 1)).collect(),
+            )
+            .await;
+        fx.stock(1, 8, "280").await;
+        fx.turn_on().await;
+        for listing in &listings {
+            fx.reprice(
+                listing,
+                limits("60", "120"),
+                &fx.mercado_livre,
+                RepricingPort::Automation(&fx.automation),
+            )
+            .await
+            .unwrap();
+        }
+
+        for (failure, asked) in [
+            (PlatformError::Expired, 1),
+            (PlatformError::RateLimited, 1),
+            (PlatformError::Failed("timed out".into()), 2),
+            (PlatformError::Refused("not this one".into()), 4),
+        ] {
+            fx.automation.read.lock().unwrap().clear();
+            *fx.automation.failure.lock().unwrap() = Some(failure.clone());
+
+            let round = fx
+                .repricing
+                .check_automations(&fx.automation)
+                .await
+                .unwrap();
+
+            assert_eq!(round.failed.len(), asked, "{failure:?}");
+            assert_eq!(
+                fx.automation.read.lock().unwrap().len(),
+                asked,
+                "{failure:?}"
+            );
+        }
+        assert_eq!(fx.repricing.repriced().await.unwrap().len(), ids.len());
     });
 }
 

@@ -29,7 +29,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::answers::{decimal, numeric_id, read_json};
+use crate::answers::{NO_REASON, decimal, numeric_id, read_json};
 use crate::link_tags::UrlTagger;
 use crate::retry::{Attempt, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 
@@ -317,7 +317,7 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> PlatformError {
         .and_then(|answer| answer.message)
         .map(|message| message.trim().to_owned())
         .filter(|message| !message.is_empty());
-    PlatformError::Refused(message.unwrap_or_else(|| "refused".to_owned()))
+    PlatformError::Refused(message.unwrap_or_else(|| NO_REASON.to_owned()))
 }
 
 /// The owner's Commission on `sale`, from its statement entries and the

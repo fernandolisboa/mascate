@@ -623,15 +623,30 @@ impl Repricing {
         if !self.is_on().await? {
             return self.stand_down(RepricingPort::Automation(port)).await;
         }
+        let mut failed_before = false;
         for repriced in self.repriced_on(channel).await? {
             round.checked += 1;
             let automation = match port.automation(&repriced.listing) {
                 Ok(automation) => automation,
                 Err(error) => {
+                    // The channel is down, not the listing: each of the others
+                    // would wait for the same answer.
+                    let down = match error {
+                        PlatformError::NotConnected
+                        | PlatformError::Expired
+                        | PlatformError::RateLimited => true,
+                        PlatformError::Failed(_) => failed_before,
+                        PlatformError::Refused(_) | PlatformError::NotFound => false,
+                    };
+                    failed_before = matches!(error, PlatformError::Failed(_));
                     round.failed.push((repriced.listing, error));
+                    if down {
+                        break;
+                    }
                     continue;
                 }
             };
+            failed_before = false;
             let Some(automation) = automation else {
                 self.forget(channel, &repriced.listing).await?;
                 round.ended += 1;

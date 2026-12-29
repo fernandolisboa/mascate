@@ -15,7 +15,7 @@ use mascate_commerce::{
     PublishedListing, Requirement,
 };
 use mascate_integrations::MercadoLivre;
-use mascate_kernel::testing::{ManualClock, SequentialIds};
+use mascate_kernel::testing::{ManualClock, RecordedPauses, SequentialIds};
 use mascate_kernel::{Currency, ListingType, Money, PlatformError, RecordId};
 use mascate_platform::testing::{FakeHttpServer, MemorySecretStore, Request};
 use mascate_platform::{Database, Secret, SecretStore, migrate};
@@ -68,7 +68,8 @@ impl Fake {
         let clock = Arc::new(ManualClock::at(
             Utc.with_ymd_and_hms(2026, 10, 4, 12, 0, 0).unwrap(),
         ));
-        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock.clone());
+        let adapter = MercadoLivre::new(server.url(), "Mascate/test", store, clock.clone())
+            .with_pause(Arc::new(RecordedPauses::default()));
         let fake = Self {
             server,
             clock,
@@ -435,7 +436,8 @@ fn without_a_connection_nothing_is_published() {
         "Mascate/test",
         Arc::new(MemorySecretStore::default()),
         clock,
-    );
+    )
+    .with_pause(Arc::new(RecordedPauses::default()));
 
     assert_eq!(
         adapter.publish(&earphones()),

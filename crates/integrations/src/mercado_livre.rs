@@ -35,8 +35,9 @@ use mascate_kernel::{Clock, Currency, ListingType, Money, PlatformError};
 use mascate_platform::{SecretStore, http_agent};
 use serde::de::DeserializeOwned;
 
-use crate::answers::MAX_DOCUMENT_BYTES;
+use crate::answers::{MAX_DOCUMENT_BYTES, NO_REASON};
 use crate::escaped::escaped;
+use crate::retry::{Attempt, PAST_A_MINUTE, Pause, Repeats, ThreadPause, retrying};
 use answers::{
     CategoryAnswer, CategoryRef, HighlightKind, Highlights, ItemAnswer, ListingPrice,
     ListingPrices, MultigetEntry, PredictedCategory, ProductAnswer, ProductItems, ProductSearch,
@@ -79,6 +80,7 @@ pub struct MercadoLivre {
     payments_api: String,
     authorization_page: String,
     tokens: Tokens,
+    pause: Arc<dyn Pause>,
 }
 
 /// What the browser lands on after the seller authorizes the app on
@@ -110,7 +112,14 @@ impl MercadoLivre {
             payments_api: PAYMENTS_API_URL.to_owned(),
             authorization_page: AUTHORIZATION_PAGE.to_owned(),
             tokens: Tokens::new(store, clock),
+            pause: Arc::new(ThreadPause),
         }
+    }
+
+    /// The same, waiting between retries with `pause`.
+    pub fn with_pause(mut self, pause: Arc<dyn Pause>) -> Self {
+        self.pause = pause;
+        self
     }
 
     /// The same, asking the Mercado Pago's API at `api` instead, as a test
@@ -146,8 +155,13 @@ impl MercadoLivre {
         authorization: &SellerAuthorization,
         redirect: &str,
     ) -> Result<(), PlatformError> {
-        self.tokens
-            .authorize(&self.agent, &self.api, &authorization.code, redirect)
+        self.tokens.authorize(
+            &self.agent,
+            &self.api,
+            self.pause.as_ref(),
+            &authorization.code,
+            redirect,
+        )
     }
 
     /// The JSON answer to `GET path` with `query`.
@@ -166,7 +180,9 @@ impl MercadoLivre {
         query: &[(&str, &str)],
         headers: &[(&str, &str)],
     ) -> Result<T, PlatformError> {
-        let response = self.signed(path, |bearer| self.getting(path, query, headers, bearer))?;
+        let response = self.signed(path, Repeats::Freely, |bearer| {
+            self.getting(path, query, headers, bearer)
+        })?;
         read_json(response)
     }
 
@@ -177,7 +193,9 @@ impl MercadoLivre {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<Option<T>, PlatformError> {
-        let response = self.answered(|bearer| self.getting(path, query, &[], bearer))?;
+        let response = self.answered(path, Repeats::Freely, |bearer| {
+            self.getting(path, query, &[], bearer)
+        })?;
         match response.status().as_u16() {
             200 => read_json(response).map(Some),
             206 => Ok(None),
@@ -214,7 +232,7 @@ impl MercadoLivre {
         query: &[(&str, &str)],
         accept: &str,
     ) -> Result<Vec<u8>, PlatformError> {
-        let response = self.signed(path, |bearer| {
+        let response = self.signed(path, Repeats::Freely, |bearer| {
             let mut request = self
                 .agent
                 .get(format!("{}{path}", self.api))
@@ -235,7 +253,11 @@ impl MercadoLivre {
 
     /// `PUT path` with the JSON `body`; Mercado Livre's answer is not read.
     fn put(&self, path: &str, body: &str) -> Result<(), PlatformError> {
-        self.signed(path, |bearer| {
+        self.put_repeating(path, body, Repeats::AfterLimit)
+    }
+
+    fn put_repeating(&self, path: &str, body: &str, repeats: Repeats) -> Result<(), PlatformError> {
+        self.signed(path, repeats, |bearer| {
             self.agent
                 .put(format!("{}{path}", self.api))
                 .header("Accept", "application/json")
@@ -248,7 +270,7 @@ impl MercadoLivre {
 
     /// The JSON answer to `PUT path` with the JSON `body`.
     fn put_for<T: DeserializeOwned>(&self, path: &str, body: &str) -> Result<T, PlatformError> {
-        let response = self.signed(path, |bearer| {
+        let response = self.signed(path, Repeats::AfterLimit, |bearer| {
             self.agent
                 .put(format!("{}{path}", self.api))
                 .header("Accept", "application/json")
@@ -261,7 +283,7 @@ impl MercadoLivre {
 
     /// `DELETE path` with `query`; Mercado Livre's answer is not read.
     fn delete(&self, path: &str, query: &[(&str, &str)]) -> Result<(), PlatformError> {
-        self.signed(path, |bearer| {
+        self.signed(path, Repeats::AfterLimit, |bearer| {
             let mut request = self
                 .agent
                 .delete(format!("{}{path}", self.api))
@@ -277,7 +299,9 @@ impl MercadoLivre {
 
     /// The JSON answer to `POST path` with the JSON `body`.
     fn post<T: DeserializeOwned>(&self, path: &str, body: &str) -> Result<T, PlatformError> {
-        let response = self.signed(path, |bearer| self.posting(path, bearer, body))?;
+        let response = self.signed(path, Repeats::AfterLimit, |bearer| {
+            self.posting(path, bearer, body)
+        })?;
         read_json(response)
     }
 
@@ -301,9 +325,10 @@ impl MercadoLivre {
     fn signed(
         &self,
         path: &str,
+        repeats: Repeats,
         send: impl Fn(&str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     ) -> Result<ureq::http::Response<ureq::Body>, PlatformError> {
-        let response = self.answered(send)?;
+        let response = self.answered(path, repeats, send)?;
         match response.status().as_u16() {
             200 | 201 | 204 => Ok(response),
             _ => Err(failed(response, path)),
@@ -311,18 +336,24 @@ impl MercadoLivre {
     }
 
     /// The answer to the request `send` makes with the Connection's access
-    /// token as its `Authorization` header, whatever its status. A token
-    /// Mercado Livre turns down is renewed once before the login counts as
-    /// expired.
+    /// token as its `Authorization` header, whatever its status, once the
+    /// retries `repeats` allows run out. A token Mercado Livre turns down is
+    /// renewed once before the login counts as expired.
     fn answered(
         &self,
+        path: &str,
+        repeats: Repeats,
         send: impl Fn(&str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     ) -> Result<ureq::http::Response<ureq::Body>, PlatformError> {
         let mut renewed = false;
         loop {
-            let token = self.tokens.access_token(&self.agent, &self.api)?;
-            let response = send(&format!("Bearer {}", token.expose()))
-                .map_err(|error| PlatformError::Failed(error.to_string()))?;
+            let token = self
+                .tokens
+                .access_token(&self.agent, &self.api, self.pause.as_ref())?;
+            let bearer = format!("Bearer {}", token.expose());
+            let response = retrying(self.pause.as_ref(), PAST_A_MINUTE, || {
+                attempt(send(&bearer), path, repeats)
+            })?;
             match response.status().as_u16() {
                 401 if !renewed => {
                     self.tokens.forget(&token);
@@ -593,6 +624,28 @@ fn read_json<T: DeserializeOwned>(
     crate::answers::read_json(response, "Mercado Livre")
 }
 
+/// Whether to ask for `path` again after what `sent` came to.
+fn attempt(
+    sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    path: &str,
+    repeats: Repeats,
+) -> Attempt<ureq::http::Response<ureq::Body>> {
+    match sent {
+        Err(error) => {
+            let error = PlatformError::Failed(error.to_string());
+            match repeats {
+                Repeats::Freely => Attempt::Again(error),
+                Repeats::AfterLimit | Repeats::Never => Attempt::Done(Err(error)),
+            }
+        }
+        Ok(response) => match response.status().as_u16() {
+            429 if repeats != Repeats::Never => Attempt::Again(PlatformError::RateLimited),
+            500..=599 if repeats == Repeats::Freely => Attempt::Again(failed(response, path)),
+            _ => Attempt::Done(Ok(response)),
+        },
+    }
+}
+
 /// What an unsuccessful answer to a request for `path` means.
 fn failed(response: ureq::http::Response<ureq::Body>, path: &str) -> PlatformError {
     match response.status().as_u16() {
@@ -621,5 +674,5 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> String {
                 Some(causes.join("; "))
             }
         })
-        .unwrap_or_else(|| "forbidden".into())
+        .unwrap_or_else(|| NO_REASON.into())
 }

@@ -169,7 +169,9 @@ impl ShopeeSeller {
         query: &[(&str, &str)],
     ) -> Result<T, PlatformError> {
         self.get_reading(path, query, ads_answer)?.ok_or_else(|| {
-            PlatformError::Refused("Shopee no longer lets the app read the shop's ads".into())
+            PlatformError::Refused(
+                "a Shopee não deixa mais o app ler os anúncios pagos da loja".into(),
+            )
         })
     }
 }
@@ -202,7 +204,7 @@ fn currency(region: Option<&str>) -> Result<Currency, PlatformError> {
     match region {
         Some("BR") | None => Ok(Currency::Brl),
         Some(other) => Err(PlatformError::Refused(format!(
-            "Shopee Ads of a shop in {other}, not in Brazil"
+            "os anúncios pagos são de uma loja em {other}, não no Brasil"
         ))),
     }
 }

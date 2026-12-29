@@ -25,7 +25,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::answers::{decimal, read_json};
+use crate::answers::{NO_REASON, decimal, read_json};
 use crate::link_tags::UrlTagger;
 use crate::retry::{Attempt, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 
@@ -367,7 +367,7 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> PlatformError {
     {
         return PlatformError::Expired;
     }
-    PlatformError::Refused(message.unwrap_or("refused").to_owned())
+    PlatformError::Refused(message.unwrap_or(NO_REASON).to_owned())
 }
 
 /// The owner's Commission on one sale, unless the owner is not its

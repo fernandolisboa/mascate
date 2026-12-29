@@ -3,9 +3,11 @@
 //! API 10.3. Every call is `POST {API}/bot<token>/<method>`, answered with
 //! the `ok`/`result`/`error_code`/`parameters` envelope; errors are told
 //! apart by `error_code` and `parameters`, never by the `description` text.
-//! The text goes without `parse_mode`, so nothing in it needs escaping. The
-//! API has no idempotency key: only a 429, which publishes nothing, is
-//! tried again, after the `retry_after` it asks for.
+//! The text goes without `parse_mode`, so nothing in it needs escaping. A
+//! 429 is waited out for the `retry_after` it asks for. The API has no
+//! idempotency key, so a post goes again only when nothing was published: a
+//! 429, or a request that never left. Reading the channel is tried again
+//! after a 5xx or a lost answer too.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::posting::{Photo, never_sent, read_photo};
-use crate::retry::{Pause, ThreadPause};
+use crate::retry::{Pause, Repeats, ThreadPause};
 
 /// Telegram's Bot API, unless a test points elsewhere.
 pub const API_URL: &str = "https://api.telegram.org";
@@ -34,14 +36,17 @@ const MAX_ANSWER_BYTES: u64 = 2 * 1024 * 1024;
 /// The biggest photo `sendPhoto` takes as an upload.
 pub const MAX_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
 
-/// How many times a 429 is waited out before giving up.
-const RATE_LIMIT_RETRIES: u32 = 3;
+/// How many times a call is tried again before giving up.
+const RETRIES: u32 = 3;
 
 /// A wait longer than this is not waited out: the owner tries again later.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 /// A 429 without `retry_after` waits this long.
 const DEFAULT_WAIT: Duration = Duration::from_secs(1);
+
+/// The first wait after a moment's failure, doubling before each next try.
+const FAILURE_WAIT: Duration = Duration::from_secs(2);
 
 /// The Bot API, with the owner's bot token.
 pub struct Telegram {
@@ -95,23 +100,38 @@ impl Telegram {
         }
     }
 
-    /// Calls `method`, waiting out each 429 the API asks to.
+    /// Calls `method`, waiting out each 429 the API asks to and each
+    /// moment's failure `repeats` lets go again.
     fn call<T: DeserializeOwned>(
         &self,
         token: &Secret,
         method: &str,
         body: &Body,
+        repeats: Repeats,
     ) -> Result<T, PublishFailure> {
-        let mut waits = 0;
+        let mut retries = 0;
+        let mut failure_wait = FAILURE_WAIT;
         loop {
-            match self.attempt(token, method, body) {
+            let refusal = match self.attempt(token, method, body) {
                 Ok(result) => return Ok(result),
-                Err(Refusal::Wait(wait)) if waits < RATE_LIMIT_RETRIES && wait <= LONGEST_WAIT => {
-                    self.pause.pause(wait);
-                    waits += 1;
+                Err(refusal) => refusal,
+            };
+            let wait = match &refusal {
+                Refusal::Wait(wait) if *wait <= LONGEST_WAIT => Some(*wait),
+                Refusal::Failed(PublishFailure::NotSent(_)) => Some(failure_wait),
+                Refusal::Failed(PublishFailure::Unconfirmed(_)) if repeats == Repeats::Freely => {
+                    Some(failure_wait)
                 }
-                Err(Refusal::Wait(_)) => return Err(PublishFailure::RateLimited),
-                Err(Refusal::Failed(failure)) => return Err(failure),
+                _ => None,
+            };
+            match (wait, refusal) {
+                (Some(wait), _) if retries < RETRIES => {
+                    self.pause.pause(wait);
+                    failure_wait *= 2;
+                    retries += 1;
+                }
+                (_, Refusal::Wait(_)) => return Err(PublishFailure::RateLimited),
+                (_, Refusal::Failed(failure)) => return Err(failure),
             }
         }
     }
@@ -192,11 +212,12 @@ impl PostDestination for Telegram {
     fn check(&self, chat: &str) -> Result<DestinationCheck, PlatformError> {
         let checked = || {
             let token = self.token()?;
-            let bot: User = self.call(&token, "getMe", &Body::Json(json!({})))?;
+            let bot: User = self.call(&token, "getMe", &Body::Json(json!({})), Repeats::Freely)?;
             let found: Chat = self.call(
                 &token,
                 "getChat",
                 &Body::Json(json!({ "chat_id": chat_id(chat) })),
+                Repeats::Freely,
             )?;
             let title = found.title.clone().unwrap_or_else(|| chat.to_owned());
             if found.kind != "channel" {
@@ -209,6 +230,7 @@ impl PostDestination for Telegram {
                 &token,
                 "getChatMember",
                 &Body::Json(json!({ "chat_id": chat_id(chat), "user_id": bot.id })),
+                Repeats::Freely,
             )?;
             let standing = match member.status.as_str() {
                 "creator" => DestinationStanding::CanPost,
@@ -254,7 +276,7 @@ impl PostDestination for Telegram {
                 ),
             ),
         };
-        let message: Message = self.call(&token, method, &body)?;
+        let message: Message = self.call(&token, method, &body, Repeats::AfterLimit)?;
         Ok(PublishedPost {
             message_id: message.message_id.to_string(),
             link: message.link(),

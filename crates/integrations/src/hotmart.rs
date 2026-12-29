@@ -20,7 +20,7 @@ use mascate_kernel::{Clock, Currency, Money, PlatformError, Timestamp};
 use mascate_platform::{Secret, SecretStore, http_agent};
 use serde::Deserialize;
 
-use crate::answers::{decimal, numeric_id, read_json};
+use crate::answers::{NO_REASON, decimal, numeric_id, read_json};
 use crate::link_tags::UrlTagger;
 use crate::retry::{Attempt, Backoff, PAST_A_MINUTE, Pause, ThreadPause, retrying};
 
@@ -430,7 +430,7 @@ fn refusal(response: ureq::http::Response<ureq::Body>) -> String {
     read_json::<ErrorAnswer>(response, "Hotmart")
         .ok()
         .and_then(|answer| answer.error_description.or(answer.message).or(answer.error))
-        .unwrap_or_else(|| "refused".into())
+        .unwrap_or_else(|| NO_REASON.into())
 }
 
 #[derive(Deserialize)]
