@@ -22,7 +22,7 @@ use crate::appearance::{Tokens, look};
 use crate::dashboard::{SaleSources, SoldPeriod};
 use crate::destination;
 use crate::failures;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::orders::OrderSyncs;
 use crate::sales::{orders_text, summed_margin_text};
 use crate::span::{SpanChanged, SpanPicker};
@@ -158,12 +158,7 @@ pub(crate) fn painel_section(compared: &Compared, cx: &App) -> Option<AnyElement
     let section = v_flex()
         .gap_3()
         .child(kit::section_heading("Revender ou divulgar"));
-    let note = |text: &'static str| {
-        div()
-            .text_sm()
-            .text_color(t.text2)
-            .child(destination::text(text, cx))
-    };
+    let note = |text: &'static str| kit::muted(text, cx);
     if compared.linked == 0 {
         return Some(
             section
@@ -439,28 +434,16 @@ fn comparison(compared: &ResellOrPromote, several: bool, cx: &App) -> AnyElement
 impl Render for ResellOrPromoteCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = look(cx).tokens;
-        let note = |text: String| {
-            div()
-                .text_sm()
-                .text_color(t.text2)
-                .child(destination::text(text, cx))
-        };
-        let mut card = v_flex()
-            .gap_3()
-            .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(kit::section_heading("Revender ou divulgar"))
-                    .child(self.span.clone()),
-            );
+        let note = |text: String| kit::muted(text, cx);
+        let mut card = v_flex().gap_3().p_4().framed(&t).child(
+            h_flex()
+                .flex_wrap()
+                .gap_3()
+                .items_center()
+                .justify_between()
+                .child(kit::section_heading("Revender ou divulgar"))
+                .child(self.span.clone()),
+        );
         match &self.read {
             None => {}
             Some(Err(error)) => card = card.child(kit::error_notice(error.clone(), cx)),

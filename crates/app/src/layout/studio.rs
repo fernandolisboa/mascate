@@ -37,7 +37,6 @@ fn tabs(nav: &Navigation, cx: &App) -> AnyElement {
             .px_2p5()
             .py_1()
             .rounded(t.radius)
-            .cursor_pointer()
             .text_sm()
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .border(t.border_width)

@@ -2,10 +2,8 @@
 //! each Sales Channel asks for besides.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputState, Textarea};
-use gpui_kit::component::select::Select;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, div, px};
@@ -18,6 +16,7 @@ use mascate_kernel::{ListingType, SalesChannelKind};
 use super::wording::{check_text, written_text};
 use super::{DraftsSection, Editor};
 use crate::appearance::look;
+use crate::controls::{Button, Checkbox, Input, Select, Textarea};
 use crate::destination;
 use crate::forms::notice;
 use crate::kit;

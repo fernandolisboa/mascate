@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, TimeDelta, Utc};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, Subscription, Window, div, px};
@@ -27,10 +27,11 @@ use mascate_marketing::{
 
 use crate::amazon_import::{pick_report, report_bytes, skipped_list};
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, day_text, input, notice, parse_day};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::merge_import::file_name;
 use crate::promotion_channels::PromotionTab;
 use crate::table::table_row;
@@ -705,10 +706,8 @@ impl SpendsSection {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(t.accent_edge)
-            .bg(t.surface)
             .child(div().font_medium().child(preview.file.clone()))
             .child(div().text_sm().text_color(t.text2).child(summary))
             .when(!preview.unlinked.is_empty(), |card| {
@@ -938,12 +937,11 @@ impl SpendsSection {
             .border_color(t.border)
             .bg(t.raised)
             .when(self.loaded && spends.is_empty(), |list| {
-                list.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhum gasto lançado neste canal."),
-                )
+                list.child(kit::empty_state(
+                    "Nenhum gasto lançado neste canal.",
+                    vec![],
+                    cx,
+                ))
             })
             .children(rows)
             .when(spends.len() > LISTED_SPENDS, |list| {

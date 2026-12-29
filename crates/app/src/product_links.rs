@@ -5,9 +5,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::select::Select;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, EventEmitter, Subscription, Window, div, px};
@@ -18,6 +17,7 @@ use mascate_kernel::{RecordId, folded_words};
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
+use crate::controls::{Button, Input, Select};
 use crate::destination::{self, Destination};
 use crate::forms::{Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
@@ -410,8 +410,10 @@ impl Render for ProductLinksSection {
             .iter()
             .any(|promoted| context.shows_platform(promoted.program.platform))
         {
-            return section.child(div().text_sm().text_color(t.text2).child(
+            return section.child(kit::empty_state(
                 "Nenhum produto divulgado ainda: eles aparecem aqui com a primeira comissão.",
+                vec![],
+                cx,
             ));
         }
         if resells && self.products.is_empty() {
@@ -439,12 +441,11 @@ impl Render for ProductLinksSection {
         section
             .child(div().w(px(320.)).child(Input::new(&self.search).small()))
             .when(total == 0, |section| {
-                section.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhum produto divulgado com esse nome."),
-                )
+                section.child(kit::empty_state(
+                    "Nenhum produto divulgado com esse nome.",
+                    vec![],
+                    cx,
+                ))
             })
             .children(rows)
             .when(total > SHOWN, |section| {

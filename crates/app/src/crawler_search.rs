@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, EventEmitter, Subscription, Window, div};
@@ -21,10 +21,11 @@ use mascate_platform::FlagError;
 use crate::appearance::look;
 use crate::catalog;
 use crate::connections::AppConnections;
+use crate::controls::{Button, Input};
 use crate::crawlers::{self, CrawledSite, crawlers};
 use crate::forms::{Outcome, input, notice};
 use crate::found_offers;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::restricted::AppFlags;
 use crate::shopee_search::OffersKept;
 use crate::table::scaled;
@@ -408,10 +409,7 @@ impl Render for CrawlerSearch {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 h_flex()
                     .gap_2()

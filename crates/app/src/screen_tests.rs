@@ -3,6 +3,7 @@
 //! front of the owner.
 
 mod drawing;
+mod keyboard;
 
 use std::sync::{Arc, LazyLock};
 
@@ -124,6 +125,11 @@ impl Running {
                 destination::go(destination.clone(), window, cx);
             })
             .unwrap();
+        self.draw()
+    }
+
+    fn draw(&mut self) -> Painted {
+        let window = self.window;
         // What the screen reads arrives in the background, and what it
         // measures is right only from the second frame on.
         for _ in 0..3 {

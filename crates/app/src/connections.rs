@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -26,9 +26,10 @@ use mascate_platform::Build;
 
 use crate::appearance::look;
 use crate::background::{self, BackgroundFailures};
+use crate::controls::{Button, Input};
 use crate::credential_guides::guide;
 use crate::failures;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::table::scaled;
 use crate::{instagram, magalu, mercado_livre, pinterest, shopee_seller};
 
@@ -906,10 +907,7 @@ impl ConnectionsSection {
         v_flex()
             .gap_3()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(self.heading(index, cx))
             .child(
                 h_flex().child(
@@ -1013,10 +1011,7 @@ impl ConnectionsSection {
         v_flex()
             .gap_4()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(self.heading(index, cx))
             .children(steps)
             .child(paste)

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use chrono::{NaiveDate, Utc, Weekday};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, Window, div, px};
@@ -18,10 +18,11 @@ use mascate_marketing::{
 };
 
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::post_queue::short_weekday;
 use crate::table::table_row;
 
@@ -681,10 +682,7 @@ impl CalendarSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::section_heading(if self.editing.is_some() {
                 "Editar data"
             } else {

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, EventEmitter, PathPromptOptions, Window, div};
@@ -22,9 +22,10 @@ use rust_decimal::Decimal;
 
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
+use crate::controls::Button;
 use crate::failures;
 use crate::forms::{Outcome, count, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::merge_import::file_name;
 
 /// Commissions came in from a file.
@@ -179,10 +180,8 @@ impl AmazonImportSection {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(t.accent_edge)
-            .bg(t.surface)
             .child(div().font_medium().child(preview.file.clone()))
             .child(div().text_sm().text_color(t.text2).child(format!(
                 "{period}{} e {} · comissões aprovadas: {}",
@@ -227,10 +226,7 @@ impl Render for AmazonImportSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 h_flex()
                     .flex_wrap()

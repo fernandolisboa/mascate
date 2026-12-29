@@ -3,7 +3,7 @@
 //! copy and "Já cobrei", which starts the count again. The app sends
 //! nothing.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, ClipboardItem, EventEmitter, Window, div, px};
@@ -14,8 +14,9 @@ use crate::affiliate::{affiliate, failure};
 use crate::affiliation_step::{asked_text, follow_up_text};
 use crate::appearance::look;
 use crate::attention::{Fold, counted, heading};
+use crate::controls::Button;
 use crate::forms::{Outcome, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::preferences;
 use crate::prospects::OpenGuidedFlow;
 use crate::request_writing::product_of;
@@ -174,10 +175,7 @@ impl AffiliationAlertsArea {
             .gap_3()
             .items_center()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::tag(program.platform.name(), t.accent_text, cx))
             .child(
                 v_flex()

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, EventEmitter, SharedString, Subscription, Window, div};
@@ -14,7 +14,8 @@ use mascate_marketing::{LowReview, SellerTool};
 use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
-use crate::kit;
+use crate::controls::Button;
+use crate::kit::{self, Framed as _};
 use crate::listings::{self, listings};
 use crate::reputation::{
     ReputationSyncs, failure, reputation, review_line, stars_text, unlocked_title,
@@ -155,10 +156,8 @@ impl Render for ReputationAlertsArea {
                     .gap_3()
                     .items_center()
                     .p_3()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
+                    .framed(&t)
                     .border_color(t.success)
-                    .bg(t.surface)
                     .child(kit::tag("Liberado", t.success, cx))
                     .child(
                         v_flex()
@@ -190,10 +189,7 @@ impl Render for ReputationAlertsArea {
                     .gap_3()
                     .items_center()
                     .p_3()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
-                    .border_color(t.frame)
-                    .bg(t.surface)
+                    .framed(&t)
                     .child(kit::tag(stars_text(low.review.rating), t.danger, cx))
                     .child(
                         v_flex()

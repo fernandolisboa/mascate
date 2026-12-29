@@ -1,13 +1,13 @@
 //! Configurações › Registro de erros (#252): opens the log where the app
 //! keeps what went wrong.
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
 use gpui_kit::{ClickEvent, SharedString, Window, div};
 use mascate_platform::{error_log_file, log_error};
 
 use crate::appearance::look;
+use crate::controls::Button;
 use crate::failures;
 use crate::kit;
 

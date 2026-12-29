@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -37,11 +37,11 @@ use crate::ad_groups;
 use crate::ads;
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, product_choice};
+use crate::controls::Button;
 use crate::destination;
 use crate::drafts::{DraftPublished, DraftsSection};
 use crate::forms::{ChannelLine, Outcome, Picker, channel_report, input, notice, picker, refill};
-use crate::keyboard;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::list_filter::{Findable, ListFilter};
 use crate::long_list::LongList;
@@ -712,14 +712,12 @@ impl ListingsScreen {
                     .gap_0p5()
                     .px_3()
                     .py_2()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
+                    .framed(&t)
                     .border_color(if stock.last_failure.is_some() {
                         t.danger
                     } else {
                         t.frame
                     })
-                    .bg(t.surface)
                     .child(
                         h_flex()
                             .gap_3()
@@ -836,20 +834,11 @@ impl ListingsScreen {
                     .text_color(t.text2)
                     .child(div().min_w_0().child(facts.join(" · ")))
                     .children(listed.link.clone().map(|link| {
-                        keyboard::stop(
-                            div()
-                                .id(gpui_kit::SharedString::from(format!("open-{id}")))
-                                .flex()
-                                .gap_1()
-                                .items_center()
-                                .text_color(t.accent_text)
-                                .cursor_pointer()
-                                .child(format!("Abrir {}", sales_channels::on(listing.channel)))
-                                .child(
-                                    gpui_kit::component::Icon::new(IconName::ExternalLink)
-                                        .size(px(12.)),
-                                )
-                                .on_click(move |_, _, cx| cx.open_url(&link)),
+                        kit::external_link(
+                            gpui_kit::SharedString::from(format!("open-{id}")),
+                            format!("Abrir {}", sales_channels::on(listing.channel)),
+                            link,
+                            cx,
                         )
                     })),
             )

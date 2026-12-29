@@ -7,9 +7,8 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::select::Select;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, EventEmitter, Subscription, Window, div, px};
@@ -18,12 +17,12 @@ use mascate_kernel::{Currency, Money, RecordId, SalesChannelKind, parse_amount};
 
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day, failure, price_and_shipping, product_choice};
+use crate::controls::{Button, Input, Select};
 use crate::crawler_search::CrawlerSearch;
 use crate::crawlers::crawlers;
 use crate::destination;
 use crate::forms::{Choice, Outcome, Picker, input, notice, picker, refill};
-use crate::keyboard;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::parts::ScreenParts;
@@ -461,10 +460,7 @@ impl OffersScreen {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 h_flex()
                     .gap_4()
@@ -702,14 +698,12 @@ impl OffersScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if step.is_some() {
                 t.accent_edge
             } else {
                 t.frame
             })
-            .bg(t.surface)
             .child(
                 h_flex()
                     .gap_3()
@@ -726,16 +720,7 @@ impl OffersScreen {
                                 offer.supplier.name,
                                 day(offer.observed_at)
                             )))
-                            .child(keyboard::stop(
-                                div()
-                                    .id(("offer-link", index))
-                                    .text_xs()
-                                    .text_color(t.accent_text)
-                                    .truncate()
-                                    .cursor_pointer()
-                                    .child(link.clone())
-                                    .on_click(move |_, _, cx| cx.open_url(&link)),
-                            )),
+                            .child(kit::web_address(("offer-link", index), link, cx)),
                     )
                     .child(
                         v_flex()

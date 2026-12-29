@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, SharedString, Subscription, Task, Window, div};
@@ -22,6 +22,7 @@ use mascate_marketing::{
 use crate::ads::{AdsSyncs, ad_campaigns, failure};
 use crate::appearance::look;
 use crate::catalog;
+use crate::controls::Button;
 use crate::destination;
 use crate::forms::{Outcome, notice};
 use crate::kit;
@@ -484,10 +485,11 @@ impl AdGroupsPanel {
             }
         });
         let empty = campaigns.is_empty().then(|| {
-            div()
-                .text_sm()
-                .text_color(t.text2)
-                .child("Nenhuma outra campanha ativa ou pausada; crie uma em Campanhas.")
+            kit::empty_state(
+                "Nenhuma outra campanha ativa ou pausada; crie uma em Campanhas.",
+                vec![],
+                cx,
+            )
         });
         v_flex()
             .gap_3()
@@ -616,10 +618,12 @@ impl Render for AdGroupsPanel {
             if !self.loaded {
                 return kit::reading("os anúncios do Product Ads", cx);
             }
-            div().text_sm().text_color(t.text2).child(
+            kit::empty_state(
                 "Nenhum anúncio lido no Product Ads ainda. Um anúncio só entra numa campanha \
                  depois que o Mercado Livre cria o Ad Group dele; o app lê os Ad Groups uma vez \
                  por dia.",
+                vec![],
+                cx,
             )
         });
         let choice = self

@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Global, SharedString, Subscription, Window, div};
@@ -24,6 +24,7 @@ use mascate_platform::{Reminder, ReminderError, ReminderTopic, Reminders};
 use crate::affiliate::{self, CommissionChanges};
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::controls::Button;
 use crate::destination;
 use crate::failures;
 use crate::finance::{self, VolumeSources};

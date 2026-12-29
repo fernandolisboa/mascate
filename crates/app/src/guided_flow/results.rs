@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, Window, div};
+use gpui_kit::{AnyElement, App, Div, Window, div};
 use mascate_affiliate::{
     ClickReport, Commission, CommissionFilter, CommissionGroup, CommissionReport, GroupOrder,
     LinkClicks,
@@ -138,7 +138,7 @@ impl GuidedFlowScreen {
                 .child("Lendo o resultado…")
                 .into_any_element(),
             Some(Err(error)) => kit::error_notice(error.clone(), cx).into_any_element(),
-            Some(Ok(results)) => self.render_figures(current, results, &t),
+            Some(Ok(results)) => self.render_figures(current, results, &t, cx),
         };
         v_flex()
             .gap_3()
@@ -170,7 +170,13 @@ impl GuidedFlowScreen {
             .into_any_element()
     }
 
-    fn render_figures(&self, current: &Underway, results: &Results, t: &Tokens) -> AnyElement {
+    fn render_figures(
+        &self,
+        current: &Underway,
+        results: &Results,
+        t: &Tokens,
+        cx: &App,
+    ) -> AnyElement {
         let ids: HashSet<RecordId> = current.links.iter().map(|link| link.id).collect();
         let clicks: u64 = ClickReport::of(&results.clicks, &results.commissions)
             .by_link
@@ -215,12 +221,11 @@ impl GuidedFlowScreen {
                         )
                     })
                     .when(product.is_none(), |block| {
-                        block.child(
-                            div()
-                                .text_sm()
-                                .text_color(t.text2)
-                                .child("Nenhuma venda deste produto no período."),
-                        )
+                        block.child(kit::empty_state(
+                            "Nenhuma venda deste produto no período.",
+                            vec![],
+                            cx,
+                        ))
                     })
                     .child(
                         h_flex()
@@ -237,12 +242,11 @@ impl GuidedFlowScreen {
             blocks.push(
                 v_flex()
                     .gap_2()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(t.text2)
-                            .child("Nenhuma venda nem gasto no período."),
-                    )
+                    .child(kit::empty_state(
+                        "Nenhuma venda nem gasto no período.",
+                        vec![],
+                        cx,
+                    ))
                     .child(h_flex().child(figure("Cliques", clicks_text(clicks, shortened), t)))
                     .into_any_element(),
             );

@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -24,12 +24,12 @@ use mascate_kernel::RecordId;
 
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day, failure};
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::drafts::StartDraft;
 use crate::failures;
 use crate::forms::{Outcome, notice, percent_text};
-use crate::keyboard;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::list_filter::{Findable, ListFilter};
 use crate::listings;
@@ -367,15 +367,7 @@ impl ProductsScreen {
 
     fn render_sheet(&self, sheet: &Sheet, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = look(cx).tokens;
-        let card = || {
-            v_flex()
-                .gap_3()
-                .p_4()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-        };
+        let card = || v_flex().gap_3().p_4().framed(&t);
         let folder = sheet.folder.clone();
 
         let identity = card()
@@ -486,10 +478,11 @@ impl ProductsScreen {
         let offers = card()
             .child(kit::section_heading("Ofertas e histórico de preço"))
             .when(sheet.offers.is_empty(), |card| {
-                card.child(div().text_sm().text_color(t.text2).child(destination::text(
+                card.child(kit::empty_state(
                     "Nenhuma oferta ligada. Ligue ofertas a este produto em Ofertas.",
+                    vec![],
                     cx,
-                )))
+                ))
             })
             .children(
                 sheet
@@ -573,18 +566,10 @@ fn price_history(history: &OfferHistory, cx: &gpui_kit::App) -> AnyElement {
             "{} · {}",
             history.latest.supplier.name, history.latest.title
         )))
-        .child(keyboard::stop(
-            div()
-                .id(SharedString::from(format!(
-                    "history-link-{}",
-                    history.latest.id
-                )))
-                .text_xs()
-                .text_color(t.accent_text)
-                .truncate()
-                .cursor_pointer()
-                .child(link.clone())
-                .on_click(move |_, _, cx| cx.open_url(&link)),
+        .child(kit::web_address(
+            SharedString::from(format!("history-link-{}", history.latest.id)),
+            link,
+            cx,
         ))
         .child(
             h_flex()

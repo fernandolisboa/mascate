@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, SharedString, Window, div, px};
@@ -22,11 +22,12 @@ use super::{Changed, ProspectsScreen};
 use crate::affiliate_markets::{MARKET_PLATFORMS, Market, market};
 use crate::affiliate_panels::{MarketTexts, panels};
 use crate::appearance::look;
+use crate::controls::Button;
 use crate::crawlers::{self, crawlers};
 use crate::destination;
 use crate::failures;
 use crate::forms::Outcome;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::restricted::AppFlags;
 
 /// The vitrine the app reads, as its failures name it.
@@ -423,13 +424,7 @@ impl ProspectsScreen {
 
     pub(super) fn render_market(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = look(cx).tokens;
-        let card = v_flex()
-            .gap_2()
-            .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface);
+        let card = v_flex().gap_2().p_3().framed(&t);
         match self.platform(cx).and_then(market) {
             Some(Market {
                 platform,
@@ -600,13 +595,7 @@ impl ProspectsScreen {
         let t = look(cx).tokens;
         let platform = site.platform;
         let name = platform.name();
-        let card = v_flex()
-            .gap_2()
-            .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface);
+        let card = v_flex().gap_2().p_3().framed(&t);
         let title = format!("Garimpar {} da {name}", site.called_in());
         let Some(market) = self.market(platform) else {
             return card
@@ -716,13 +705,7 @@ impl ProspectsScreen {
             return None;
         }
         let t = look(cx).tokens;
-        let card = v_flex()
-            .gap_2()
-            .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface);
+        let card = v_flex().gap_2().p_3().framed(&t);
         let Some(source) = self.vitrine.clone() else {
             return Some(
                 card.child(div().font_medium().child("Garimpar na vitrine da Hotmart"))

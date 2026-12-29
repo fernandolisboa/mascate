@@ -1,7 +1,7 @@
 //! The questions waiting for the owner's answer on the home screen (#24),
 //! the longest waiting first. Read again after every Sync of questions.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, EventEmitter, SharedString, Subscription, Window, div};
@@ -13,7 +13,8 @@ use mascate_marketing::Question;
 use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
-use crate::kit;
+use crate::controls::Button;
+use crate::kit::{self, Framed as _};
 use crate::listings::listings;
 use crate::questions::{
     QuestionSyncs, failure, product_names, questions, waiting_ink, waiting_text,
@@ -129,10 +130,7 @@ impl Render for QuestionAlertsArea {
                     .gap_3()
                     .items_center()
                     .p_3()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
-                    .border_color(t.frame)
-                    .bg(t.surface)
+                    .framed(&t)
                     .child(kit::tag(
                         format!("Espera {}", waiting_text(waiting)),
                         waiting_ink(waiting, &t),

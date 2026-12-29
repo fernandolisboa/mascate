@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Local;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InputEvent, InputState, NumberInput};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, PathPromptOptions, Subscription, Window, div, px};
@@ -24,6 +24,7 @@ use crate::appearance::look;
 use crate::background::{self, Job, Party};
 use crate::catalog::catalog;
 use crate::connections::AppConnections;
+use crate::controls::{Button, NumberInput};
 use crate::failures;
 use crate::forms::{self, Outcome};
 use crate::kit;

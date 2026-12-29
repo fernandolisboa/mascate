@@ -13,8 +13,8 @@ mod results;
 
 use chrono::{TimeDelta, Utc};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, ClipboardItem, Entity, EventEmitter, Subscription, Window, div, px};
@@ -29,6 +29,7 @@ use crate::affiliate_links::{
 use crate::affiliation_step::{AffiliationChanged, AffiliationSection, standing_text};
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
+use crate::controls::{Button, Input, Textarea};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -663,9 +664,11 @@ impl GuidedFlowScreen {
                 list.child(kit::reading("os produtos", cx))
             })
             .when(self.loaded && rows.is_empty(), |list| {
-                list.child(div().text_sm().text_color(t.text2).child(
+                list.child(kit::empty_state(
                     "Nenhum produto em andamento. Use \"Começar com outro produto\" para \
                      cadastrar a afiliação e seguir os passos até o resultado.",
+                    vec![],
+                    cx,
                 ))
             })
             .children(rows)

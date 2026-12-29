@@ -3,9 +3,8 @@
 //! lines, its buyer and the margin Fee by Fee.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Hsla, SharedString, div, px};
 use mascate_commerce::{
@@ -16,14 +15,15 @@ use mascate_kernel::SalesChannelKind;
 use super::{OrdersScreen, asks_to_buy, due_tag, on_order_text, sold_text};
 use crate::appearance::{Tokens, look};
 use crate::catalog;
+use crate::controls::{Button, Input};
 use crate::destination;
-use crate::keyboard;
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::purchases::{BuyForSale, units_text};
 use crate::sales;
 use crate::sales_channels;
 use crate::shopee_seller;
 use crate::stock::product_label;
+use crate::table::folding_header;
 
 impl OrdersScreen {
     pub(super) fn render_order(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -45,10 +45,7 @@ impl OrdersScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(self.render_summary(index, order, open, cx))
             .children(detail)
             .children(lines)
@@ -84,21 +81,10 @@ impl OrdersScreen {
                 .text_color(sales::margin_ink(margin, &t))
                 .child(sales::margin_line(margin))
         });
-        keyboard::stop(
+        folding_header(
+            ("order", index),
+            open,
             h_flex()
-                .id(("order", index))
-                // Out to the card's edges and back, so its padding opens it too.
-                .m_neg_3()
-                .p_3()
-                .gap_3()
-                .items_center()
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.open.remove(&id) {
-                        this.open.insert(id);
-                    }
-                    cx.notify();
-                }))
                 .child(
                     v_flex()
                         .flex_1()
@@ -136,17 +122,14 @@ impl OrdersScreen {
                         .gap_1()
                         .child(div().font_medium().child(sold.total.to_pt_br()))
                         .children(margin),
-                )
-                .child(
-                    Icon::new(if open {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .size(px(16.))
-                    .flex_none()
-                    .text_color(t.text2),
                 ),
+            &t,
+            cx.listener(move |this, _, _, cx| {
+                if !this.open.remove(&id) {
+                    this.open.insert(id);
+                }
+                cx.notify();
+            }),
         )
         .into_any_element()
     }

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Global, Window, div, px};
@@ -22,9 +22,11 @@ use mascate_marketing::{ChannelAds, QualitySource};
 
 use crate::appearance::look;
 use crate::connections::AppConnections;
+use crate::controls::Button;
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, notice};
+use crate::kit::Framed as _;
 use crate::listings;
 use crate::settings::SettingsTab;
 use crate::work_context::WorkContext;
@@ -518,10 +520,7 @@ impl Render for ChannelRankingSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(div().text_sm().text_color(t.text2).child(
                 "A ordem dos canais de venda: o Mercado Livre vem primeiro até você mudar, e cada \
                  canal conectado depois entra no fim. Quando o estoque não divide igual entre os \

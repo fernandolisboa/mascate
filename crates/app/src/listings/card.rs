@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, div, px};
+use gpui_kit::{AnyElement, div};
 use mascate_catalog::Product;
 use mascate_commerce::{Listing, ListingStatus};
 use mascate_kernel::RecordId;
@@ -16,10 +16,11 @@ use super::ListingsScreen;
 use super::on_order::{days, on_order_line};
 use super::wording::{status_ink, status_name, stock_line};
 use crate::appearance::look;
-use crate::keyboard;
-use crate::kit;
+use crate::controls::Button;
+use crate::kit::{self, Framed as _};
 use crate::list_filter::{Findable, Sifted, Situation};
 use crate::offers::OpenProduct;
+use crate::table::folding_header;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListingSituation {
@@ -151,10 +152,8 @@ impl ListingsScreen {
         v_flex()
             .gap_3()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if panel_open { t.accent_edge } else { t.frame })
-            .bg(t.surface)
             .child(self.render_summary(index, listing, open, cx))
             .children(self.sent_price_note(listing, cx))
             .children(detail)
@@ -187,16 +186,10 @@ impl ListingsScreen {
             ),
             None => ("sem produto".to_owned(), t.text2),
         };
-        keyboard::stop(
+        folding_header(
+            ("listing", index),
+            open,
             h_flex()
-                .id(("listing", index))
-                // Out to the card's edges and back, so its padding opens it too.
-                .m_neg_3()
-                .p_3()
-                .gap_3()
-                .items_center()
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(id, cx)))
                 .child(
                     v_flex()
                         .flex_1()
@@ -240,17 +233,9 @@ impl ListingsScreen {
                                 units => format!("{units} em estoque"),
                             },
                         )),
-                )
-                .child(
-                    Icon::new(if open {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .size(px(16.))
-                    .flex_none()
-                    .text_color(t.text2),
                 ),
+            &t,
+            cx.listener(move |this, _, _, cx| this.toggle(id, cx)),
         )
         .into_any_element()
     }

@@ -2,8 +2,7 @@
 //! scheduling it, and what became of one whose fate is unknown.
 
 use chrono::{NaiveDate, NaiveTime, Utc};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Window, div, px};
@@ -18,8 +17,9 @@ use super::wording::{
 };
 use super::{OfferPostsSection, PostChanges, offer_posts};
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::forms::{Outcome, day_text};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::post_destinations;
 use crate::post_queue::{post_time, typed_moment};
 use crate::result_promises::promise_text;
@@ -64,10 +64,8 @@ fn going_out(request: &PublishRequest, cx: &App) -> AnyElement {
         .child(
             div()
                 .p_3()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
+                .framed(&t)
                 .border_color(t.border)
-                .bg(t.surface)
                 .text_sm()
                 .child(request.text().to_owned()),
         )

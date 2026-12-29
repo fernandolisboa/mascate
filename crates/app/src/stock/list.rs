@@ -3,23 +3,22 @@
 
 use std::collections::HashSet;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, div, px};
 use mascate_catalog::Product;
 use mascate_inventory::{LowStock, ProductStock, Stock, Valuation};
 use mascate_kernel::{Currency, RecordId};
 
-use super::{CHEVRON, LEAST_NAME, Shown, StockScreen, cost_text, product_label};
+use super::{LEAST_NAME, Shown, StockScreen, cost_text, product_label};
 use crate::appearance::look;
 use crate::destination::{self, Destination};
-use crate::keyboard;
 use crate::kit;
 use crate::list_filter::{Findable, Situation};
 use crate::parts::Place;
 use crate::table::{
-    action_cell, count_cell, money_cell, row_name, table_heading, table_row, with_figures,
+    chevron_cell, chevron_space, count_cell, money_cell, opening_row, row_name, table_heading,
+    table_row, with_figures,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,7 +135,7 @@ impl StockScreen {
                     money_cell("Custo médio"),
                     money_cell("Valor"),
                     // Over the rows' chevron.
-                    action_cell(CHEVRON),
+                    chevron_space(),
                 ]),
         );
         let ids = sifted
@@ -179,7 +178,8 @@ impl StockScreen {
                 .map_or(0, |balance| balance.quantity);
             count_cell(quantity.to_string())
         });
-        keyboard::stop(
+        opening_row(
+            ("stock-row", index),
             with_figures(
                 table_row(&t),
                 LEAST_NAME,
@@ -188,17 +188,11 @@ impl StockScreen {
                     count_cell(valuation.quantity().to_string()).font_semibold(),
                     money_cell(cost_text(valuation.average_cost())),
                     money_cell(valuation.value().to_pt_br()),
-                    action_cell(CHEVRON).child(
-                        Icon::new(IconName::ChevronRight)
-                            .size(px(CHEVRON))
-                            .text_color(t.text2),
-                    ),
+                    chevron_cell(&t),
                 ]),
-            )
-            .id(("stock-row", index))
-            .cursor_pointer()
-            .hover(|row| row.border_color(t.accent_edge))
-            .on_click(cx.listener(move |this, _, window, cx| this.open(Some(product), window, cx))),
+            ),
+            &t,
+            cx.listener(move |this, _, window, cx| this.open(Some(product), window, cx)),
         )
         .into_any_element()
     }

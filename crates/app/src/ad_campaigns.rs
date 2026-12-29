@@ -7,8 +7,8 @@
 //! The rules live in Marketing (ADR 0036).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, SharedString, Subscription, Task, Window, div, px};
@@ -23,8 +23,9 @@ use mascate_marketing::{
 
 use crate::ads::{self, AdsSyncs, ad_campaigns, failure, report_sources};
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::forms::{Outcome, amount_text, input, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::mercado_livre;
 use crate::reputation::reputation;
 use crate::table::table_row;
@@ -678,10 +679,7 @@ impl Render for AdCampaignsPanel {
             if !self.loaded {
                 return kit::reading("as campanhas", cx);
             }
-            div()
-                .text_sm()
-                .text_color(t.text2)
-                .child("Nenhuma campanha no Mercado Livre ainda.")
+            kit::empty_state("Nenhuma campanha no Mercado Livre ainda.", vec![], cx)
         });
         let form = self.form.clone().map(|form| self.render_form(&form, cx));
         let pending = self
@@ -869,10 +867,7 @@ impl Render for AdsSettingsSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(div().text_sm().text_color(t.text2).child(
                 "O teto do orçamento diário recusa qualquer campanha do Product Ads com orçamento \
                  acima dele, para um zero a mais digitado não virar gasto. O Mercado Livre ainda \

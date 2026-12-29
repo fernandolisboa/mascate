@@ -3,8 +3,8 @@
 //! sends it.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Subscription, Window, div, px};
@@ -19,6 +19,7 @@ use super::ListingsScreen;
 use super::wording::{channel_failure, send_to};
 use crate::appearance::look;
 use crate::catalog;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, amount_text, input, notice, percent_text};

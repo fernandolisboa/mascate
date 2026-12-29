@@ -14,8 +14,8 @@ mod markets;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, EventEmitter, SharedString, Window, div, px};
@@ -30,10 +30,11 @@ use crate::affiliate::{affiliate, failure};
 use crate::affiliate_markets::{MARKET_PLATFORMS, affiliation_link};
 use crate::appearance::look;
 use crate::catalog::NO_DATABASE;
+use crate::controls::{Button, Input};
 use crate::crawlers;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::parts::ScreenParts;
@@ -530,10 +531,8 @@ impl ProspectsScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(if dismissing { t.accent_edge } else { t.frame })
-            .bg(t.surface)
             .child(
                 h_flex()
                     .gap_3()

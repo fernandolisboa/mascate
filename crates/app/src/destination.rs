@@ -6,7 +6,6 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ElementId, Global, HighlightStyle, InteractiveText, MouseButton, SharedString,
@@ -18,6 +17,8 @@ use mascate_kernel::RecordId;
 use crate::affiliate::AffiliateTab;
 use crate::appearance::look;
 use crate::connections::connection_name;
+use crate::controls::Button;
+use crate::keyboard::{self, TextStop};
 use crate::parts::Place;
 use crate::promotion_channels::PromotionTab;
 use crate::settings::SettingsTab;
@@ -117,9 +118,18 @@ pub fn text(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     // remembered is lost on a quick touchpad tap, and when two rows of a list
     // say the same thing and so share an element id.
     let hovered = InteractiveText::new("text", styled).on_click(ranges.clone(), |_, _, _| {});
+    let stops = ranges
+        .iter()
+        .cloned()
+        .zip(destinations.iter().cloned())
+        .map(|(range, destination)| TextStop {
+            range,
+            press: Box::new(move |window, cx| go(destination.clone(), window, cx)),
+        })
+        .collect();
     div()
         .id(id)
-        .child(hovered)
+        .child(keyboard::text_stops(hovered, layout.clone(), stops))
         .on_mouse_up(MouseButton::Left, move |event, window, cx| {
             let Ok(at) = layout.index_for_position(event.position) else {
                 return;

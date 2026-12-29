@@ -3,15 +3,17 @@
 //! list says which situations its rows can be in.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, Subscription, Window, div};
 use mascate_kernel::folded_words;
 
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::keyboard;
+use crate::kit;
 use crate::table::scaled;
 
 /// A situation a row of a list can be in; a row can be in several.
@@ -213,17 +215,15 @@ impl<V: 'static, S: Situation> ListFilter<V, S> {
     /// What a list says when the filter leaves none of its rows: `none`,
     /// such as "Nenhum pedido", and the way back to all of them.
     pub fn nothing_left(&self, none: &str, cx: &mut Context<V>) -> AnyElement {
-        let t = look(cx).tokens;
         let of = self.of;
         h_flex()
             .gap_2()
             .items_center()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(t.text2)
-                    .child(format!("{none} com essa busca e esse filtro.")),
-            )
+            .child(kit::empty_state(
+                format!("{none} com essa busca e esse filtro."),
+                vec![],
+                cx,
+            ))
             .child(
                 Button::new("clear-filter")
                     .label("Limpar")

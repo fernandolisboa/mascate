@@ -25,7 +25,7 @@ mod wording;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -42,6 +42,7 @@ use mascate_marketing::{
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
 use crate::catalog::{self, day_and_time};
+use crate::controls::Button;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -842,9 +843,11 @@ impl Render for OfferPostsSection {
                         .map(|limit| kit::info_notice(limit_text(limit), cx)),
                 )
                 .when(self.loaded && groups.is_empty(), |block| {
-                    block.child(div().text_sm().text_color(t.text2).child(
+                    block.child(kit::empty_state(
                         "Nada na fila: use Agendar num post de canal do Telegram, do Instagram ou \
                          do Pinterest.",
+                        vec![],
+                        cx,
                     ))
                 })
                 .children(groups)
@@ -882,10 +885,7 @@ impl Render for OfferPostsSection {
             .when(!self.loaded, |section| section.child(kit::reading("os posts", cx)))
             .when(self.loaded && none, |section| {
                 section.child(
-                    div()
-                        .text_sm()
-                        .text_color(t.text2)
-                        .child("Nenhum post ainda."),
+                    kit::empty_state("Nenhum post ainda.", vec![], cx),
                 )
             })
             .child(rows)

@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use chrono::TimeDelta;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Global, Hsla, Subscription, SystemNotification, Task};
@@ -31,10 +31,11 @@ use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
 use crate::connections::AppConnections;
+use crate::controls::{Button, Input, Textarea};
 use crate::destination::Destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::long_list::LongList;
@@ -758,10 +759,7 @@ impl QuestionsScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 h_flex()
                     .gap_2()
@@ -939,10 +937,8 @@ impl QuestionsScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
+            .framed(&t)
             .border_color(t.accent_edge)
-            .bg(t.surface)
             .child(div().text_sm().font_medium().child(if editing {
                 "Editar modelo"
             } else {
@@ -1040,10 +1036,7 @@ impl QuestionsScreen {
                 .gap_3()
                 .items_start()
                 .p_3()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
+                .framed(&t)
                 .child(
                     v_flex()
                         .min_w_0()

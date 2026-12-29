@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, EventEmitter, Window, div};
@@ -19,9 +19,10 @@ use mascate_kernel::{PlatformError, RecordId};
 use crate::appearance::look;
 use crate::catalog::{self, failure};
 use crate::connections::AppConnections;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::mercado_livre;
 
 /// The owner saved or removed a Mascate Category.
@@ -302,10 +303,12 @@ impl MascateCategoriesSection {
         if !self.loaded {
             list = list.child(kit::reading("as categorias", cx));
         } else if self.categories.is_empty() {
-            list = list.child(div().text_sm().text_color(t.text2).child(
+            list = list.child(kit::empty_state(
                 "Nenhuma categoria ainda. Crie uma para cada assunto que você quer garimpar, \
                  como Café ou Pets, e escolha as categorias do Mercado Livre que entram nela, \
                  de qualquer nível.",
+                vec![],
+                cx,
             ));
         }
         for (index, category) in self.categories.iter().enumerate() {
@@ -317,10 +320,7 @@ impl MascateCategoriesSection {
                     .gap_3()
                     .items_center()
                     .p_3()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
-                    .border_color(t.frame)
-                    .bg(t.surface)
+                    .framed(&t)
                     .child(
                         v_flex()
                             .flex_1()
@@ -419,11 +419,12 @@ impl MascateCategoriesSection {
                 .child(div().text_xs().text_color(t.text2).child(hint))
         };
         let chosen = if editing.chosen.is_empty() {
-            div()
-                .text_sm()
-                .text_color(t.text2)
-                .child("Nenhuma ainda: busque por uma palavra ou navegue pelas categorias abaixo.")
-                .into_any_element()
+            kit::empty_state(
+                "Nenhuma ainda: busque por uma palavra ou navegue pelas categorias abaixo.",
+                vec![],
+                cx,
+            )
+            .into_any_element()
         } else {
             h_flex()
                 .flex_wrap()

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::{
     AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, Font, FontId,
-    FontMetrics, FontRun, GlyphId, LineLayout, NoopTextSystem, Pixels, PlatformAtlas,
+    FontMetrics, FontRun, GlyphId, Hsla, LineLayout, NoopTextSystem, Pixels, PlatformAtlas,
     PlatformHeadlessRenderer, PlatformTextSystem, RenderGlyphParams, ScaledPixels, Scene, Size,
     TextRenderingMode, TileId, point, px, size,
 };
@@ -151,9 +151,17 @@ struct Letter {
     shows: Bounds<Pixels>,
 }
 
-/// Keeps the letters of the frame it is asked for instead of an image.
+/// A line drawn around something.
+#[derive(Debug, Clone, Copy)]
+struct Border {
+    color: Hsla,
+    place: Bounds<Pixels>,
+    shows: Bounds<Pixels>,
+}
+
+/// Keeps what the frame it is asked for paints instead of an image.
 #[derive(Clone, Default)]
-pub struct Reader(Rc<RefCell<Vec<Letter>>>);
+pub struct Reader(Rc<RefCell<Painted>>);
 
 impl Reader {
     pub fn renderer(&self) -> Box<dyn PlatformHeadlessRenderer> {
@@ -165,7 +173,7 @@ impl Reader {
 
     /// What the last frame asked for paints.
     pub fn painted(&self) -> Painted {
-        Painted(self.0.borrow().clone())
+        self.0.borrow().clone()
     }
 }
 
@@ -206,7 +214,17 @@ impl PlatformHeadlessRenderer for Renderer {
             let (one, other) = (reading(one), reading(other));
             one.partial_cmp(&other).unwrap_or(Ordering::Equal)
         });
-        *self.read.0.borrow_mut() = letters;
+        let borders = scene
+            .quads
+            .iter()
+            .filter(|quad| quad.border_widths.top.as_f32() > 0.)
+            .map(|quad| Border {
+                color: quad.border_color,
+                place: in_pixels(quad.bounds),
+                shows: in_pixels(quad.content_mask.bounds),
+            })
+            .collect();
+        *self.read.0.borrow_mut() = Painted { letters, borders };
         Ok(RgbaImage::new(1, 1))
     }
 
@@ -219,8 +237,13 @@ impl PlatformHeadlessRenderer for Renderer {
     }
 }
 
-/// The letters of one frame, in reading order.
-pub struct Painted(Vec<Letter>);
+/// What one frame paints.
+#[derive(Clone, Default)]
+pub struct Painted {
+    /// In reading order.
+    letters: Vec<Letter>,
+    borders: Vec<Border>,
+}
 
 /// Less than this is rounding, not a letter out of its place.
 const ROUNDING: Pixels = px(1.);
@@ -266,10 +289,32 @@ impl Painted {
         found
     }
 
+    /// The boxes with a border of `color`, whatever its opacity, and whether
+    /// each shows from top to bottom.
+    pub fn bordered(&self, color: Hsla) -> Vec<(Bounds<Pixels>, bool)> {
+        let mut boxes: Vec<(Bounds<Pixels>, Bounds<Pixels>)> = Vec::new();
+        for Border { place, shows, .. } in self
+            .borders
+            .iter()
+            .filter(|border| border.color.alpha(1.) == color.alpha(1.))
+        {
+            let shown = place.intersect(shows);
+            // GPUI paints a border side by side.
+            match boxes.iter_mut().find(|(one, _)| one == place) {
+                Some((_, seen)) => *seen = seen.union(&shown),
+                None => boxes.push((*place, shown)),
+            }
+        }
+        boxes
+            .into_iter()
+            .map(|(place, seen)| (place, place.size.height - seen.size.height < ROUNDING))
+            .collect()
+    }
+
     fn with_a_letter(&self, wrong: impl Fn(&Letter) -> bool) -> Vec<String> {
         self.runs()
             .into_iter()
-            .filter(|run| self.0[run.clone()].iter().any(&wrong))
+            .filter(|run| self.letters[run.clone()].iter().any(&wrong))
             .map(|run| self.read(run))
             .collect()
     }
@@ -277,9 +322,9 @@ impl Painted {
     /// The letters side by side on the same line.
     fn runs(&self) -> Vec<Range<usize>> {
         let mut runs: Vec<Range<usize>> = Vec::new();
-        for (at, letter) in self.0.iter().enumerate() {
+        for (at, letter) in self.letters.iter().enumerate() {
             let follows = at.checked_sub(1).is_some_and(|before| {
-                let before = &self.0[before];
+                let before = &self.letters[before];
                 let gap = letter.place.left() - before.place.right();
                 before.place.bottom() == letter.place.bottom()
                     && before.place.size.height == letter.place.size.height
@@ -296,7 +341,7 @@ impl Painted {
     }
 
     fn place(&self, run: Range<usize>) -> Bounds<Pixels> {
-        self.0[run]
+        self.letters[run]
             .iter()
             .map(|letter| letter.place.intersect(&letter.shows))
             .reduce(|all, one| all.union(&one))
@@ -306,7 +351,7 @@ impl Painted {
     fn read(&self, run: Range<usize>) -> String {
         let mut text = String::new();
         let mut end = None;
-        for letter in &self.0[run] {
+        for letter in &self.letters[run] {
             if end.is_some_and(|end| letter.place.left() > end + ROUNDING) {
                 text.push(' ');
             }

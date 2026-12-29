@@ -4,9 +4,8 @@
 
 use chrono::{TimeDelta, Utc};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::select::Select;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, SharedString, Task, Window, div, px};
@@ -22,10 +21,11 @@ use mascate_marketing::SellerTool;
 
 use super::{
     PromotionSyncs, PromotionsScreen, coupon_text, days_text, failure, in_campaign, kind_name,
-    promotions, section,
+    promotions,
 };
 use crate::appearance::look;
 use crate::catalog;
+use crate::controls::{Button, Input, Select};
 use crate::forms::{Outcome, Picker, day_text, notice, parse_day};
 use crate::kit;
 use crate::listings::breakdown_line;
@@ -531,7 +531,7 @@ impl PromotionsScreen {
         if let Some(form @ Form::New(_)) = self.form {
             body = body.child(self.render_form(form, cx));
         }
-        section("Nova promoção", body.into_any_element(), &t)
+        kit::section("Nova promoção", body.into_any_element(), &t)
     }
 
     pub(super) fn render_form(&self, form: Form, cx: &mut Context<Self>) -> AnyElement {

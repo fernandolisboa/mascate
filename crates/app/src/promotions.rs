@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Global, SharedString, Subscription, Task, Window, div};
+use gpui_kit::{AnyElement, App, Global, Subscription, Task, Window, div};
 use mascate_catalog::Product;
 use mascate_commerce::{
     CouponDiscount, CouponTerms, Listing, ListingStatus, Offer, Promotion, PromotionCheck,
@@ -32,10 +32,10 @@ use mascate_marketing::SellerTool;
 use crate::appearance::{Tokens, look};
 use crate::background::{self, Failure, Job};
 use crate::catalog::{self, NO_DATABASE};
-use crate::destination;
+use crate::controls::Button;
 use crate::failures;
 use crate::forms::{Choice, Outcome, channel_report, day_text, input, notice, picker, refill};
-use crate::kit;
+use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::listings::{self, listings, price_failure};
 use crate::parts::ScreenParts;
@@ -666,14 +666,16 @@ impl PromotionsScreen {
         let body = if !self.loaded {
             kit::reading("as promoções", cx).into_any_element()
         } else if shown.is_empty() {
-            muted(
+            kit::empty_state(
                 format!(
                     "Nenhuma promoção sua em andamento ou agendada. Crie acima; as que você criar \
                      {} aparecem depois de Atualizar.",
                     on(self.channel)
                 ),
+                vec![],
                 cx,
             )
+            .into_any_element()
         } else {
             v_flex()
                 .gap_2()
@@ -684,7 +686,7 @@ impl PromotionsScreen {
                 )
                 .into_any_element()
         };
-        section(title, body, &t)
+        kit::section(title, body, &t)
     }
 
     fn render_promotion(
@@ -750,10 +752,7 @@ impl PromotionsScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 h_flex()
                     .gap_3()
@@ -803,7 +802,7 @@ impl PromotionsScreen {
         let body = if !self.loaded {
             kit::reading("os anúncios em promoção", cx).into_any_element()
         } else if by_listing.is_empty() {
-            muted("Nenhum anúncio em promoção agora.", cx)
+            kit::empty_state("Nenhum anúncio em promoção agora.", vec![], cx).into_any_element()
         } else {
             v_flex()
                 .gap_2()
@@ -814,7 +813,7 @@ impl PromotionsScreen {
                 )
                 .into_any_element()
         };
-        section("Anúncios em promoção", body, &t)
+        kit::section("Anúncios em promoção", body, &t)
     }
 
     fn render_listing(
@@ -914,10 +913,7 @@ impl PromotionsScreen {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(
                 v_flex()
                     .gap_0p5()
@@ -1046,31 +1042,6 @@ fn status_ink(status: PromotionStatus, t: &Tokens) -> gpui_kit::Hsla {
         PromotionStatus::Pending => t.text2,
         PromotionStatus::Started => t.success,
     }
-}
-
-fn section(title: &str, body: AnyElement, t: &Tokens) -> AnyElement {
-    v_flex()
-        .gap_2()
-        .child(kit::section_heading(title.to_owned()))
-        .child(
-            div()
-                .p_3()
-                .rounded(t.radius_lg)
-                .border(t.border_width)
-                .border_color(t.frame)
-                .bg(t.surface)
-                .child(body),
-        )
-        .into_any_element()
-}
-
-#[track_caller]
-fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    div()
-        .text_sm()
-        .text_color(look(cx).tokens.text2)
-        .child(destination::text(text, cx))
-        .into_any_element()
 }
 
 #[cfg(test)]

@@ -5,8 +5,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, Global, Window, div, px};
@@ -18,8 +17,10 @@ use rust_decimal::Decimal;
 
 use crate::appearance::look;
 use crate::catalog;
+use crate::controls::{Button, Input};
 use crate::failures;
 use crate::forms::{Outcome, input, notice, percent_text};
+use crate::kit::Framed as _;
 use crate::promotions::{self, minimum_failure, promotions};
 
 /// The tax rate setting, shared by every screen that works out a margin.
@@ -205,10 +206,7 @@ impl Render for PricingSection {
         v_flex()
             .gap_3()
             .p_4()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(div().text_sm().text_color(t.text2).child(
                 "O imposto sai de cada venda em todos os cálculos de margem: Oportunidades, \
                  sugestão de preço e simulador. Fica em 0% enquanto não houver CNPJ. A margem \

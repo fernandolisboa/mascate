@@ -3,7 +3,7 @@
 //! Posts for it. Read again whenever the calendar changes.
 
 use chrono::Utc;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, EventEmitter, SharedString, Subscription, Window, div};
@@ -11,7 +11,8 @@ use mascate_marketing::UpcomingEvent;
 
 use crate::appearance::look;
 use crate::attention::{Fold, counted, heading};
-use crate::kit;
+use crate::controls::Button;
+use crate::kit::{self, Framed as _};
 use crate::sales_events::{EventChanges, days_away_text, event_date_text, failure, sales_events};
 
 /// The owner asked to see the calendar.
@@ -104,10 +105,7 @@ impl EventAlertsArea {
             .gap_3()
             .items_center()
             .p_3()
-            .rounded(t.radius_lg)
-            .border(t.border_width)
-            .border_color(t.frame)
-            .bg(t.surface)
+            .framed(&t)
             .child(kit::tag(days_away_text(near.days_away), t.accent_text, cx))
             .child(
                 v_flex()

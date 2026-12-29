@@ -20,6 +20,7 @@ mod catalog;
 mod commission_dashboard;
 mod composition;
 mod connections;
+mod controls;
 mod crawler_search;
 mod crawlers;
 mod credential_guides;

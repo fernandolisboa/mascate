@@ -12,8 +12,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -31,6 +31,7 @@ use crate::affiliate::{
     PlatformSelect, affiliate, failure, form_platform, platform_field, platform_select,
 };
 use crate::appearance::look;
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
@@ -790,14 +791,12 @@ impl AffiliateLinksSection {
                     .gap_1()
                     .child(div().text_sm().child("Canal"))
                     .child(if chips.is_empty() {
-                        div()
-                            .text_sm()
-                            .text_color(t.text2)
-                            .child(destination::text(
-                                "Nenhum canal ainda: crie um em Divulgação › Canais.",
-                                cx,
-                            ))
-                            .into_any_element()
+                        kit::empty_state(
+                            "Nenhum canal ainda: crie um em Divulgação › Canais.",
+                            vec![],
+                            cx,
+                        )
+                        .into_any_element()
                     } else {
                         h_flex()
                             .flex_wrap()
@@ -1208,9 +1207,11 @@ impl Render for AffiliateLinksSection {
                 section.child(kit::reading("os programas", cx))
             })
             .when(self.loaded && rows.is_empty(), |section| {
-                section.child(div().text_sm().text_color(t.text2).child(
+                section.child(kit::empty_state(
                     "Nenhum programa da Hotmart, Kiwify, Monetizze, Eduzz ou Amazon ainda: eles \
                      aparecem aqui com a primeira comissão, ou antes dela em \"Nova afiliação\".",
+                    vec![],
+                    cx,
                 ))
             })
             .children(rows)
