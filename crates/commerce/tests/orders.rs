@@ -1695,3 +1695,177 @@ fn a_magalu_order_waiting_for_its_invoice_raises_its_own_reminder_and_takes_its_
         assert_eq!(fx.units(fone()).await, 9);
     });
 }
+
+/// A label saved as the app saves it, under the name Commerce gave it.
+async fn save_label(fx: &Fixture, folder: &std::path::Path, order: &Order) -> std::path::PathBuf {
+    let label = fx
+        .orders
+        .shipping_label(&fx.channel, order.id)
+        .await
+        .unwrap();
+    let path = folder.join(label.file_name);
+    std::fs::write(&path, label.pdf).unwrap();
+    path
+}
+
+#[test]
+fn a_label_goes_with_the_buyer_data_and_every_other_file_stays() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        let folder = tempfile::tempdir().unwrap();
+        let old = fx.sold_fones("2000080", 1).await;
+        let old_label = save_label(&fx, folder.path(), &old).await;
+        fx.clock.advance(TimeDelta::days(60));
+        let recent = fx.sold_fones("2000081", 1).await;
+        let recent_label = save_label(&fx, folder.path(), &recent).await;
+        // The owner's own files, however alike their names are.
+        let theirs = [
+            "nota.pdf",
+            "etiqueta-2000080 copia.pdf",
+            "etiqueta-2000080.txt",
+            "etiqueta-9999999.pdf",
+            "2000080.pdf",
+        ]
+        .map(|name| folder.path().join(name));
+        for path in &theirs {
+            std::fs::write(path, b"mine").unwrap();
+        }
+        let nested = folder.path().join("guardadas");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(nested.join("etiqueta-2000080.pdf"), b"mine").unwrap();
+
+        let remove = || fx.orders.remove_expired_labels(folder.path());
+        assert_eq!(remove().await.unwrap(), 0);
+        assert!(old_label.exists());
+
+        // The first one passes the 90 days, the second stays within them.
+        fx.clock.advance(TimeDelta::days(31));
+        assert_eq!(fx.orders.erase_expired_buyer_data().await.unwrap(), 1);
+        assert_eq!(remove().await.unwrap(), 1);
+
+        assert!(!old_label.exists());
+        assert!(recent_label.exists());
+        assert!(theirs.iter().all(|path| path.exists()));
+        assert!(nested.join("etiqueta-2000080.pdf").exists());
+        assert_eq!(remove().await.unwrap(), 0);
+    });
+}
+
+#[test]
+fn shortening_the_time_or_syncing_past_it_lets_the_label_go() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        let folder = tempfile::tempdir().unwrap();
+        let first = fx.sold_fones("2000082", 1).await;
+        let first_label = save_label(&fx, folder.path(), &first).await;
+        fx.clock.advance(TimeDelta::days(10));
+        fx.orders
+            .save_settings(OrderSettings {
+                keep_buyer_data_days: 7,
+                ..OrderSettings::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            fx.orders
+                .remove_expired_labels(folder.path())
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(!first_label.exists());
+
+        let second = fx.sold_fones("2000083", 1).await;
+        let second_label = save_label(&fx, folder.path(), &second).await;
+        fx.clock.advance(TimeDelta::days(8));
+        fx.sync().await;
+        assert_eq!(
+            fx.orders
+                .remove_expired_labels(folder.path())
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(!second_label.exists());
+    });
+}
+
+#[test]
+fn a_folder_where_no_label_was_ever_saved_is_no_failure() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        let folder = tempfile::tempdir().unwrap();
+
+        let removed = fx
+            .orders
+            .remove_expired_labels(&folder.path().join("Etiquetas"))
+            .await;
+
+        assert_eq!(removed.unwrap(), 0);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_the_app_did_not_make_is_left_alone() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        let folder = tempfile::tempdir().unwrap();
+        fx.sold_fones("2000084", 1).await;
+        let target = folder.path().join("contrato.pdf");
+        std::fs::write(&target, b"mine").unwrap();
+        let link = folder.path().join("etiqueta-2000084.pdf");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        fx.clock.advance(TimeDelta::days(91));
+        fx.orders.erase_expired_buyer_data().await.unwrap();
+
+        assert_eq!(
+            fx.orders
+                .remove_expired_labels(folder.path())
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(link.symlink_metadata().is_ok());
+        assert!(target.exists());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_label_that_cannot_be_deleted_is_reported_and_tried_again() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    block_on(async {
+        let fx = Fixture::selling().await;
+        let folder = tempfile::tempdir().unwrap();
+        let order = fx.sold_fones("2000085", 1).await;
+        let label = save_label(&fx, folder.path(), &order).await;
+        fx.clock.advance(TimeDelta::days(91));
+        fx.orders.erase_expired_buyer_data().await.unwrap();
+        let mode = |bits| {
+            std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(bits)).unwrap()
+        };
+        mode(0o555);
+        // Root deletes anyway: nothing to check then.
+        if std::fs::write(folder.path().join("probe"), b"").is_ok() {
+            mode(0o755);
+            return;
+        }
+
+        let refused = fx.orders.remove_expired_labels(folder.path()).await;
+        mode(0o755);
+
+        assert!(matches!(
+            refused,
+            Err(OrderError::LabelFile { path, .. }) if path == label
+        ));
+        assert_eq!(
+            fx.orders
+                .remove_expired_labels(folder.path())
+                .await
+                .unwrap(),
+            1
+        );
+    });
+}

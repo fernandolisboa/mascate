@@ -7,6 +7,7 @@ mod channels;
 mod drafts;
 mod fees;
 mod freight;
+mod labels;
 mod listings;
 mod merge;
 mod on_order;

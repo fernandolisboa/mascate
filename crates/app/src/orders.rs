@@ -177,6 +177,38 @@ fn failure_on(kind: SalesChannelKind, error: &OrderError) -> String {
     }
 }
 
+/// Erases the buyer data past its time and the labels that carry it, and
+/// keeps what failed for Hoje. Runs when the app opens, after each Order
+/// Sync and when the owner changes the time.
+fn tidy_buyer_data(cx: &mut App) -> Option<Task<()>> {
+    let orders = orders(cx)?;
+    let folder = default_owner_folder(LABELS_FOLDER);
+    let tidying = cx.background_executor().spawn(async move {
+        orders.erase_expired_buyer_data().await.map_err(|error| {
+            let what = "Não consegui apagar os dados de compradores que passaram do prazo";
+            failures::technical(what, &error)
+        })?;
+        if let Some(folder) = folder {
+            orders
+                .remove_expired_labels(&folder)
+                .await
+                .map_err(|error| {
+                    let what = "Não consegui apagar uma etiqueta que passou do prazo (se o PDF \
+                                estiver aberto, feche-o)";
+                    failures::technical(what, &error)
+                })?;
+        }
+        Ok::<_, String>(())
+    });
+    Some(cx.spawn(async move |cx| {
+        let failed = tidying
+            .await
+            .err()
+            .map(|why| (Party::App, Failure::from(why)));
+        cx.update(|cx| background::ran(Job::BuyerData, failed.into_iter().collect(), cx));
+    }))
+}
+
 /// Erases the buyer data past its time, then keeps each Sync running for as
 /// long as the app runs, window open or not: the Orders, each round of them
 /// followed by one of Automatic Repricing (#135), and apart from them the
@@ -184,20 +216,14 @@ fn failure_on(kind: SalesChannelKind, error: &OrderError) -> String {
 /// (#25), the Promotions (#26) and the ads (#27), so none waits for another
 /// (ADR 0042). The first Sync covers the time the app was closed.
 pub fn start_polling(cx: &mut App) {
-    let Some(orders) = orders(cx) else {
+    if orders(cx).is_none() {
         return;
-    };
+    }
     cx.set_global(OrderSyncs::default());
-    let executor = cx.background_executor().clone();
     cx.spawn(async move |cx| {
-        let erased = executor
-            .spawn(async move { orders.erase_expired_buyer_data().await })
-            .await;
-        let failed = erased.err().map(|error| {
-            let what = "Não consegui apagar os dados de compradores que passaram do prazo";
-            (Party::App, failures::technical(what, &error).into())
-        });
-        cx.update(|cx| background::ran(Job::BuyerData, failed.into_iter().collect(), cx));
+        if let Some(tidying) = cx.update(tidy_buyer_data) {
+            tidying.await;
+        }
         // Only now: the first Sync writes to the same Orders.
         cx.update(|cx| {
             keep_syncing(cx, |cx| {
@@ -424,6 +450,9 @@ pub fn finished(outcome: &RoundOutcome, cx: &mut App) {
     background::ran(Job::MoneyReleases, releases, cx);
     background::ran(Job::Stock, stock, cx);
     cx.default_global::<OrderSyncs>().finished += 1;
+    if let Some(tidying) = tidy_buyer_data(cx) {
+        tidying.detach();
+    }
 }
 
 /// Tells the owner what one channel's Order Sync brought.
@@ -1290,6 +1319,11 @@ impl OrderSettingsSection {
             let saved = saving.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
+                if saved.is_ok()
+                    && let Some(tidying) = tidy_buyer_data(cx)
+                {
+                    tidying.detach();
+                }
                 this.outcome = Some(match saved {
                     Ok(()) => Outcome::Done(
                         format!(
@@ -1330,7 +1364,7 @@ impl Render for OrderSettingsSection {
                 "Com o app aberto ou na bandeja, os pedidos de cada canal de venda conectado chegam \
                  por Sync: ao abrir o app (cobrindo o tempo em que ficou fechado) e depois a cada \
                  intervalo. Do comprador o app guarda só apelido, nome de quem recebe e endereço de entrega, \
-                 e apaga esses dados dos pedidos mais antigos que o prazo. Pedidos a despachar \
+                 e apaga esses dados e as etiquetas em PDF dos pedidos mais antigos que o prazo. Pedidos a despachar \
                  aparecem em Hoje quando o prazo chega perto, e atrasados quando passa.", cx)))
             .child(
                 h_flex()

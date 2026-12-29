@@ -8,6 +8,7 @@
 //! stays only for shipping and support, for as long as the owner chose.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::TimeDelta;
@@ -25,6 +26,7 @@ use mascate_platform::{
 
 use crate::OnSalesChannel;
 use crate::channels::{load_cursors, save_cursor};
+use crate::labels;
 
 pub(crate) const CREATE_ORDERS: Migration = Migration {
     version: 6,
@@ -747,6 +749,11 @@ pub enum OrderError {
     Currencies(#[from] CurrencyMismatch),
     #[error("the Orders hold a value this app cannot read: {0}")]
     Unreadable(String),
+    #[error("could not delete the buyer's label at {}: {source}", path.display())]
+    LabelFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     #[error(transparent)]
     Sql(#[from] libsql::Error),
 }
@@ -1043,14 +1050,8 @@ impl Orders {
             )
             .into());
         }
-        let name: String = found
-            .sold
-            .id
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect();
         Ok(ShippingLabel {
-            file_name: format!("etiqueta-{name}.pdf"),
+            file_name: labels::file_name(&found.sold.id),
             pdf,
         })
     }
