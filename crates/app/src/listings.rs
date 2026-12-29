@@ -1118,9 +1118,8 @@ impl ListingsScreen {
                 .gap_2()
                 .items_center()
                 .child(div().text_sm().text_color(t.text2).child(format!(
-                    "Vincular {count} anúncios ao produto sugerido? {by_sku} pelo SKU do \
-                     anúncio, {} pelo título.",
-                    count - by_sku
+                    "Vincular {count} anúncios ao produto sugerido? {}.",
+                    suggested_by(by_sku, count - by_sku)
                 )))
                 .child(
                     Button::new("confirm-link-all")
@@ -2296,6 +2295,15 @@ fn orders(count: u32) -> String {
     match count {
         1 => "1 encomenda".into(),
         count => format!("{count} encomendas"),
+    }
+}
+
+/// How the suggestions about to be linked were found.
+fn suggested_by(sku: usize, title: usize) -> String {
+    match (sku, title) {
+        (_, 0) => "Todos pelo SKU do anúncio".to_owned(),
+        (0, _) => "Todos pelo título".to_owned(),
+        _ => format!("{sku} pelo SKU do anúncio, {title} pelo título"),
     }
 }
 
