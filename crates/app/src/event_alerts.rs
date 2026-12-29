@@ -10,6 +10,7 @@ use gpui_kit::{AnyElement, EventEmitter, SharedString, Subscription, Window, div
 use mascate_marketing::UpcomingEvent;
 
 use crate::appearance::look;
+use crate::attention::{Fold, counted, heading};
 use crate::kit;
 use crate::sales_events::{EventChanges, days_away_text, event_date_text, failure, sales_events};
 
@@ -21,6 +22,7 @@ pub struct EventAlertsArea {
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     error: Option<SharedString>,
+    fold: Fold,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -33,6 +35,7 @@ impl EventAlertsArea {
             near: Vec::new(),
             reads: 0,
             error: None,
+            fold: Fold::default(),
             _subscriptions: subscriptions,
         };
         area.refresh(cx);
@@ -41,6 +44,10 @@ impl EventAlertsArea {
 
     pub fn is_empty(&self) -> bool {
         self.near.is_empty() && self.error.is_none()
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.near.len()
     }
 
     /// Reads the events inside their lead time again, as when the home
@@ -125,19 +132,30 @@ impl Render for EventAlertsArea {
         if self.is_empty() {
             return div().into_any_element();
         }
+        let count = self.near.len();
         let items: Vec<AnyElement> = self
             .near
             .iter()
+            .take(self.fold.shown(count))
             .enumerate()
             .map(|(index, near)| self.render_item(index, near, cx))
             .collect();
         v_flex()
             .gap_2()
-            .child(kit::section_heading("Datas de venda chegando"))
+            .child(heading(
+                "Datas de venda chegando",
+                counted([(count, ["data", "datas"])]),
+                None,
+                cx,
+            ))
             .when_some(self.error.clone(), |area, error| {
                 area.child(kit::error_notice(error, cx))
             })
             .children(items)
+            .children(
+                self.fold
+                    .button("more-events", count, |area: &mut Self| &mut area.fold, cx),
+            )
             .into_any_element()
     }
 }

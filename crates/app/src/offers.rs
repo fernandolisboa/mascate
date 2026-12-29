@@ -23,6 +23,7 @@ use crate::crawlers::crawlers;
 use crate::forms::{Choice, Outcome, Picker, input, notice, picker, refill};
 use crate::kit;
 use crate::layout;
+use crate::long_list::LongList;
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::sales_channels;
@@ -58,6 +59,7 @@ pub struct OffersScreen {
     product_sku: Entity<InputState>,
     product_pick: Picker,
     busy: bool,
+    list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     /// The outcome of the registration form.
@@ -124,6 +126,7 @@ impl OffersScreen {
             product_sku,
             product_pick,
             busy: false,
+            list: LongList::new("offers"),
             reads: 0,
             form: None,
             outcome: None,
@@ -754,6 +757,14 @@ impl Render for OffersScreen {
                 .map(|crawler| crawler.clone().into_any_element()),
         );
         parts.content.push(self.render_form(cx));
+        let ids = self
+            .histories
+            .iter()
+            .map(|history| history.latest.id)
+            .collect();
+        let rows = self
+            .list
+            .rows(ids, px(12.), cx, |this, at, cx| this.render_history(at, cx));
         parts.content.push(
             v_flex()
                 .gap_3()
@@ -765,7 +776,7 @@ impl Render for OffersScreen {
                          novo guarda o histórico de preço.",
                     ))
                 })
-                .children((0..self.histories.len()).map(|index| self.render_history(index, cx)))
+                .child(rows)
                 .into_any_element(),
         );
         layout::screen(parts, cx)

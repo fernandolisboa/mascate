@@ -11,15 +11,13 @@ use mascate_kernel::Timestamp;
 use mascate_marketing::Question;
 
 use crate::appearance::look;
+use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::kit;
 use crate::listings::listings;
 use crate::questions::{
     QuestionSyncs, failure, product_names, questions, waiting_ink, waiting_text,
 };
-
-/// The questions shown one by one; the rest are counted.
-const SHOWN: usize = 5;
 
 /// The owner asked to see the questions.
 pub struct OpenQuestions;
@@ -53,6 +51,10 @@ impl QuestionAlertsArea {
 
     pub fn is_empty(&self) -> bool {
         self.waiting.is_empty() && self.error.is_none()
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.waiting.len()
     }
 
     /// Reads the questions again, as when the home screen comes into view.
@@ -150,32 +152,25 @@ impl Render for QuestionAlertsArea {
                     .into_any_element()
             })
             .collect();
-        let more = self.waiting.len().saturating_sub(SHOWN);
+        let more = self.waiting.len() - rows.len();
+        let summary = counted([(self.waiting.len(), ["esperando resposta"; 2])]);
+        let open = Button::new("open-questions")
+            .label("Responder")
+            .ghost()
+            .small()
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenQuestions)));
         v_flex()
             .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(kit::section_heading("Perguntas sem resposta"))
-                    .child(
-                        Button::new("open-questions")
-                            .label("Responder")
-                            .ghost()
-                            .small()
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenQuestions))),
-                    ),
-            )
+            .child(heading("Perguntas", summary, Some(open), cx))
             .when_some(self.error.clone(), |area, error| {
                 area.child(kit::error_notice(error, cx))
             })
             .children(rows)
             .when(more > 0, |area| {
-                area.child(div().text_sm().text_color(t.text2).child(match more {
-                    1 => "E mais 1 pergunta.".to_owned(),
-                    more => format!("E mais {more} perguntas."),
-                }))
+                area.child(div().text_sm().text_color(t.text2).child(format!(
+                    "E mais {}.",
+                    counted([(more, ["pergunta", "perguntas"])])
+                )))
             })
             .into_any_element()
     }

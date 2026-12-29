@@ -70,6 +70,15 @@ impl OnOrderRiskArea {
         area
     }
 
+    /// How many limits of the green are close, while On-Order Listings sell.
+    pub fn waiting(&self) -> usize {
+        if self.on_order.is_empty() {
+            0
+        } else {
+            self.at_risk.len()
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.error.is_none()
             && self.failure.is_none()

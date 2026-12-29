@@ -8,17 +8,20 @@
 //! Reputation unlocks them, Shopee's once Shopee lets the shop's ads be
 //! read.
 
+mod list;
+
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use chrono::{Datelike, Local, Months, NaiveDate, TimeZone, Utc};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, Entity, Hsla, SharedString, Subscription, Window, div, px};
+use gpui_kit::{AnyElement, App, Div, Entity, Hsla, SharedString, Subscription, Window, div};
 use mascate_commerce::{FeeKind, OrderStatus, RealizedMargin, Sale, SalesPeriod, SalesSummary};
 use mascate_integrations::ConnectionState;
-use mascate_kernel::{Currency, Margin, Money, SalesChannelKind, Timestamp};
+use mascate_kernel::{Currency, Margin, Money, RecordId, SalesChannelKind, Timestamp};
 use mascate_marketing::{AdMetrics, AdsReport, AdsSyncState, ProductRoas, SellerTool};
 
 use crate::ad_campaigns::AdCampaignsPanel;
@@ -30,7 +33,9 @@ use crate::failures;
 use crate::forms::{Outcome, notice};
 use crate::kit;
 use crate::layout;
-use crate::orders::{self, OrderSyncs, sold_text};
+use crate::list_filter::{Findable, ListFilter};
+use crate::long_list::LongList;
+use crate::orders::{self, OrderSyncs};
 use crate::parts::ScreenParts;
 use crate::preferences;
 use crate::pricing;
@@ -39,6 +44,8 @@ use crate::sales_channels;
 use crate::table::{
     action_cell, margin_cell, money_cell, row_name, table_heading, table_row, with_figures,
 };
+
+use list::SaleSituation;
 
 /// The least room for a sale's day, Order and tag beside its figures.
 const LEAST_SALE: f32 = 340.;
@@ -116,6 +123,8 @@ enum AdsShown {
 /// What one read of the screen brings.
 struct Snapshot {
     sold: SalesPeriod,
+    /// What each sale is found by.
+    findable: Vec<Findable>,
     /// Each channel with ads that shows, in the app's order.
     ads: Vec<(SalesChannelKind, AdsShown)>,
 }
@@ -129,6 +138,12 @@ pub struct SalesScreen {
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     outcome: Option<Outcome>,
+    filter: ListFilter<Self, SaleSituation>,
+    /// What each sale is found by, in the order of `sold`.
+    findable: Vec<Findable>,
+    /// The Orders whose margin is open Fee by Fee.
+    open: BTreeSet<RecordId>,
+    list: LongList,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -151,6 +166,15 @@ impl SalesScreen {
             ad_groups: cx.new(|cx| AdGroupsPanel::new(window, cx)),
             reads: 0,
             outcome: None,
+            filter: ListFilter::new(
+                "Produto, pedido ou comprador",
+                |this: &mut Self| &mut this.filter,
+                window,
+                cx,
+            ),
+            findable: Vec::new(),
+            open: BTreeSet::new(),
+            list: LongList::new("sales"),
             _subscriptions: subscriptions,
         };
         screen.refresh(cx);
@@ -202,11 +226,13 @@ impl SalesScreen {
                 };
                 shown.push((kind, view));
             }
+            let sold = orders
+                .sales(tax, sold, &ad_costs)
+                .await
+                .map_err(|e| orders::failure(&e))?;
             Ok::<_, String>(Snapshot {
-                sold: orders
-                    .sales(tax, sold, &ad_costs)
-                    .await
-                    .map_err(|e| orders::failure(&e))?,
+                findable: list::findable(&sold.sales),
+                sold,
                 ads: shown,
             })
         });
@@ -219,6 +245,7 @@ impl SalesScreen {
                 match read_back {
                     Ok(snapshot) => {
                         this.sold = snapshot.sold;
+                        this.findable = snapshot.findable;
                         this.outcome = None;
                         this.show_ads(snapshot.ads, cx);
                     }
@@ -360,92 +387,6 @@ impl SalesScreen {
                     .into_iter()
                     .map(|text| div().text_sm().text_color(t.text2).child(text)),
             )
-            .into_any_element()
-    }
-
-    fn render_table(&self, sold: &SalesPeriod, cx: &App) -> AnyElement {
-        let t = look(cx).tokens;
-        let sales = &sold.sales;
-        if sales.is_empty() {
-            return div()
-                .text_sm()
-                .text_color(t.text2)
-                .child(
-                    "Nenhuma venda neste período. Os pedidos chegam pelo Sync de pedidos, e as \
-                     tarifas, pelo faturamento do canal de venda logo depois.",
-                )
-                .into_any_element();
-        }
-        let shows_ads = sales
-            .iter()
-            .any(|sale| !sale.margin.fees_of(FeeKind::Ads).amount().is_zero());
-        let day_cell = || div().w(px(90.)).flex_none();
-        let header = with_figures(
-            table_heading(&t),
-            LEAST_SALE,
-            h_flex()
-                .gap_3()
-                .child(day_cell().child("Data"))
-                .child("Pedido"),
-            [money_cell("Receita"), money_cell("Tarifas")]
-                .into_iter()
-                .chain(shows_ads.then(|| money_cell("Product Ads")))
-                .chain([
-                    money_cell("Imposto"),
-                    money_cell("Custo"),
-                    margin_cell().child("Margem"),
-                ]),
-        );
-        let rows = sales.iter().map(|sale| {
-            let order = &sale.order;
-            let margin = &sale.margin;
-            let (tag, ink) = margin_tag(sale, &t);
-            let what = v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(row_name(sold_text(order)))
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_x_2()
-                        .gap_y_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(t.text2)
-                                .child(format!("Pedido {}", order.sold.id)),
-                        )
-                        .children(tag.map(|tag| kit::tag(tag, ink, cx))),
-                );
-            with_figures(
-                table_row(&t),
-                LEAST_SALE,
-                h_flex()
-                    .gap_3()
-                    .child(day_cell().child(catalog::day(order.sold.ordered_at)))
-                    .child(what),
-                [
-                    money_cell(margin.revenue.to_pt_br()),
-                    money_cell(margin.channel_fees().to_pt_br()),
-                ]
-                .into_iter()
-                .chain(shows_ads.then(|| money_cell(margin.fees_of(FeeKind::Ads).to_pt_br())))
-                .chain([
-                    money_cell(margin.tax.to_pt_br()),
-                    money_cell(cost_text(margin)),
-                    margin_cell()
-                        .font_semibold()
-                        .text_color(margin_ink(margin, &t))
-                        .child(margin_text(margin)),
-                ]),
-            )
-            .into_any_element()
-        });
-        v_flex()
-            .gap_2()
-            .child(header)
-            .children(rows)
             .into_any_element()
     }
 }
@@ -738,20 +679,15 @@ impl Render for SalesScreen {
             None => Cow::Borrowed(&self.sold),
         };
         parts.content.push(self.render_summary(&sold, cx));
-        let mut heading = match sold.sales.len() {
-            1 => "1 venda".to_owned(),
-            count => format!("{count} vendas"),
-        };
-        if let Some(kind) = context_channel {
-            heading = format!("{heading} {}", sales_channels::on(kind));
-        }
-        parts.content.push(
-            v_flex()
-                .gap_3()
-                .child(kit::section_heading(heading))
-                .child(self.render_table(&sold, cx))
-                .into_any_element(),
-        );
+        let among = (0..self.sold.sales.len())
+            .filter(|at| {
+                context_channel.is_none_or(|kind| self.sold.sales[*at].order.channel == kind)
+            })
+            .collect();
+        let channel = context_channel
+            .map(|kind| format!(" {}", sales_channels::on(kind)))
+            .unwrap_or_default();
+        parts.content.push(self.render_sales(among, &channel, cx));
         parts.content.extend(self.render_ads(cx));
         layout::screen(parts, cx)
     }
@@ -872,6 +808,16 @@ pub(crate) fn summed_margin_text(margin: Option<&Margin>, lacks_cost: bool) -> S
     }
 }
 
+/// "margem R$ 32,10 (17,9%)", or "margem provisória …" until the channel
+/// bills the Order; "sem custo" when that is why there is none.
+pub(crate) fn margin_line(margin: &RealizedMargin) -> String {
+    match (&margin.margin, margin.provisional) {
+        (Some(found), true) => format!("margem provisória {}", amount_text(found)),
+        (Some(found), false) => format!("margem {}", amount_text(found)),
+        (None, _) => margin_text(margin),
+    }
+}
+
 /// "R$ 32,10 (17,9%)", or "sem custo".
 fn margin_text(margin: &RealizedMargin) -> String {
     summed_margin_text(margin.margin.as_ref(), margin.cost.is_none())
@@ -890,7 +836,7 @@ pub(crate) fn amount_text(margin: &Margin) -> String {
     }
 }
 
-fn margin_ink(margin: &RealizedMargin, t: &Tokens) -> Hsla {
+pub(crate) fn margin_ink(margin: &RealizedMargin, t: &Tokens) -> Hsla {
     match &margin.margin {
         Some(found) if found.amount.is_negative() => t.danger,
         Some(_) => t.text,

@@ -1,12 +1,14 @@
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, SharedString, Subscription, Window, div};
+use gpui_kit::{AnyElement, App, Entity, Hsla, SharedString, Subscription, Window, div};
 
 use crate::affiliation_alerts::AffiliationAlertsArea;
-use crate::appearance::look;
+use crate::appearance::{Tokens, look};
+use crate::attention::counted;
 use crate::background::BackgroundFailuresArea;
 use crate::backups;
 use crate::event_alerts::EventAlertsArea;
+use crate::kit;
 use crate::layout;
 use crate::low_stock::LowStockArea;
 use crate::on_order_risk::OnOrderRiskArea;
@@ -25,24 +27,50 @@ enum Area {
     Background,
     Orders,
     Questions,
-    Reputation,
     OnOrderRisk,
     LowStock,
     Affiliations,
+    Reputation,
     SalesEvents,
 }
 
 impl Area {
+    /// In the order Hoje shows them: what costs a sale or a deadline first,
+    /// what is only good to know last.
     const ALL: [Area; 8] = [
         Area::Background,
         Area::Orders,
         Area::Questions,
-        Area::Reputation,
         Area::OnOrderRisk,
         Area::LowStock,
         Area::Affiliations,
+        Area::Reputation,
         Area::SalesEvents,
     ];
+
+    fn ink(self, t: &Tokens) -> Hsla {
+        match self {
+            Area::Background => t.danger,
+            _ => t.accent_text,
+        }
+    }
+
+    /// How `count` of what the area shows reads in the summary at the top.
+    fn summed(self, count: usize) -> String {
+        counted([(
+            count,
+            match self {
+                Area::Background => ["falha", "falhas"],
+                Area::Orders => ["pedido", "pedidos"],
+                Area::Questions => ["pergunta", "perguntas"],
+                Area::OnOrderRisk => ["risco na reputação", "riscos na reputação"],
+                Area::LowStock => ["produto com estoque baixo", "produtos com estoque baixo"],
+                Area::Affiliations => ["afiliação", "afiliações"],
+                Area::Reputation => ["aviso de reputação", "avisos de reputação"],
+                Area::SalesEvents => ["data de venda", "datas de venda"],
+            },
+        )])
+    }
 
     /// Whether the area shows in `context` (ADR 0037, decision 3): an area
     /// wherever its screen does, and always the Sales Events, which every
@@ -65,8 +93,9 @@ impl Area {
 /// returns to receive, questions waiting for an answer, tools the
 /// Reputation unlocked, low Reviews, the Reputation close to losing the
 /// green while On-Order Listings sell, low stock, Affiliation Requests to
-/// follow up and the Sales Events inside their lead time), a newer version of the app at its top and the
-/// Reminders at its foot. A Platform's Work Context shows only its own
+/// follow up and the Sales Events inside their lead time), summed up in one
+/// line, a newer version of the app at its top and the Reminders at its
+/// foot. A Platform's Work Context shows only its own
 /// besides what belongs to everyone.
 pub struct Home {
     /// Why the database is not ready, if it isn't.
@@ -136,6 +165,93 @@ impl Home {
     }
 }
 
+/// An [`Area`] in one frame.
+struct Shown {
+    area: Area,
+    empty: bool,
+    /// How much in it waits for the owner; none when all it has to say is
+    /// that it could not be read.
+    waiting: usize,
+    content: AnyElement,
+}
+
+impl Home {
+    fn shown(&self, area: Area, context: WorkContext, cx: &App) -> Shown {
+        let (empty, waiting, content) = match area {
+            Area::Background => {
+                let area = self.background.read(cx);
+                (
+                    area.is_empty_in(context, cx),
+                    area.waiting_in(context, cx),
+                    self.background.clone().into_any_element(),
+                )
+            }
+            Area::Orders => {
+                let area = self.order_alerts.read(cx);
+                (
+                    area.is_empty_in(context),
+                    area.waiting_in(context),
+                    self.order_alerts.clone().into_any_element(),
+                )
+            }
+            Area::Questions => {
+                let area = self.question_alerts.read(cx);
+                (
+                    area.is_empty(),
+                    area.waiting(),
+                    self.question_alerts.clone().into_any_element(),
+                )
+            }
+            Area::OnOrderRisk => {
+                let area = self.on_order_risk.read(cx);
+                (
+                    area.is_empty(),
+                    area.waiting(),
+                    self.on_order_risk.clone().into_any_element(),
+                )
+            }
+            Area::LowStock => {
+                let area = self.low_stock.read(cx);
+                (
+                    area.is_empty(),
+                    area.waiting(),
+                    self.low_stock.clone().into_any_element(),
+                )
+            }
+            Area::Affiliations => {
+                let area = self.affiliation_alerts.read(cx);
+                (
+                    area.is_empty_in(context),
+                    area.waiting_in(context),
+                    self.affiliation_alerts.clone().into_any_element(),
+                )
+            }
+            Area::Reputation => {
+                let area = self.reputation_alerts.read(cx);
+                (
+                    area.is_empty(),
+                    area.waiting(),
+                    self.reputation_alerts.clone().into_any_element(),
+                )
+            }
+            Area::SalesEvents => {
+                let area = self.event_alerts.read(cx);
+                (
+                    area.is_empty(),
+                    area.waiting(),
+                    self.event_alerts.clone().into_any_element(),
+                )
+            }
+        };
+        Shown {
+            area,
+            empty,
+            waiting,
+            content,
+        }
+    }
+}
+
 impl Render for Home {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = look(cx).tokens;
@@ -154,49 +270,33 @@ impl Render for Home {
         parts.notices.extend(backups::restore_notice(cx));
         parts.content.push(self.update.clone().into_any_element());
         let context = preferences::work_context(cx);
-        let shown: Vec<(bool, AnyElement)> = Area::ALL
+        let shown: Vec<Shown> = Area::ALL
             .into_iter()
             .filter(|area| area.shows_in(context))
-            .map(|area| match area {
-                Area::Background => (
-                    self.background.read(cx).is_empty_in(context, cx),
-                    self.background.clone().into_any_element(),
-                ),
-                Area::Orders => (
-                    self.order_alerts.read(cx).is_empty_in(context),
-                    self.order_alerts.clone().into_any_element(),
-                ),
-                Area::Questions => (
-                    self.question_alerts.read(cx).is_empty(),
-                    self.question_alerts.clone().into_any_element(),
-                ),
-                Area::Reputation => (
-                    self.reputation_alerts.read(cx).is_empty(),
-                    self.reputation_alerts.clone().into_any_element(),
-                ),
-                Area::OnOrderRisk => (
-                    self.on_order_risk.read(cx).is_empty(),
-                    self.on_order_risk.clone().into_any_element(),
-                ),
-                Area::LowStock => (
-                    self.low_stock.read(cx).is_empty(),
-                    self.low_stock.clone().into_any_element(),
-                ),
-                Area::Affiliations => (
-                    self.affiliation_alerts.read(cx).is_empty_in(context),
-                    self.affiliation_alerts.clone().into_any_element(),
-                ),
-                Area::SalesEvents => (
-                    self.event_alerts.read(cx).is_empty(),
-                    self.event_alerts.clone().into_any_element(),
-                ),
-            })
+            .map(|area| self.shown(area, context, cx))
             .collect();
-        let attention = shown.iter().any(|(empty, _)| !empty);
+        let attention = shown.iter().any(|shown| !shown.empty);
         if self.problem.is_none() && attention {
+            let waiting: Vec<(Area, usize)> = shown
+                .iter()
+                .map(|shown| (shown.area, shown.waiting))
+                .filter(|(_, waiting)| *waiting > 0)
+                .collect();
+            // One area says how much waits in it by itself.
+            if waiting.len() > 1 {
+                parts.content.push(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(waiting.into_iter().map(|(area, waiting)| {
+                            kit::tag(area.summed(waiting), area.ink(&t), cx)
+                        }))
+                        .into_any_element(),
+                );
+            }
             parts
                 .content
-                .extend(shown.into_iter().map(|(_, area)| area));
+                .extend(shown.into_iter().map(|shown| shown.content));
         } else {
             parts.content.push(
                 v_flex()

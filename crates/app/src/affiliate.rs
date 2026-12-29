@@ -51,6 +51,7 @@ use crate::failures;
 use crate::forms::{Outcome, amount_text, channel_report, day_text, input, notice, parse_day};
 use crate::kit;
 use crate::layout;
+use crate::long_list::LongList;
 use crate::parts::ScreenParts;
 use crate::payouts::{PayoutsChanged, PayoutsSection};
 use crate::preferences;
@@ -489,6 +490,9 @@ pub struct AffiliateScreen {
     /// The Commission asking to confirm its deletion.
     deleting: Option<RecordId>,
     busy: bool,
+    listed_list: LongList,
+    reversed_list: LongList,
+    cancelled_list: LongList,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     form: Option<Outcome>,
@@ -600,6 +604,9 @@ impl AffiliateScreen {
             editing: None,
             deleting: None,
             busy: false,
+            listed_list: LongList::new("commissions"),
+            reversed_list: LongList::new("reversed-commissions"),
+            cancelled_list: LongList::new("cancelled-commissions"),
             reads: 0,
             form: None,
             outcome: None,
@@ -892,11 +899,24 @@ impl AffiliateScreen {
     }
 
     /// The period's Commissions in `statuses`, latest sale first.
-    fn of_status(&self, statuses: &[CommissionStatus]) -> Vec<&Commission> {
-        self.commissions
-            .iter()
-            .filter(|commission| statuses.contains(&commission.status))
+    fn of_status(&self, statuses: &[CommissionStatus]) -> Vec<usize> {
+        (0..self.commissions.len())
+            .filter(|at| statuses.contains(&self.commissions[*at].status))
             .collect()
+    }
+
+    /// The Commissions at `places`, drawn in `list`.
+    fn render_commissions(
+        &self,
+        list: &LongList,
+        places: Vec<usize>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ids = places.iter().map(|at| self.commissions[*at].id).collect();
+        list.rows(ids, px(12.), cx, move |this, row, cx| {
+            this.render_commission(&this.commissions[places[row]], cx)
+        })
+        .into_any_element()
     }
 
     /// The Commission the form describes, or why it cannot be one yet.
@@ -1182,6 +1202,7 @@ impl AffiliateScreen {
     fn render_apart(
         &self,
         status: CommissionStatus,
+        list: &LongList,
         why: &'static str,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -1191,16 +1212,13 @@ impl AffiliateScreen {
         }
         let t = look(cx).tokens;
         let heading = format!("{} ({})", status_filter_name(Some(status)), apart.len());
-        let rows: Vec<AnyElement> = apart
-            .into_iter()
-            .map(|commission| self.render_commission(commission, cx))
-            .collect();
+        let rows = self.render_commissions(list, apart, cx);
         Some(
             v_flex()
                 .gap_3()
                 .child(kit::section_heading(heading))
                 .child(div().text_sm().text_color(t.text2).child(why))
-                .children(rows)
+                .child(rows)
                 .into_any_element(),
         )
     }
@@ -1530,10 +1548,7 @@ impl Render for AffiliateScreen {
             .push(self.dashboard.clone().into_any_element());
         let listed = self.of_status(&self.status.map_or(LISTED.to_vec(), |status| vec![status]));
         let count = listed.len();
-        let listed: Vec<AnyElement> = listed
-            .into_iter()
-            .map(|commission| self.render_commission(commission, cx))
-            .collect();
+        let listed = self.render_commissions(&self.listed_list, listed, cx);
         parts.content.push(
             v_flex()
                 .gap_3()
@@ -1545,7 +1560,7 @@ impl Render for AffiliateScreen {
                         .child(kit::section_heading(commissions_text(count)))
                         .child(self.render_filters(cx)),
                 )
-                .when(listed.is_empty(), |list| {
+                .when(count == 0, |list| {
                     list.child(div().text_sm().text_color(t.text2).child(
                         "Nenhuma comissão neste período. As da Hotmart, da Kiwify, da Eduzz, \
                          da Monetizze e da Shopee chegam sozinhas com a conexão em Configurações › Conexões; as da \
@@ -1553,17 +1568,19 @@ impl Render for AffiliateScreen {
                          sem API nem arquivo.",
                     ))
                 })
-                .children(listed)
+                .child(listed)
                 .into_any_element(),
         );
         parts.content.extend(self.render_apart(
             CommissionStatus::Reversed,
+            &self.reversed_list,
             "O dinheiro voltou ao comprador (reembolso, chargeback, fraude): ficam fora do \
              ganho.",
             cx,
         ));
         parts.content.extend(self.render_apart(
             CommissionStatus::Cancelled,
+            &self.cancelled_list,
             "Vendas que não se concretizaram, como um boleto vencido: nunca houve comissão, \
              então não contam como estorno nem entram nos totais.",
             cx,

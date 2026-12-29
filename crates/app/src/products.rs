@@ -3,6 +3,8 @@
 //! target margin (#19), the price history of its Supplier Offers, and
 //! reselling it against promoting it (#86).
 
+mod list;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -27,9 +29,14 @@ use crate::failures;
 use crate::forms::{Outcome, notice, percent_text};
 use crate::kit;
 use crate::layout;
+use crate::list_filter::{Findable, ListFilter};
+use crate::listings;
+use crate::long_list::LongList;
 use crate::parts::ScreenParts;
 use crate::pricing;
 use crate::resell_or_promote::ResellOrPromoteCard;
+use crate::stock::{self, inventory_failure};
+use list::{ProductFacts, ProductSituation};
 
 /// A Product's sheet as last read.
 struct Sheet {
@@ -41,8 +48,22 @@ struct Sheet {
     target: Result<TargetMargin, String>,
 }
 
+/// What one read of the screen brings.
+struct Snapshot {
+    products: Vec<Product>,
+    facts: Vec<ProductFacts>,
+    findable: Vec<Findable>,
+    sheet: Option<Sheet>,
+}
+
 pub struct ProductsScreen {
     products: Vec<Product>,
+    /// What the list shows of each Product, in their order.
+    facts: Vec<ProductFacts>,
+    /// What each Product is found by, in their order.
+    findable: Vec<Findable>,
+    filter: ListFilter<Self, ProductSituation>,
+    list: LongList,
     /// The Product whose sheet is open.
     open: Option<RecordId>,
     sheet: Option<Sheet>,
@@ -72,6 +93,15 @@ impl ProductsScreen {
             ];
         let mut screen = Self {
             products: Vec::new(),
+            facts: Vec::new(),
+            findable: Vec::new(),
+            filter: ListFilter::new(
+                "Nome ou SKU",
+                |this: &mut Self| &mut this.filter,
+                window,
+                cx,
+            ),
+            list: LongList::new("products"),
             open: None,
             sheet: None,
             sku,
@@ -125,7 +155,12 @@ impl ProductsScreen {
         F: FnOnce(Arc<Catalog>, Option<RecordId>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Option<T>, CatalogError>> + Send,
     {
-        let (Some(catalog), Some(pricing)) = (catalog::catalog(cx), pricing::pricing(cx)) else {
+        let (Some(catalog), Some(pricing), Some(inventory), Some(listings)) = (
+            catalog::catalog(cx),
+            pricing::pricing(cx),
+            stock::inventory(cx),
+            listings::listings(cx),
+        ) else {
             return;
         };
         self.reads += 1;
@@ -135,14 +170,24 @@ impl ProductsScreen {
         let working = cx.background_executor().spawn(async move {
             let changed = change(catalog.clone(), open).await;
             let read = async {
-                let products = catalog.products().await?;
+                let catalog_failure = |error: CatalogError| failure(&error);
+                let products = catalog.products().await.map_err(catalog_failure)?;
+                let stock = inventory.stock().await.map_err(|e| inventory_failure(&e))?;
+                let low = inventory
+                    .low_stock()
+                    .await
+                    .map_err(|e| inventory_failure(&e))?;
+                let listed = listings
+                    .listings()
+                    .await
+                    .map_err(|e| listings::failure(&e))?;
                 let sheet = match open {
                     Some(id) => {
-                        let product = catalog.product(id).await?;
+                        let product = catalog.product(id).await.map_err(catalog_failure)?;
                         Some(Sheet {
                             folder: catalog.folder(&product),
-                            files: catalog.files(id).await?,
-                            offers: catalog.product_offers(id).await?,
+                            files: catalog.files(id).await.map_err(catalog_failure)?,
+                            offers: catalog.product_offers(id).await.map_err(catalog_failure)?,
                             target: pricing
                                 .target_margin(id)
                                 .await
@@ -152,7 +197,12 @@ impl ProductsScreen {
                     }
                     None => None,
                 };
-                Ok::<_, CatalogError>((products, sheet))
+                Ok::<_, String>(Snapshot {
+                    facts: list::facts(&products, &stock, &low, &listed),
+                    findable: list::findable(&products),
+                    products,
+                    sheet,
+                })
             }
             .await;
             (changed, read)
@@ -163,8 +213,15 @@ impl ProductsScreen {
                 if this.reads == read {
                     this.busy = false;
                     match read_back {
-                        Ok((products, sheet)) => {
+                        Ok(Snapshot {
+                            products,
+                            facts,
+                            findable,
+                            sheet,
+                        }) => {
                             this.products = products;
+                            this.facts = facts;
+                            this.findable = findable;
                             // A refused SKU stays in the field to be fixed.
                             let shown = this.sheet.as_ref().map(|sheet| &sheet.product);
                             if let Some(sheet) = &sheet
@@ -192,9 +249,7 @@ impl ProductsScreen {
                             }
                             this.sheet = sheet;
                         }
-                        Err(error) => {
-                            this.outcome = Some(Outcome::Failed(failure(&error).into()));
-                        }
+                        Err(error) => this.outcome = Some(Outcome::Failed(error.into())),
                     }
                 }
                 match changed {
@@ -297,54 +352,6 @@ impl ProductsScreen {
             },
             |this, added: AddedFiles, _, _| this.outcome = Some(added_outcome(&added)),
         );
-    }
-
-    fn render_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let t = look(cx).tokens;
-        if self.products.is_empty() {
-            return vec![
-                div()
-                    .text_sm()
-                    .text_color(t.text2)
-                    .child(
-                        "Nenhum produto ainda. Em Ofertas, registre uma oferta e use \"Criar \
-                         produto\".",
-                    )
-                    .into_any_element(),
-            ];
-        }
-        self.products
-            .iter()
-            .enumerate()
-            .map(|(index, product)| {
-                let id = product.id;
-                h_flex()
-                    .id(("product", index))
-                    .gap_3()
-                    .p_3()
-                    .rounded(t.radius_lg)
-                    .border(t.border_width)
-                    .border_color(t.frame)
-                    .bg(t.surface)
-                    .cursor_pointer()
-                    .hover(|row| row.border_color(t.accent_edge))
-                    .child(kit::tag(product.sku.to_string(), t.accent_text, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(product.name.clone()),
-                    )
-                    .child(
-                        Icon::new(IconName::ChevronRight)
-                            .size(px(16.))
-                            .text_color(t.text2),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| this.open(id, window, cx)))
-                    .into_any_element()
-            })
-            .collect()
     }
 
     fn render_sheet(&self, sheet: &Sheet, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -678,7 +685,7 @@ impl Render for ProductsScreen {
         let content = match &self.sheet {
             Some(sheet) => self.render_sheet(sheet, cx),
             None if self.open.is_some() => Vec::new(),
-            None => self.render_list(cx),
+            None => vec![self.render_list(cx)],
         };
         parts.content.extend(content);
         layout::screen(parts, cx)

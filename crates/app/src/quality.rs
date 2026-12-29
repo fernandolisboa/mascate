@@ -13,7 +13,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Global, Hsla, SharedString, Window, div};
+use gpui_kit::{AnyElement, App, Global, Hsla, SharedString, Window, div, px};
 use mascate_commerce::{ListingStatus, Listings, Orders};
 use mascate_integrations::ConnectionState;
 use mascate_kernel::{SalesChannelKind, Timestamp};
@@ -31,6 +31,7 @@ use crate::forms::{ChannelLine, Outcome, channel_report, notice};
 use crate::kit;
 use crate::layout;
 use crate::listings::{self, listings};
+use crate::long_list::LongList;
 use crate::orders::{self, orders};
 use crate::parts::ScreenParts;
 use crate::preferences;
@@ -228,6 +229,7 @@ pub struct QualityScreen {
     connections: Vec<(SalesChannelKind, ConnectionState)>,
     filter: ChannelFilter,
     syncing: bool,
+    list: LongList<(SalesChannelKind, String)>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
     outcome: Option<Outcome>,
@@ -242,6 +244,7 @@ impl QualityScreen {
             connections: Vec::new(),
             filter: ChannelFilter::default(),
             syncing: false,
+            list: LongList::new("rated-listings"),
             reads: 0,
             outcome: None,
         };
@@ -580,6 +583,16 @@ impl Render for QualityScreen {
             .content
             .extend(filter.chips("quality-channel", &held, cx, Self::pick));
         parts.content.extend(self.render_performance(cx));
+        let ids = shown
+            .iter()
+            .map(|index| {
+                let listed = &self.rows[*index].listing;
+                (listed.channel, listed.listing.clone())
+            })
+            .collect();
+        let rows = self.list.rows(ids, px(12.), cx, move |this, row, cx| {
+            this.render_row(shown[row], several, cx)
+        });
         parts.content.push(
             v_flex()
                 .gap_3()
@@ -597,11 +610,7 @@ impl Render for QualityScreen {
                         &t,
                     ))
                 })
-                .children(
-                    shown
-                        .into_iter()
-                        .map(|index| self.render_row(index, several, cx)),
-                )
+                .child(rows)
                 .into_any_element(),
         );
         layout::screen(parts, cx)

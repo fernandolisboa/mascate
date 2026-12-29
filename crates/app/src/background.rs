@@ -13,6 +13,7 @@ use mascate_integrations::{Connection, ConnectionState};
 use mascate_kernel::{PlatformError, SalesChannelKind, Timestamp};
 
 use crate::appearance::look;
+use crate::attention::{Fold, counted, heading};
 use crate::catalog::day_and_time;
 use crate::connections::{AppConnections, connection_name};
 use crate::failures;
@@ -415,6 +416,7 @@ pub struct BackgroundFailuresArea {
     states: Vec<(Connection, ConnectionState)>,
     /// Numbers each read, so a slow one never lands over a newer one.
     reads: u64,
+    fold: Fold,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -426,14 +428,19 @@ impl BackgroundFailuresArea {
         let mut area = Self {
             states: Vec::new(),
             reads: 0,
+            fold: Fold::default(),
             _subscriptions: subscriptions,
         };
         area.refresh(cx);
         area
     }
 
+    pub fn waiting_in(&self, context: WorkContext, cx: &App) -> usize {
+        troubles(&current(cx), &self.states, context).len()
+    }
+
     pub fn is_empty_in(&self, context: WorkContext, cx: &App) -> bool {
-        troubles(&current(cx), &self.states, context).is_empty()
+        self.waiting_in(context, cx) == 0
     }
 
     /// Reads the Connections again, as when the home screen comes into view.
@@ -516,15 +523,28 @@ impl Render for BackgroundFailuresArea {
         if troubles.is_empty() {
             return div().into_any_element();
         }
+        let count = troubles.len();
         let rows: Vec<AnyElement> = troubles
             .into_iter()
+            .take(self.fold.shown(count))
             .enumerate()
             .map(|(index, trouble)| self.render_trouble(index, trouble, cx))
             .collect();
         v_flex()
             .gap_2()
-            .child(kit::section_heading("O que não funcionou em segundo plano"))
+            .child(heading(
+                "O que não funcionou em segundo plano",
+                counted([(count, ["falha", "falhas"])]),
+                None,
+                cx,
+            ))
             .children(rows)
+            .children(self.fold.button(
+                "more-failures",
+                count,
+                |area: &mut Self| &mut area.fold,
+                cx,
+            ))
             .into_any_element()
     }
 }

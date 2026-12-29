@@ -1,5 +1,5 @@
 //! Low stock (#14): the Products at or below their Reorder Point on the home
-//! screen, and the system notification when a change takes one there.
+//! screen, the furthest below first, and the system notification when a change takes one there.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
@@ -10,6 +10,7 @@ use mascate_inventory::LowStock;
 use mascate_kernel::RecordId;
 
 use crate::appearance::look;
+use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::kit;
 use crate::purchases::units_text;
@@ -17,6 +18,9 @@ use crate::stock::{self, inventory_failure, product_label};
 
 /// The owner asked to see a Product's stock.
 pub struct OpenStock(pub RecordId);
+
+/// The owner asked to see every Product low on stock.
+pub struct OpenLowStock;
 
 pub struct LowStockArea {
     low: Vec<LowStock>,
@@ -27,6 +31,8 @@ pub struct LowStockArea {
 }
 
 impl EventEmitter<OpenStock> for LowStockArea {}
+
+impl EventEmitter<OpenLowStock> for LowStockArea {}
 
 impl LowStockArea {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -42,6 +48,10 @@ impl LowStockArea {
 
     pub fn is_empty(&self) -> bool {
         self.low.is_empty() && self.error.is_none()
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.low.len()
     }
 
     /// Reads the low stock again, as when the home screen comes into view.
@@ -149,18 +159,40 @@ impl Render for LowStockArea {
         }
         let items: Vec<AnyElement> = self
             .low
-            .clone()
-            .into_iter()
+            .iter()
+            .take(SHOWN)
             .enumerate()
-            .map(|(index, low)| self.render_item(index, low, cx))
+            .map(|(index, low)| self.render_item(index, *low, cx))
             .collect();
+        let more = self.low.len() - items.len();
+        let out = self.low.iter().filter(|low| low.quantity <= 0).count();
+        let summary = counted([
+            (out, ["sem estoque"; 2]),
+            (self.low.len() - out, ["para repor"; 2]),
+        ]);
+        let open = Button::new("open-low-stock-all")
+            .label("Ver estoque baixo")
+            .ghost()
+            .small()
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenLowStock)));
         v_flex()
             .gap_2()
-            .child(kit::section_heading("Estoque baixo"))
+            .child(heading("Estoque baixo", summary, Some(open), cx))
             .when_some(self.error.clone(), |area, error| {
                 area.child(kit::error_notice(error, cx))
             })
             .children(items)
+            .when(more > 0, |area| {
+                area.child(
+                    div()
+                        .text_sm()
+                        .text_color(look(cx).tokens.text2)
+                        .child(format!(
+                            "E mais {}.",
+                            counted([(more, ["produto", "produtos"])])
+                        )),
+                )
+            })
             .into_any_element()
     }
 }
