@@ -87,7 +87,7 @@ fn failed(round: &QueueRound, queue: &PostQueue) -> Vec<(Party, Failure)> {
     let mut texts = Vec::new();
     if !counts.is_empty() {
         texts.push(format!(
-            "Posts esperando você em Divulgação: {}.",
+            "Posts esperando você em Divulgação › Posts: {}.",
             counts.join(", ")
         ));
     }
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(
             told(&quiet, &queue),
             [
-                "Posts esperando você em Divulgação: 2 não publicados, 1 atrasado ou com preço \
+                "Posts esperando você em Divulgação › Posts: 2 não publicados, 1 atrasado ou com preço \
                  vencido."
             ]
         );

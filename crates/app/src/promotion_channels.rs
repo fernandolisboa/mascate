@@ -145,7 +145,51 @@ struct TemplateEditor {
     outcome: Option<Outcome>,
 }
 
+/// A tab of the screen (#264).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PromotionTab {
+    #[default]
+    Posts,
+    Calendar,
+    Channels,
+    Spends,
+    Profile,
+}
+
+impl PromotionTab {
+    pub const ALL: [PromotionTab; 5] = [
+        PromotionTab::Posts,
+        PromotionTab::Calendar,
+        PromotionTab::Channels,
+        PromotionTab::Spends,
+        PromotionTab::Profile,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            PromotionTab::Posts => "Posts",
+            PromotionTab::Calendar => "Calendário",
+            PromotionTab::Channels => "Canais",
+            PromotionTab::Spends => "Gastos",
+            PromotionTab::Profile => "Perfil",
+        }
+    }
+
+    /// The headings a text may name instead of the tab.
+    pub fn headings(self) -> &'static [&'static str] {
+        match self {
+            PromotionTab::Posts => &["Fila de publicação", "Posts de oferta", "Conferir texto"],
+            PromotionTab::Channels => &["Canais de divulgação"],
+            PromotionTab::Spends => &["Gasto com divulgação"],
+            _ => &[],
+        }
+    }
+}
+
 pub struct PromotionScreen {
+    tab: PromotionTab,
+    /// Whether the form for a new channel is open.
+    adding: bool,
     posts: Entity<OfferPostsSection>,
     calendar: Entity<CalendarSection>,
     spends: Entity<SpendsSection>,
@@ -183,6 +227,8 @@ pub struct PromotionScreen {
 impl PromotionScreen {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut screen = Self {
+            tab: PromotionTab::default(),
+            adding: false,
             posts: cx.new(|cx| OfferPostsSection::new(window, cx)),
             calendar: cx.new(|cx| CalendarSection::new(window, cx)),
             spends: cx.new(SpendsSection::new),
@@ -223,6 +269,11 @@ impl PromotionScreen {
         self.run(window, cx, |_| async { Ok(()) }, |_, _, _, _| {});
     }
 
+    pub fn open(&mut self, tab: PromotionTab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
+    }
+
     /// Follows a new Work Context: the posts follow it, and the Promotion
     /// Channels, which promote on several Platforms, stay as they are.
     pub fn follow_context(&mut self, cx: &mut Context<Self>) {
@@ -232,6 +283,7 @@ impl PromotionScreen {
 
     /// Opens a new post from an Affiliate Link, as Afiliação and Ofertas ask.
     pub fn start_post(&mut self, start: &StartPost, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab = PromotionTab::Posts;
         self.posts
             .update(cx, |posts, cx| posts.start(start, window, cx));
     }
@@ -619,6 +671,7 @@ impl PromotionScreen {
         );
         self.kind = channel.kind;
         self.editing = Some(channel.id);
+        self.adding = false;
         self.deleting = None;
         self.form = None;
         cx.notify();
@@ -630,6 +683,7 @@ impl PromotionScreen {
         }
         self.kind = ChannelKind::TelegramChannel;
         self.editing = None;
+        self.adding = false;
         self.form = None;
         cx.notify();
     }
@@ -1062,17 +1116,13 @@ impl PromotionScreen {
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     )
-                    .when(self.editing.is_some(), |buttons| {
-                        buttons.child(
-                            Button::new("cancel-channel")
-                                .label("Cancelar")
-                                .ghost()
-                                .small()
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.clear(window, cx)),
-                                ),
-                        )
-                    }),
+                    .child(
+                        Button::new("cancel-channel")
+                            .label("Cancelar")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+                    ),
             )
             .into_any_element()
     }
@@ -1103,7 +1153,6 @@ pub(crate) fn typed_channel(
 
 impl Render for PromotionScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = look(cx).tokens;
         let mut parts = ScreenParts::new("Divulgação");
         if promotion_channels(cx).is_none() {
             parts
@@ -1114,9 +1163,66 @@ impl Render for PromotionScreen {
         parts
             .notices
             .extend(self.outcome.as_ref().map(|outcome| notice(outcome, cx)));
+        let screen = cx.entity();
+        parts.content.push(
+            kit::tab_bar(
+                "promotion-tabs",
+                PromotionTab::ALL.map(PromotionTab::name),
+                PromotionTab::ALL
+                    .iter()
+                    .position(|tab| *tab == self.tab)
+                    .unwrap_or(0),
+                move |index, _, cx| {
+                    screen.update(cx, |this, cx| {
+                        if let Some(tab) = PromotionTab::ALL.get(index) {
+                            this.open(*tab, cx);
+                        }
+                    })
+                },
+            )
+            .into_any_element(),
+        );
+        match self.tab {
+            PromotionTab::Posts => {
+                parts.content.push(self.posts.clone().into_any_element());
+                parts
+                    .content
+                    .push(self.text_check.clone().into_any_element());
+            }
+            PromotionTab::Calendar => parts.content.push(self.calendar.clone().into_any_element()),
+            PromotionTab::Channels => {
+                let channels = self.render_channels(cx);
+                parts.content.push(channels);
+            }
+            PromotionTab::Spends => parts.content.push(self.spends.clone().into_any_element()),
+            PromotionTab::Profile => parts.content.push(self.profile.clone().into_any_element()),
+        }
+        layout::screen(parts, cx)
+    }
+}
+
+impl PromotionScreen {
+    fn add_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new(id)
+            .label("Novo canal")
+            .outline()
+            .small()
+            .disabled(self.adding)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.clear(window, cx);
+                this.adding = true;
+                cx.notify();
+            }))
+    }
+
+    fn render_channels(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = look(cx).tokens;
         let mut rows: Vec<AnyElement> = Vec::new();
         for (index, channel) in self.channels.clone().iter().enumerate() {
             rows.push(self.render_channel(index, channel, cx));
+            if self.editing == Some(channel.id) {
+                rows.push(self.render_form(cx));
+            }
             if let Some(editor) = self
                 .template
                 .as_ref()
@@ -1139,32 +1245,35 @@ impl Render for PromotionScreen {
                 rows.push(self.render_boards(picker, cx));
             }
         }
-        parts.content.push(self.posts.clone().into_any_element());
-        parts.content.push(self.calendar.clone().into_any_element());
-        parts.content.push(
-            v_flex()
+        let open = self.adding || self.editing.is_some();
+        let first = (self.loaded && rows.is_empty()).then(|| {
+            kit::empty_state(
+                "Nenhum canal ainda.",
+                vec![self.add_button("first-channel", cx)],
+                cx,
+            )
+        });
+        v_flex()
                 .gap_3()
-                .child(kit::section_heading("Canais de divulgação"))
+                .child(
+                    h_flex()
+                        .gap_4()
+                        .items_center()
+                        .child(kit::section_heading("Canais de divulgação"))
+                        .child(self.add_button("new-channel", cx)),
+                )
                 .child(div().text_sm().text_color(t.text2).child(destination::text(
-                    "Onde você divulga: canal do Telegram, grupo de WhatsApp, Instagram, TikTok, Pinterest, busca paga, anúncio pago na Meta. Cada canal tem uma marcação, que vai nos links de afiliado criados em Afiliação.", cx)))
+                    "Onde você divulga: canal do Telegram, grupo de WhatsApp, Instagram, TikTok, Pinterest, busca paga, anúncio pago na Meta. Cada canal tem uma marcação, que vai nos links de afiliado criados em Afiliação › Links de afiliado.", cx)))
                 .when(!self.loaded, |list| list.child(kit::reading("os canais", cx)))
-                .when(self.loaded && rows.is_empty(), |list| {
-                    list.child(
-                        div()
-                            .text_sm()
-                            .text_color(t.text2)
-                            .child("Nenhum canal ainda: crie o primeiro abaixo."),
-                    )
-                })
+                .children(first)
+                .when(self.adding, |list| list.child(self.render_form(cx)))
                 .children(rows)
-                .into_any_element(),
-        );
-        parts.content.push(self.spends.clone().into_any_element());
-        parts.content.push(self.render_form(cx));
-        parts
-            .content
-            .push(self.text_check.clone().into_any_element());
-        parts.content.push(self.profile.clone().into_any_element());
-        layout::screen(parts, cx)
+                .children(
+                    self.form
+                        .as_ref()
+                        .filter(|_| !open)
+                        .map(|outcome| notice(outcome, cx)),
+                )
+                .into_any_element()
     }
 }

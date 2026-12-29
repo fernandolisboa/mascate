@@ -1271,7 +1271,7 @@ impl GuidedFlowScreen {
                 fields.child(field("Chat do Telegram", &form.chat))
             })
             .child(div().text_xs().text_color(t.text2).child(destination::text(
-                "A marcação sai do nome; mude-a, os horários e o modelo dos posts em Divulgação.",
+                "A marcação sai do nome; mude-a, os horários e o modelo dos posts em Divulgação › Canais.",
                 cx,
             )))
             .children(form.outcome.as_ref().map(|outcome| notice(outcome, cx)))

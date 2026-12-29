@@ -52,6 +52,8 @@ pub struct PayoutsSection {
     /// What the owner is confirming, as they adjust it: a Payout typed in
     /// the form, or the Commissions of one a Platform reported.
     proposal: Option<PayoutProposal>,
+    /// Whether the form for a new Payout is open.
+    writing: bool,
     /// What confirming a reported Payout's Commissions did.
     covering: Option<Outcome>,
     /// The Payout asking to confirm its deletion.
@@ -86,6 +88,7 @@ impl PayoutsSection {
             amount: input("120,00", window, cx),
             currency: Currency::Brl,
             proposal: None,
+            writing: false,
             covering: None,
             deleting: None,
             busy: false,
@@ -338,6 +341,7 @@ impl PayoutsSection {
             move |affiliate| async move { affiliate.record_payout(payout, &covers).await.map(Some) },
             |this, recorded: Payout, window, cx| {
                 this.proposal = None;
+                this.writing = false;
                 this.amount
                     .update(cx, |field, cx| field.set_value("", window, cx));
                 this.form = Some(Outcome::Done(recorded_text(recorded.covers.len()).into()));
@@ -694,7 +698,27 @@ impl PayoutsSection {
                 t.frame
             })
             .bg(t.surface)
-            .child(kit::section_heading("Registrar repasse"))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .items_center()
+                    .child(kit::section_heading("Registrar repasse"))
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("close-payout")
+                            .label("Cancelar")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.writing = false;
+                                if this.typed_proposal().is_some() {
+                                    this.proposal = None;
+                                }
+                                this.form = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(div().text_sm().text_color(t.text2).child(
                 "Para plataformas que não informam repasses. O app propõe as comissões \
                  aprovadas mais antigas que cabem no valor; nada fica pago antes de você \
@@ -830,10 +854,28 @@ impl Render for PayoutsSection {
             .collect();
         v_flex()
             .gap_3()
-            .child(kit::section_heading(format!(
-                "Repasses ({})",
-                payouts.len()
-            )))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_4()
+                    .items_center()
+                    .child(kit::section_heading(format!(
+                        "Repasses ({})",
+                        payouts.len()
+                    )))
+                    .child(
+                        Button::new("open-payout")
+                            .label("Registrar repasse")
+                            .outline()
+                            .small()
+                            .disabled(self.writing)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.writing = true;
+                                this.form = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(div().text_sm().text_color(t.text2).child(
                 "O que cada plataforma repassou e as comissões que cada repasse cobre. A \
                  diferença mostra o que a plataforma reteve (negativa) ou pagou a mais. Os \
@@ -855,6 +897,12 @@ impl Render for PayoutsSection {
             })
             .children(payouts)
             .children(self.render_validated(cx))
-            .child(self.render_form(cx))
+            .map(|section| {
+                if self.writing {
+                    section.child(self.render_form(cx))
+                } else {
+                    section.children(self.form.as_ref().map(|outcome| notice(outcome, cx)))
+                }
+            })
     }
 }

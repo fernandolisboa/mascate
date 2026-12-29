@@ -66,6 +66,7 @@ use crate::sales::day_start;
 use crate::short_io;
 use crate::side_by_side::{joined, side_by_side};
 use crate::span::{SpanChanged, SpanPicker};
+use crate::work_context::WorkContext;
 
 /// The app's Commissions; absent when the database did not open.
 pub struct AppAffiliate(pub Arc<Affiliate>);
@@ -457,6 +458,42 @@ pub(crate) fn platform_field(select: &PlatformSelect, cx: &App) -> AnyElement {
     }
 }
 
+/// A tab of the screen (#264).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AffiliateTab {
+    #[default]
+    Commissions,
+    Links,
+    Programs,
+    Payouts,
+}
+
+impl AffiliateTab {
+    pub const ALL: [AffiliateTab; 4] = [
+        AffiliateTab::Commissions,
+        AffiliateTab::Links,
+        AffiliateTab::Programs,
+        AffiliateTab::Payouts,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AffiliateTab::Commissions => "Comissões",
+            AffiliateTab::Links => "Links e produtos",
+            AffiliateTab::Programs => "Programas",
+            AffiliateTab::Payouts => "Repasses",
+        }
+    }
+
+    /// The headings a text may name instead of the tab.
+    pub fn headings(self) -> &'static [&'static str] {
+        match self {
+            AffiliateTab::Links => &["Links de afiliado", "Produtos divulgados"],
+            _ => &[],
+        }
+    }
+}
+
 /// What one read of the screen brings.
 struct Snapshot {
     commissions: Vec<Commission>,
@@ -469,6 +506,9 @@ struct Snapshot {
 }
 
 pub struct AffiliateScreen {
+    tab: AffiliateTab,
+    /// Whether the form for a new Commission is open.
+    writing: bool,
     span: Entity<SpanPicker>,
     /// `None` lists every status of [`LISTED`].
     status: Option<CommissionStatus>,
@@ -591,6 +631,8 @@ impl AffiliateScreen {
             ),
         ];
         let mut screen = Self {
+            tab: AffiliateTab::default(),
+            writing: false,
             span,
             status: None,
             commissions: Vec::new(),
@@ -625,6 +667,11 @@ impl AffiliateScreen {
         };
         screen.refresh(window, cx);
         screen
+    }
+
+    pub fn open(&mut self, tab: AffiliateTab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
     }
 
     /// Reads the Commissions and the Payouts again, as when the screen
@@ -919,7 +966,17 @@ impl AffiliateScreen {
     ) -> AnyElement {
         let ids = places.iter().map(|at| self.commissions[*at].id).collect();
         list.rows(ids, px(12.), cx, move |this, row, cx| {
-            this.render_commission(&this.commissions[places[row]], cx)
+            let commission = &this.commissions[places[row]];
+            let edited = this.editing == Some(commission.id);
+            let card = this.render_commission(commission, cx);
+            if !edited {
+                return card;
+            }
+            v_flex()
+                .gap_2()
+                .child(card)
+                .child(this.render_form(cx))
+                .into_any_element()
         })
         .into_any_element()
     }
@@ -969,6 +1026,7 @@ impl AffiliateScreen {
             },
             move |this, _: Commission, window, cx| {
                 this.clear_form(window, cx);
+                this.writing = false;
                 this.form = Some(Outcome::Done(
                     match editing {
                         Some(_) => "Comissão atualizada.",
@@ -990,6 +1048,22 @@ impl AffiliateScreen {
         }
     }
 
+    /// Opens the form empty, for a new Commission.
+    fn write(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_form(window, cx);
+        self.writing = true;
+        self.deleting = None;
+        self.form = None;
+        cx.notify();
+    }
+
+    fn close_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_form(window, cx);
+        self.writing = false;
+        self.form = None;
+        cx.notify();
+    }
+
     /// Loads a manual Commission into the form to change it.
     fn edit(&mut self, id: RecordId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(commission) = self
@@ -1004,6 +1078,7 @@ impl AffiliateScreen {
         self.form = None;
         self.outcome = None;
         self.editing = Some(id);
+        self.writing = false;
         self.currency = commission.amount.currency();
         self.form_status = commission.status;
         self.platform.update(cx, |select, cx| {
@@ -1184,19 +1259,19 @@ impl AffiliateScreen {
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     )
-                    .when(self.editing.is_some(), |row| {
-                        row.child(
-                            Button::new("stop-editing-commission")
-                                .label("Descartar alterações")
-                                .ghost()
-                                .small()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.clear_form(window, cx);
-                                    this.form = None;
-                                    cx.notify();
-                                })),
-                        )
-                    }),
+                    .child(
+                        Button::new("stop-editing-commission")
+                            .label(if self.editing.is_some() {
+                                "Descartar alterações"
+                            } else {
+                                "Cancelar"
+                            })
+                            .ghost()
+                            .small()
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close_form(window, cx)),
+                            ),
+                    ),
             )
             .children(self.form.as_ref().map(|outcome| notice(outcome, cx)))
             .into_any_element()
@@ -1410,7 +1485,7 @@ fn tag_refusal(refusal: &TagRefusal) -> String {
         }
         TagRefusal::BadTag(AffiliatePlatform::Shopee) => {
             "Na Shopee, a marcação vai num subId, que aceita só letras e números (até 20), sem _ \
-             nem -. Troque a marcação deste canal em Divulgação, por exemplo canaltelegram."
+             nem -. Troque a marcação deste canal em Divulgação › Canais, por exemplo canaltelegram."
                 .into()
         }
         TagRefusal::BadTag(platform) => {
@@ -1525,7 +1600,6 @@ pub(crate) fn failure(error: &AffiliateError) -> String {
 
 impl Render for AffiliateScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = look(cx).tokens;
         let mut parts = ScreenParts::new("Afiliação");
         if affiliate(cx).is_none() {
             parts
@@ -1534,24 +1608,87 @@ impl Render for AffiliateScreen {
             return layout::screen(parts, cx);
         }
         let context = preferences::work_context(cx);
-        parts.actions.push(self.span.clone().into_any_element());
-        if self
-            .synced
-            .iter()
-            .any(|(platform, _)| context.shows_platform(*platform))
-        {
-            parts.actions.push(self.sync_button(cx));
-            parts.notices.push(self.synced_when(cx));
+        // The period and the Sync are about the money, not the links or the
+        // rules.
+        if matches!(self.tab, AffiliateTab::Commissions | AffiliateTab::Payouts) {
+            parts.actions.push(self.span.clone().into_any_element());
+            if self
+                .synced
+                .iter()
+                .any(|(platform, _)| context.shows_platform(*platform))
+            {
+                parts.actions.push(self.sync_button(cx));
+                parts.notices.push(self.synced_when(cx));
+            }
+            parts.notices.extend(self.sync_failures(cx));
+            parts.notices.extend(
+                self.sync_outcome
+                    .as_ref()
+                    .map(|outcome| notice(outcome, cx)),
+            );
         }
-        parts.notices.extend(self.sync_failures(cx));
-        parts.notices.extend(
-            self.sync_outcome
-                .as_ref()
-                .map(|outcome| notice(outcome, cx)),
-        );
         parts
             .notices
             .extend(self.outcome.as_ref().map(|outcome| notice(outcome, cx)));
+        let screen = cx.entity();
+        parts.content.push(
+            kit::tab_bar(
+                "affiliate-tabs",
+                AffiliateTab::ALL.map(AffiliateTab::name),
+                AffiliateTab::ALL
+                    .iter()
+                    .position(|tab| *tab == self.tab)
+                    .unwrap_or(0),
+                move |index, _, cx| {
+                    screen.update(cx, |this, cx| {
+                        if let Some(tab) = AffiliateTab::ALL.get(index) {
+                            this.open(*tab, cx);
+                        }
+                    })
+                },
+            )
+            .into_any_element(),
+        );
+        match self.tab {
+            AffiliateTab::Commissions => self.push_commissions(&mut parts, context, cx),
+            AffiliateTab::Links => {
+                parts.content.push(self.links.clone().into_any_element());
+                parts
+                    .content
+                    .push(self.affiliate_links.clone().into_any_element());
+            }
+            AffiliateTab::Programs => parts.content.push(self.rules.clone().into_any_element()),
+            AffiliateTab::Payouts => parts.content.push(self.payouts.clone().into_any_element()),
+        }
+        layout::screen(parts, cx)
+    }
+}
+
+impl AffiliateScreen {
+    fn push_commissions(
+        &self,
+        parts: &mut ScreenParts,
+        context: WorkContext,
+        cx: &mut Context<Self>,
+    ) {
+        let t = look(cx).tokens;
+        let open = self.writing || self.editing.is_some();
+        parts.actions.push(
+            Button::new("write-commission")
+                .label("Lançar comissão")
+                .outline()
+                .small()
+                .disabled(self.writing)
+                .on_click(cx.listener(|this, _, window, cx| this.write(window, cx)))
+                .into_any_element(),
+        );
+        if self.writing {
+            parts.content.push(self.render_form(cx));
+        } else if !open {
+            parts
+                .notices
+                .extend(self.form.as_ref().map(|outcome| notice(outcome, cx)));
+        }
         parts.content.push(self.joins.clone().into_any_element());
         parts
             .content
@@ -1595,18 +1732,10 @@ impl Render for AffiliateScreen {
              então não contam como estorno nem entram nos totais.",
             cx,
         ));
-        parts.content.push(self.links.clone().into_any_element());
-        parts
-            .content
-            .push(self.affiliate_links.clone().into_any_element());
-        parts.content.push(self.rules.clone().into_any_element());
         parts.content.push(self.panels.clone().into_any_element());
         if context.shows_platform(AffiliatePlatform::Amazon) {
             parts.content.push(self.import.clone().into_any_element());
         }
-        parts.content.push(self.render_form(cx));
-        parts.content.push(self.payouts.clone().into_any_element());
-        layout::screen(parts, cx)
     }
 }
 

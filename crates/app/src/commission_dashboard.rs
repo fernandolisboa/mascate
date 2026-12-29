@@ -322,7 +322,7 @@ impl CommissionDashboard {
             .child(div().text_xs().text_color(t.text2).child(destination::text(
                 "Ganho soma as comissões aprovadas e pagas; os estornos ficam fora dele e as \
                  vendas canceladas não entram em nada. Lucro é o ganho menos o gasto com \
-                 divulgação lançado em Divulgação para os mesmos dias, e ROAS é o ganho dividido \
+                 divulgação lançado em Divulgação › Gastos para os mesmos dias, e ROAS é o ganho dividido \
                  pelo gasto. Cada moeda soma à parte, sem conversão.",
                 cx,
             )))
