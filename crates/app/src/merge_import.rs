@@ -65,13 +65,15 @@ pub(crate) async fn merge(
         .collect();
     match catalog.follow_merge(&before).await {
         Ok(folders) => applied.follow_ups.extend(folders),
-        Err(error) => eprintln!("could not bring the Product folders in line: {error}"),
+        Err(error) => {
+            mascate_platform::log_error!("could not bring the Product folders in line: {error}")
+        }
     }
     if let Err(error) = merge_import
         .save_follow_ups(applied.id, &applied.follow_ups)
         .await
     {
-        eprintln!("could not save what is left after the merge: {error}");
+        mascate_platform::log_error!("could not save what is left after the merge: {error}");
     }
     Ok(Some(applied))
 }

@@ -220,6 +220,13 @@ async fn panel_outcomes(affiliate: &Affiliate, panels: &Panels, flags: &Flags) -
 
 /// Tells the screen and the income Reminder that a Sync ran.
 pub fn finished(round: SyncRound, cx: &mut App) {
+    for error in round
+        .outcomes
+        .iter()
+        .filter_map(|sync| sync.result.as_ref().err())
+    {
+        mascate_platform::log_error!("could not sync the Commissions: {error}");
+    }
     if let Some(Err(AffiliateError::Platform(PlatformError::Expired))) = &round.clicks {
         short_io::expired(cx);
     }
@@ -325,7 +332,9 @@ pub(crate) async fn raised_reminders(affiliate: Option<Arc<Affiliate>>) -> Vec<&
         return Vec::new();
     };
     affiliate.raised_reminders().await.unwrap_or_else(|error| {
-        eprintln!("could not check the Commissions for the income Reminder: {error}");
+        mascate_platform::log_error!(
+            "could not check the Commissions for the income Reminder: {error}"
+        );
         Vec::new()
     })
 }

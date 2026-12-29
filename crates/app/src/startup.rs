@@ -224,12 +224,12 @@ pub fn prepare() -> Outcome {
         let ready = async {
             let appearance = load_appearance(&database).await.unwrap_or_else(|error| {
                 // A look that cannot be read is no reason to give up the database.
-                eprintln!("could not read the saved appearance: {error}");
+                mascate_platform::log_error!("could not read the saved appearance: {error}");
                 Appearance::default()
             });
             let work_context = load_work_context(&database).await.unwrap_or_else(|error| {
                 // Nor is a context that cannot be read: the app opens in All.
-                eprintln!("could not read the saved Work Context: {error}");
+                mascate_platform::log_error!("could not read the saved Work Context: {error}");
                 None
             });
             let work_context = WorkContext::from_code_or_default(work_context.as_deref());
@@ -399,7 +399,7 @@ pub fn prepare() -> Outcome {
             let update_settings = load_update_settings(&database).await?;
             let merged = merge_import.open_unopened().await.unwrap_or_else(|error| {
                 // A report that cannot be read is no reason to give up the database.
-                eprintln!("could not read the last Merge Import: {error}");
+                mascate_platform::log_error!("could not read the last Merge Import: {error}");
                 None
             });
             Ok::<_, Box<dyn std::error::Error>>(Started {

@@ -134,7 +134,7 @@ pub fn finished(outcome: &Result<Option<Round>, String>, cx: &mut App) {
             notify_arrived(&round.synced.arrived, &round.names, cx);
         }
         Ok(None) => {}
-        Err(error) => eprintln!("could not sync the reputation: {error}"),
+        Err(error) => mascate_platform::log_error!("could not sync the reputation: {error}"),
     }
     cx.default_global::<ReputationSyncs>().finished += 1;
 }

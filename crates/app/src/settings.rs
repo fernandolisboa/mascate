@@ -1,7 +1,7 @@
 //! Settings screen, one tab at a time: Connections (#5); selling, with
 //! prices and margins (#19), Listing Copy, the order of the Sales Channels,
 //! Orders and Finance; the Restricted Features (#7); Backup (#6); Updates
-//! (#8); and Appearance, which picks the layout (#41) and the interface
+//! (#8); the error log (#252); and Appearance, which picks the layout (#41) and the interface
 //! theme (#39). A later setting joins the tab of the work it changes.
 
 use gpui_kit::assets::IconName;
@@ -20,6 +20,7 @@ use crate::ad_campaigns::AdsSettingsSection;
 use crate::appearance::{self, color, look};
 use crate::backups::BackupSection;
 use crate::connections::{ConnectionsSection, connection_name};
+use crate::error_log::ErrorLogSection;
 use crate::finance::FinanceSection;
 use crate::kit;
 use crate::layout;
@@ -116,6 +117,7 @@ enum Section {
     Restricted,
     Backup,
     Updates,
+    ErrorLog,
     Appearance,
 }
 
@@ -132,6 +134,7 @@ impl Section {
             Section::Restricted => "Funcionalidades restritas",
             Section::Backup => "Backup",
             Section::Updates => "Atualizações",
+            Section::ErrorLog => "Registro de erros",
             Section::Appearance => "Aparência",
         }
     }
@@ -147,16 +150,18 @@ enum SettingsTab {
     Restricted,
     Backup,
     Updates,
+    ErrorLog,
     Appearance,
 }
 
 impl SettingsTab {
-    const ALL: [SettingsTab; 6] = [
+    const ALL: [SettingsTab; 7] = [
         SettingsTab::Connections,
         SettingsTab::Selling,
         SettingsTab::Restricted,
         SettingsTab::Backup,
         SettingsTab::Updates,
+        SettingsTab::ErrorLog,
         SettingsTab::Appearance,
     ];
 
@@ -181,6 +186,7 @@ impl SettingsTab {
             SettingsTab::Restricted => &[Section::Restricted],
             SettingsTab::Backup => &[Section::Backup],
             SettingsTab::Updates => &[Section::Updates],
+            SettingsTab::ErrorLog => &[Section::ErrorLog],
             SettingsTab::Appearance => &[Section::Appearance],
         }
     }
@@ -204,6 +210,7 @@ pub struct SettingsScreen {
     restricted: Entity<RestrictedFeaturesSection>,
     backup: Entity<BackupSection>,
     updates: Entity<UpdatesSection>,
+    error_log: Entity<ErrorLogSection>,
     /// The light and dark slots of "follow the system", kept while a fixed
     /// theme is on so following again restores them.
     follow_pair: (UiTheme, UiTheme),
@@ -257,6 +264,7 @@ impl SettingsScreen {
             restricted: cx.new(RestrictedFeaturesSection::new),
             backup: cx.new(|cx| BackupSection::new(window, cx)),
             updates: cx.new(UpdatesSection::new),
+            error_log: cx.new(|_| ErrorLogSection::default()),
             follow_pair,
             light_theme,
             dark_theme,
@@ -713,6 +721,7 @@ impl Render for SettingsScreen {
                 Section::Restricted => self.restricted.clone().into_any_element(),
                 Section::Backup => self.backup.clone().into_any_element(),
                 Section::Updates => self.updates.clone().into_any_element(),
+                Section::ErrorLog => self.error_log.clone().into_any_element(),
                 Section::Appearance => self.render_appearance(cx),
             };
             parts.content.push(
@@ -733,7 +742,7 @@ impl Render for SettingsScreen {
 mod tests {
     use super::*;
 
-    const EVERY_SECTION: [Section; 11] = [
+    const EVERY_SECTION: [Section; 12] = [
         Section::Connections,
         Section::Pricing,
         Section::Ads,
@@ -744,6 +753,7 @@ mod tests {
         Section::Restricted,
         Section::Backup,
         Section::Updates,
+        Section::ErrorLog,
         Section::Appearance,
     ];
 

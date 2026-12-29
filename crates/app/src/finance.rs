@@ -85,7 +85,7 @@ pub(crate) async fn raised_reminders(sources: Option<VolumeSources>) -> Vec<&'st
         Ok(check) if check.passed() => vec![SALES_VOLUME.key],
         Ok(_) => Vec::new(),
         Err(error) => {
-            eprintln!("could not check the sales volume: {error}");
+            mascate_platform::log_error!("could not check the sales volume: {error}");
             Vec::new()
         }
     }

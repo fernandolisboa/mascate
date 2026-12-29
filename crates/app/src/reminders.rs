@@ -134,13 +134,17 @@ impl RemindersArea {
                 // A failure raises nothing.
                 match posts.raised_reminders().await {
                     Ok(keys) => raised.extend(keys),
-                    Err(error) => eprintln!("could not check the posts for the Reminder: {error}"),
+                    Err(error) => mascate_platform::log_error!(
+                        "could not check the posts for the Reminder: {error}"
+                    ),
                 }
             }
             if let Some(sales) = sales {
                 match sales.raised_reminders().await {
                     Ok(keys) => raised.extend(keys),
-                    Err(error) => eprintln!("could not check the Orders for the Reminder: {error}"),
+                    Err(error) => mascate_platform::log_error!(
+                        "could not check the Orders for the Reminder: {error}"
+                    ),
                 }
             }
             if let Some(connections) = connections {

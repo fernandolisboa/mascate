@@ -147,7 +147,9 @@ impl Reach {
         for channel in &connected {
             match ranking.connected(channel.kind()).await {
                 Ok(ranked) => order = ranked,
-                Err(error) => eprintln!("could not rank the Sales Channels: {error}"),
+                Err(error) => {
+                    mascate_platform::log_error!("could not rank the Sales Channels: {error}")
+                }
             }
         }
         connected.sort_by_key(|channel| {

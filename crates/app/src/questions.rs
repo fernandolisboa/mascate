@@ -164,7 +164,7 @@ pub fn finished(outcome: &Result<Option<Round>, String>, cx: &mut App) {
         notify_arrived(&round.synced.arrived, &round.names, cx);
     }
     if let Err(error) = outcome {
-        eprintln!("could not sync the questions: {error}");
+        mascate_platform::log_error!("could not sync the questions: {error}");
     }
     cx.default_global::<QuestionSyncs>().finished += 1;
 }

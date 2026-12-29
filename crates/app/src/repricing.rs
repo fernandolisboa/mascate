@@ -120,7 +120,7 @@ pub async fn round(
 
 pub fn finished(outcome: &RepricingOutcome) {
     for failure in &outcome.failures {
-        eprintln!("automatic repricing: {failure}");
+        mascate_platform::log_error!("automatic repricing: {failure}");
     }
 }
 

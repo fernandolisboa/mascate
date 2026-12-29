@@ -185,7 +185,7 @@ pub fn sync_now(cx: &mut App, forced: bool) -> Option<Task<Result<Option<Promoti
 /// Tells the screen a Sync ran.
 pub fn finished(outcome: &Result<Option<PromotionSync>, String>, cx: &mut App) {
     if let Err(error) = outcome {
-        eprintln!("could not sync the promotions: {error}");
+        mascate_platform::log_error!("could not sync the promotions: {error}");
     }
     cx.default_global::<PromotionSyncs>().finished += 1;
 }

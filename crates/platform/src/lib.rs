@@ -6,6 +6,7 @@
 mod appearance;
 mod backups;
 mod database;
+mod error_log;
 mod flags;
 mod http;
 mod in_flight;
@@ -16,6 +17,7 @@ mod registry;
 mod releases;
 mod reminders;
 mod secrets;
+mod single_instance;
 mod single_row;
 mod stored_row;
 mod stored_time;
@@ -38,6 +40,7 @@ pub use backups::{
 pub use database::{
     Connection, Database, DatabaseError, default_database_path, default_owner_folder,
 };
+pub use error_log::{ErrorLog, error_log_file, report_error, start_error_log};
 pub use flags::{
     ConfirmedTurnOn, Flag, FlagChange, FlagError, FlagKind, FlagStatus, Flags, Phase,
     TurnOnRequest, system_user,
@@ -62,6 +65,7 @@ pub use secrets::{
     Build, Environment, Secret, SecretStore, SecretStoreError, process_environment,
     secret_store_for,
 };
+pub use single_instance::{Claim, Instance, claim_instance};
 pub use single_row::{load as load_single_row, save as save_single_row};
 pub use stored_row::{StoredRow, StoredValueError};
 pub use stored_time::{read_stored, stored};

@@ -66,8 +66,11 @@ pub fn start_daily(cx: &App) {
         .spawn(async move {
             loop {
                 let outcome = backups.back_up_if_due().await;
-                *failure.lock().unwrap_or_else(PoisonError::into_inner) =
-                    outcome.err().map(backup_failed);
+                let failed = outcome.err().map(backup_failed);
+                if let Some(error) = &failed {
+                    mascate_platform::log_error!("{error}");
+                }
+                *failure.lock().unwrap_or_else(PoisonError::into_inner) = failed;
                 executor.timer(DAILY_CHECK).await;
             }
         })
