@@ -456,7 +456,7 @@ impl QualityScreen {
                                     .gap_x_2()
                                     .text_xs()
                                     .text_color(t.text2)
-                                    .child(facts.join(" · "))
+                                    .child(div().max_w_full().child(facts.join(" · ")))
                                     .children(listed.link.clone().map(|link| {
                                         kit::external_link(
                                             format!("open-{index}"),

@@ -42,9 +42,7 @@ use crate::preferences;
 use crate::pricing;
 use crate::reputation::reputation;
 use crate::sales_channels;
-use crate::table::{
-    action_cell, margin_cell, money_cell, row_name, table_heading, table_row, with_figures,
-};
+use crate::table::{action_cell, money_cell, row_name, table_heading, table_row, with_figures};
 
 use list::SaleSituation;
 
@@ -52,6 +50,8 @@ use list::SaleSituation;
 const LEAST_SALE: f32 = 340.;
 /// The least room for a Product's or campaign's name beside its figures.
 const LEAST_NAME: f32 = 200.;
+/// Room for "equilíbrio desconhecido".
+const VERDICT_WIDTH: f32 = 190.;
 /// Room for "Pausar anúncio".
 const PAUSE_WIDTH: f32 = 140.;
 
@@ -517,7 +517,7 @@ impl SalesScreen {
                 money_cell("Vendas atribuídas"),
                 money_cell("ROAS real"),
                 money_cell("ROAS de equilíbrio"),
-                margin_cell(),
+                action_cell(VERDICT_WIDTH),
             ]
             .into_iter()
             .chain(pausing.then(|| action_cell(PAUSE_WIDTH))),
@@ -649,10 +649,7 @@ fn product_row(row: &ProductRoas, pause: Option<Div>, t: &Tokens, cx: &App) -> A
                 row.break_even
                     .map_or_else(|| "–".to_owned(), |least| least.to_pt_br()),
             ),
-            margin_cell()
-                .flex()
-                .justify_end()
-                .child(kit::tag(verdict, ink, cx)),
+            action_cell(VERDICT_WIDTH).child(kit::tag(verdict, ink, cx)),
         ]
         .into_iter()
         .chain(pause),

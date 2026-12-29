@@ -23,6 +23,7 @@ use crate::failures;
 /// The engine every crawler shares, so turns, memory and breakers hold per
 /// host, the sites Ofertas can search with it and where the Hotmart
 /// vitrine is.
+#[derive(Clone)]
 pub struct AppCrawlers {
     pub engine: Arc<Crawler>,
     pub sites: Vec<CrawledSite>,

@@ -29,7 +29,11 @@ use crate::background::{self, BackgroundFailures};
 use crate::credential_guides::guide;
 use crate::failures;
 use crate::kit;
+use crate::table::scaled;
 use crate::{instagram, magalu, mercado_livre, pinterest, shopee_seller};
+
+/// The least a field takes, with room for its hint.
+const LEAST_FIELD: f32 = 252.;
 
 /// Where a Platform's authorization page sends the browser back. The app has
 /// no address of its own, so the owner copies the one the browser lands on,
@@ -199,9 +203,9 @@ impl BrowserLogin {
 
     fn placeholder(self) -> &'static str {
         match self {
-            Self::MercadoLivre => "https://github.com/fernandolisboa?code=TG-…&state=mascate",
-            Self::Shopee => "https://github.com/fernandolisboa?code=…&shop_id=…",
-            Self::Magalu => "https://github.com/fernandolisboa?code=…",
+            Self::MercadoLivre => "https://github.com/…?code=…",
+            Self::Shopee => "https://github.com/…?code=…",
+            Self::Magalu => "https://github.com/…?code=…",
             Self::Pinterest => "http://localhost/?code=…",
         }
     }
@@ -416,7 +420,7 @@ impl ConnectionsSection {
         let card = &mut self.cards[index];
         for ((_, input), &stored) in card.inputs.iter().zip(&snapshot.stored) {
             let placeholder = if stored {
-                "Salva no cofre. Cole outra para trocar."
+                "Salva. Cole para trocar."
             } else {
                 "Cole aqui"
             };
@@ -694,7 +698,7 @@ impl ConnectionsSection {
             }
             v_flex()
                 .gap_1()
-                .min_w(gpui_kit::px(220.))
+                .min_w(scaled(LEAST_FIELD))
                 .flex_1()
                 .child(
                     h_flex()
@@ -877,7 +881,7 @@ impl ConnectionsSection {
                         .child(
                             div()
                                 .flex_1()
-                                .min_w(px(220.))
+                                .min_w(scaled(LEAST_FIELD))
                                 .child(Input::new(landing).small().disabled(card.busy)),
                         )
                         .child(

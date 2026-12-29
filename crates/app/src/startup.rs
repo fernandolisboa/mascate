@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod sample_database;
+pub mod sample_database;
 #[cfg(test)]
 mod tests;
 
@@ -165,9 +165,13 @@ pub fn this_version() -> Version {
 /// What finds and installs newer versions of this copy of the app; `None`
 /// when the OS reports no data folder to keep downloads in.
 pub fn updater() -> Option<Updater> {
-    let data = default_database_path()?.parent()?.to_path_buf();
+    Some(updater_in(default_database_path()?.parent()?))
+}
+
+/// [`updater`], with its downloads under `data`.
+pub fn updater_in(data: &Path) -> Updater {
     let installation = Installation::detect();
-    Some(Updater::new(
+    Updater::new(
         ReleaseChannel::github(
             &format!("Mascate/{}", env!("CARGO_PKG_VERSION")),
             installation.target(),
@@ -176,7 +180,7 @@ pub fn updater() -> Option<Updater> {
         installation,
         data.join("updates"),
         MODULE_MIGRATIONS,
-    ))
+    )
 }
 
 /// Swaps in a staged restore, creates the database on first run, brings its
@@ -187,16 +191,7 @@ pub fn updater() -> Option<Updater> {
 pub fn prepare() -> Outcome {
     let path = default_database_path()
         .ok_or_else(|| Problem::new("Não encontrei a pasta de dados do usuário.", None))?;
-    let mut restore = match apply_staged_restore(&path) {
-        Ok(true) => Some(Ok(())),
-        Ok(false) => None,
-        // The swap puts the current database back when it fails.
-        Err(error) => Some(Err(failures::technical(
-            "Não consegui restaurar o Backup escolhido; o banco continua o de antes",
-            &error,
-        ))),
-    };
-    let backup_folder = default_backup_folder()
+    let backups = default_backup_folder()
         .or_else(|| path.parent().map(|data| data.join("backups")))
         .ok_or_else(|| Problem::new("Não encontrei uma pasta para os Backups.", Some(&path)))?;
     let product_files = default_owner_folder("produtos")
@@ -207,6 +202,21 @@ pub fn prepare() -> Outcome {
                 Some(&path),
             )
         })?;
+    prepare_in(path, backups, product_files)
+}
+
+/// [`prepare`], with the database, the Backups and the Products' files
+/// where they are told to be.
+pub fn prepare_in(path: PathBuf, backup_folder: PathBuf, product_files: PathBuf) -> Outcome {
+    let mut restore = match apply_staged_restore(&path) {
+        Ok(true) => Some(Ok(())),
+        Ok(false) => None,
+        // The swap puts the current database back when it fails.
+        Err(error) => Some(Err(failures::technical(
+            "Não consegui restaurar o Backup escolhido; o banco continua o de antes",
+            &error,
+        ))),
+    };
     block_on(async {
         let opened = match open(&path, &backup_folder).await {
             Err(error) if matches!(restore, Some(Ok(()))) => {

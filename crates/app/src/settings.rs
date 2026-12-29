@@ -148,6 +148,8 @@ fn shortcut_list(cx: &App) -> Div {
 
 /// The narrowest window where every tab fits at its usual size.
 const ROOMY_TABS: Pixels = px(1040.);
+/// The narrowest window where every tab fits at the smallest size.
+const TIGHT_TABS: Pixels = px(940.);
 
 /// A part of the settings, with its own heading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -720,7 +722,7 @@ impl SettingsScreen {
         keyboard::stop(
             v_flex()
                 .id(("theme-card", theme as usize))
-                .w(px(186.))
+                .w(scaled(186.))
                 .overflow_hidden()
                 .rounded(t.radius_lg)
                 .border(t.border_width)
@@ -820,6 +822,8 @@ impl Render for SettingsScreen {
             .position(|tab| *tab == self.tab)
             .unwrap_or(0);
         let screen = cx.entity();
+        // How wide the window is for the size of the text in it.
+        let room = window.viewport_size().width / text_scale(look(cx).text_size);
         parts.content.push(
             kit::tab_bar(
                 "settings-tabs",
@@ -835,10 +839,9 @@ impl Render for SettingsScreen {
                 },
                 cx,
             )
-            .when(
-                window.viewport_size().width < ROOMY_TABS * text_scale(look(cx).text_size),
-                |tabs| tabs.xsmall(),
-            )
+            .when(room < ROOMY_TABS, |tabs| tabs.xsmall())
+            // The tabs past the edge are in the menu beside them.
+            .when(room < TIGHT_TABS, |tabs| tabs.menu(true))
             .into_any_element(),
         );
         let heads = self.tab.heads_sections();
