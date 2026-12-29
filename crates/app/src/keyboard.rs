@@ -296,7 +296,8 @@ impl Element for TextStops {
         let stops = stops.into_iter().enumerate().filter_map(|(at, words)| {
             let from = self.layout.position_for_index(words.range.start)?;
             let to = self.layout.position_for_index(words.range.end)?;
-            let place = words_place(bounds, from, to, line);
+            // The ring goes around the letters, not over them.
+            let place = words_place(bounds, from, to, line).dilate(RING);
             let press = words.press;
             let mut stop = stop(
                 div()
