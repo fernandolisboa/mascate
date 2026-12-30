@@ -18,7 +18,7 @@ use crate::affiliate::{self, affiliate};
 use crate::appearance::{Tokens, look};
 use crate::commission_dashboard::{money_text, pause_text, profit_ink, roas_text};
 use crate::destination;
-use crate::kit::{self, figure};
+use crate::kit::{self, LongText as _, figure};
 use crate::preferences;
 use crate::promotion_spends::{self, promotion_spends};
 use crate::table::table_row;
@@ -268,12 +268,7 @@ impl GuidedFlowScreen {
                     .flex_1()
                     .min_w_0()
                     .gap_0p5()
-                    .child(
-                        div()
-                            .font_medium()
-                            .truncate()
-                            .child(format!("Canal {name}")),
-                    )
+                    .child(div().font_medium().wrapped().child(format!("Canal {name}")))
                     .child(div().text_xs().text_color(t.text2).child(format!(
                         "Gasto {} · ganho {} · lucro {} · ROAS {}",
                         group.spent.to_pt_br(),

@@ -33,10 +33,10 @@ pub(crate) fn post_failure(error: &PostError) -> String {
                                      Instagram saem pelo app; para os outros canais, copie o \
                                      texto."
             .into(),
-        PostError::NoChat => "Informe o chat do canal do Telegram em Canais de divulgação, em \
+        PostError::NoChat => "Informe o chat do canal do Telegram em Divulgação › Canais, em \
                               Editar, para publicar por ele."
             .into(),
-        PostError::NoBoard => "Escolha a pasta do canal do Pinterest em Canais de divulgação, \
+        PostError::NoBoard => "Escolha a pasta do canal do Pinterest em Divulgação › Canais, \
                                em Pasta, para publicar nele."
             .into(),
         PostError::WrongStatus(PostStatus::Sent) => "Esse post já foi publicado.".into(),
@@ -60,8 +60,8 @@ pub(crate) fn post_failure(error: &PostError) -> String {
             "Outro post deste canal já está agendado nesse horário: escolha outro.".into()
         }
         PostError::NoPostingTimes => "Este canal não tem horários de publicação: escolha dia e \
-                                      hora, ou defina os horários do canal em Canais de \
-                                      divulgação."
+                                      hora, ou defina os horários do canal em Divulgação › \
+                                      Canais."
             .into(),
         PostError::FateUnread(why) => failures::technical("Não consegui conferir o post", why),
         PostError::Unreadable(_) | PostError::Sql(_) => {
@@ -84,7 +84,7 @@ pub(super) fn pitch_failure(error: &PitchError) -> String {
     match error {
         PitchError::NoPitchLine => format!(
             "O modelo deste canal não tem {POST_PITCH}. Ponha {POST_PITCH} numa linha do modelo, \
-             em Canais de divulgação, para a IA escrever a chamada."
+             em Divulgação › Canais, para a IA escrever a chamada."
         ),
         PitchError::Writer(error) => writer_failure(error),
         PitchError::Rejected(problems) => format!(

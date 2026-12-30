@@ -12,7 +12,7 @@ use mascate_marketing::UpcomingEvent;
 use crate::appearance::look;
 use crate::attention::{Fold, counted, heading};
 use crate::controls::Button;
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::sales_events::{EventChanges, days_away_text, event_date_text, failure, sales_events};
 
 /// The owner asked to see the calendar.
@@ -112,12 +112,7 @@ impl EventAlertsArea {
                     .flex_1()
                     .min_w_0()
                     .text_sm()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_medium()
-                            .child(near.event.name.clone()),
-                    )
+                    .child(div().wrapped().font_medium().child(near.event.name.clone()))
                     .child(div().text_color(t.text2).child(event_date_text(near.date)))
                     .when(!near.event.notes.is_empty(), |cell| {
                         cell.child(div().child(near.event.notes.clone()))

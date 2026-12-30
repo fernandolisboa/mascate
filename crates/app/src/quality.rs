@@ -30,7 +30,7 @@ use crate::controls::Button;
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{ChannelLine, Outcome, channel_report, notice};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::long_list::LongList;
@@ -443,7 +443,7 @@ impl QualityScreen {
                                         div()
                                             .min_w_0()
                                             .font_medium()
-                                            .truncate()
+                                            .wrapped()
                                             .child(listed.title.clone()),
                                     )
                                     .when(several, |line| {

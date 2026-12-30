@@ -22,7 +22,7 @@ use crate::controls::{Button, Input};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, day_text, input, notice, parse_day};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::post_queue::short_weekday;
 use crate::table::{scaled, table_row};
 
@@ -562,7 +562,7 @@ impl CalendarSection {
                 v_flex()
                     .flex_1()
                     .min_w(px(220.))
-                    .child(div().font_medium().truncate().child(event.name.clone()))
+                    .child(div().font_medium().wrapped().child(event.name.clone()))
                     .child(div().text_xs().text_color(t.text2).child(detail))
                     .when(!event.notes.is_empty(), |cell| {
                         cell.child(div().text_xs().child(event.notes.clone()))

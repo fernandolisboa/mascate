@@ -239,6 +239,17 @@ pub fn external_link(
     keyboard::stop(link)
 }
 
+/// A name or a title, which may be as long as a Platform allows.
+pub(crate) trait LongText: Styled + Sized {
+    /// Wraps it instead of cutting it at the end of its line; past the third
+    /// line, "…" says there is more.
+    fn wrapped(self) -> Self {
+        self.overflow_hidden().line_clamp(3).text_ellipsis()
+    }
+}
+
+impl<E: Styled> LongText for E {}
+
 /// The address of a page on the web, cut where the room ends, which opens
 /// it in the system browser.
 pub fn web_address(id: impl Into<ElementId>, url: impl Into<SharedString>, cx: &App) -> Stop {

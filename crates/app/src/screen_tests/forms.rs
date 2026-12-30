@@ -372,3 +372,35 @@ fn what_the_channel_says_shows_to_its_end() {
     assert!(says(&promotions, "até 30/11/2026"), "{promotions:#?}");
     assert!(says(&draft, "microfone"), "{draft:#?}");
 }
+
+/// Names as long as a Platform's titles, in the list of a picker and in the
+/// closed picker after it is chosen.
+#[test]
+fn a_long_product_name_shows_to_its_end_in_a_picker() {
+    let name = "Garrafa térmica de aço inoxidável com parede dupla a vácuo, tampa rosqueável, \
+                alça de silicone e infusor removível, 1 litro, zabumba";
+    for (text_size, width) in [
+        (TextSize::Standard, window_size::FIRST.width),
+        (TextSize::Larger, window_size::LEAST.width),
+    ] {
+        let mut app = Running::open(LayoutId::Workspace, text_size, size(width, TALL));
+        app.app.update(|cx| {
+            let catalog = catalog::catalog(cx).unwrap();
+            block_on(catalog.add_product(name, "LONGO-001")).unwrap();
+        });
+
+        app.show(&Destination::Place(Place::Purchases));
+        app.click("Nova ordem de compra", 0);
+        let list = app.click("Escolha o produto", 0);
+        let picked = app.click("LONGO-001", 0);
+
+        for painted in [list, picked] {
+            let lines = painted.lines();
+            assert!(
+                lines.iter().any(|line| line.contains("zabumba")),
+                "{text_size:?}: {lines:#?}"
+            );
+            assert_eq!(painted.cut(), Vec::<String>::new(), "{text_size:?}");
+        }
+    }
+}

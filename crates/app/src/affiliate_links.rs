@@ -35,6 +35,7 @@ use crate::controls::{Button, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::offer_posts::StartPost;
 use crate::preferences;
 use crate::promotion_channels::{self, ChannelChanges, promotion_channels};
@@ -656,7 +657,7 @@ impl AffiliateLinksSection {
                 v_flex()
                     .flex_1()
                     .min_w(px(260.))
-                    .child(div().font_medium().truncate().child(format!(
+                    .child(div().font_medium().wrapped().child(format!(
                         "{} · {}",
                         link.product,
                         self.channel_name(link.channel)
@@ -665,14 +666,14 @@ impl AffiliateLinksSection {
                         div()
                             .text_xs()
                             .text_color(t.text2)
-                            .truncate()
+                            .wrapped()
                             .child(link.tagged.clone()),
                     )
                     .children(link.short.as_ref().map(|short| {
                         div()
                             .text_xs()
                             .text_color(t.accent_text)
-                            .truncate()
+                            .wrapped()
                             .child(format!("curto: {short}"))
                     })),
             )
@@ -989,7 +990,7 @@ impl AffiliateLinksSection {
                         v_flex()
                             .flex_1()
                             .min_w(px(220.))
-                            .child(div().font_medium().truncate().child(program.name.clone()))
+                            .child(div().font_medium().wrapped().child(program.name.clone()))
                             .child(div().text_xs().text_color(t.text2).child(format!(
                                 "{}{}",
                                 waiting_prefix(program.provisional),
@@ -1044,7 +1045,7 @@ impl AffiliateLinksSection {
                 v_flex()
                     .flex_1()
                     .min_w(px(220.))
-                    .child(div().font_medium().truncate().child(program.name.clone()))
+                    .child(div().font_medium().wrapped().child(program.name.clone()))
                     .child(
                         div()
                             .text_xs()

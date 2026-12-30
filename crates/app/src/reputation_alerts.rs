@@ -15,7 +15,7 @@ use crate::appearance::look;
 use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::controls::Button;
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::listings::{self, listings};
 use crate::reputation::{
     ReputationSyncs, failure, reputation, review_line, stars_text, unlocked_title,
@@ -196,7 +196,7 @@ impl Render for ReputationAlertsArea {
                             .flex_1()
                             .min_w_0()
                             .text_sm()
-                            .child(div().truncate().font_medium().child(format!(
+                            .child(div().wrapped().font_medium().child(format!(
                                 "“{}”",
                                 review_line(&low.review.title, &low.review.text)
                             )))

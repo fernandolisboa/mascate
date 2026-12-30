@@ -23,11 +23,13 @@ use rust_decimal::Decimal;
 
 use crate::appearance::{Tokens, look};
 use crate::catalog::{self, NO_DATABASE, day, product_choice};
-use crate::controls::{Button, Input, Select};
+use crate::controls::{Button, Input};
 use crate::destination;
 use crate::failures;
-use crate::forms::{Choice, Outcome, Picker, input, notice, parse_day, picker, refill};
-use crate::kit::{self, Framed as _};
+use crate::forms::{
+    Choice, Outcome, Picker, input, notice, parse_day, picker, record_select, record_slot, refill,
+};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::orders;
@@ -265,10 +267,7 @@ impl PurchasesScreen {
     ) {
         let supplier_choices = suppliers
             .iter()
-            .map(|supplier| Choice {
-                id: supplier.id,
-                title: supplier.name.clone().into(),
-            })
+            .map(|supplier| Choice::new(supplier.id, supplier.name.clone()))
             .collect();
         refill(&self.supplier, supplier_choices, window, cx);
         refill(
@@ -713,7 +712,7 @@ impl PurchasesScreen {
                     .border_b(t.border_width)
                     .border_color(t.border)
                     .child(kit::tag(sku, t.accent_text, cx))
-                    .child(div().flex_1().min_w_0().truncate().text_sm().child(name))
+                    .child(div().flex_1().min_w_0().wrapped().text_sm().child(name))
                     .child(div().text_sm().child(format!(
                         "{} × {} = {}",
                         line.quantity,
@@ -775,7 +774,7 @@ impl PurchasesScreen {
                     .child(
                         div().w(scaled(260.)).child(field(
                             "Fornecedor",
-                            Select::new(&self.supplier)
+                            record_select(&self.supplier)
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Escolha o fornecedor")
@@ -820,9 +819,9 @@ impl PurchasesScreen {
                     .gap_3()
                     .items_end()
                     .child(
-                        div().w(scaled(300.)).child(field(
+                        record_slot().child(field(
                             "Produto",
-                            Select::new(&self.product)
+                            record_select(&self.product)
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Escolha o produto")
@@ -937,7 +936,7 @@ impl PurchasesScreen {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().truncate().text_sm().child(name))
+                            .child(div().wrapped().text_sm().child(name))
                             .child(div().text_xs().text_color(t.text2).child(format!(
                                 "{} × {} · frete rateado {} · {} por unidade com frete",
                                 line.quantity,

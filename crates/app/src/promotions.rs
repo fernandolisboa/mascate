@@ -35,7 +35,7 @@ use crate::catalog::{self, NO_DATABASE};
 use crate::controls::Button;
 use crate::failures;
 use crate::forms::{Choice, Outcome, channel_report, day_text, input, notice, picker, refill};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::listings::{self, listings, price_failure};
 use crate::parts::ScreenParts;
@@ -448,9 +448,11 @@ impl PromotionsScreen {
             .listings
             .iter()
             .filter(|listing| listing.channel == self.channel)
-            .map(|listing| Choice {
-                id: listing.id,
-                title: listing_title(&self.names, listing.channel, &listing.listed.id).into(),
+            .map(|listing| {
+                Choice::new(
+                    listing.id,
+                    listing_title(&self.names, listing.channel, &listing.listed.id),
+                )
             })
             .collect();
         refill(&self.fields.listing, choices, window, cx);
@@ -769,7 +771,7 @@ impl PromotionsScreen {
                             .flex_1()
                             .min_w(px(220.))
                             .gap_0p5()
-                            .child(div().font_medium().truncate().child(listed.name.clone()))
+                            .child(div().font_medium().wrapped().child(listed.name.clone()))
                             .child(div().text_xs().text_color(t.text2).child(facts.join(" · "))),
                     )
                     .child(kit::tag(
@@ -923,7 +925,7 @@ impl PromotionsScreen {
             .child(
                 v_flex()
                     .gap_0p5()
-                    .child(div().font_medium().truncate().child(listing_title(
+                    .child(div().font_medium().wrapped().child(listing_title(
                         &self.names,
                         channel,
                         item,

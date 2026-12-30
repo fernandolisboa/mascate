@@ -17,11 +17,13 @@ use mascate_kernel::{Currency, Money, RecordId, SalesChannelKind, parse_amount};
 
 use crate::appearance::look;
 use crate::catalog::{self, NO_DATABASE, day, failure, price_and_shipping, product_choice};
-use crate::controls::{Button, Input, Select};
+use crate::controls::{Button, Input};
 use crate::crawler_search::CrawlerSearch;
 use crate::crawlers::crawlers;
 use crate::destination;
-use crate::forms::{Choice, Outcome, Picker, input, notice, picker, refill};
+use crate::forms::{
+    Choice, Outcome, Picker, input, notice, picker, record_select, record_slot, refill,
+};
 use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::long_list::LongList;
@@ -234,10 +236,7 @@ impl OffersScreen {
     ) {
         let choices = suppliers
             .iter()
-            .map(|supplier| Choice {
-                id: supplier.id,
-                title: supplier.name.clone().into(),
-            })
+            .map(|supplier| Choice::new(supplier.id, supplier.name.clone()))
             .collect::<Vec<_>>();
         refill(&self.supplier, choices, window, cx);
         refill(
@@ -496,7 +495,7 @@ impl OffersScreen {
                     .child(
                         div().w(scaled(260.)).child(field(
                             "Fornecedor",
-                            Select::new(&self.supplier)
+                            record_select(&self.supplier)
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Escolha o fornecedor")
@@ -674,8 +673,8 @@ impl OffersScreen {
                     .child(cancel),
                 Step::LinkProduct => row
                     .child(
-                        div().w(scaled(320.)).child(
-                            Select::new(&self.product_pick)
+                        record_slot().child(
+                            record_select(&self.product_pick)
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Produto"),

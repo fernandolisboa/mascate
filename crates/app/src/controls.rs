@@ -9,7 +9,7 @@ use gpui_kit::component::searchable_list::{SearchableListDelegate, SearchableLis
 use gpui_kit::component::select::{self, SelectState};
 use gpui_kit::component::{Disableable, Sizable, Size, checkbox, tab};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ClickEvent, ElementId, Entity, Focusable, SharedString, Window, div};
+use gpui_kit::{App, ClickEvent, ElementId, Entity, Focusable, Rems, SharedString, Window, div};
 
 use crate::keyboard;
 
@@ -307,6 +307,12 @@ where
 
     pub fn search_placeholder(mut self, text: impl Into<SharedString>) -> Self {
         self.stock = self.stock.search_placeholder(text);
+        self
+    }
+
+    /// Lets the closed control grow past `least` with what it shows.
+    pub fn grows_from(mut self, least: Rems) -> Self {
+        self.stock = self.stock.h_auto().min_h(least);
         self
     }
 

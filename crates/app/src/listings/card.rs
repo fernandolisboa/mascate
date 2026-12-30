@@ -17,7 +17,7 @@ use super::on_order::{days, on_order_line};
 use super::wording::{status_ink, status_name, stock_line};
 use crate::appearance::look;
 use crate::controls::Button;
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::list_filter::{Findable, Sifted, Situation};
 use crate::offers::OpenProduct;
 use crate::table::folding_header;
@@ -195,7 +195,7 @@ impl ListingsScreen {
                         .flex_1()
                         .min_w_0()
                         .gap_1()
-                        .child(div().text_sm().font_medium().truncate().child(title))
+                        .child(div().text_sm().font_medium().wrapped().child(title))
                         .child(
                             h_flex()
                                 .flex_wrap()

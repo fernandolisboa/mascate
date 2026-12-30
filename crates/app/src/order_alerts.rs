@@ -14,7 +14,7 @@ use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::controls::Button;
 use crate::destination::{self, Destination};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::orders::{OrderSyncs, asks_to_buy, due_tag, failure, on_order_text, orders, sold_text};
 use crate::preferences;
 use crate::purchases::{BuyForSale, units_text};
@@ -308,7 +308,7 @@ impl OrderAlertsArea {
                     .flex_1()
                     .min_w_0()
                     .text_sm()
-                    .child(div().truncate().font_medium().child(sold_text(order)))
+                    .child(div().wrapped().font_medium().child(sold_text(order)))
                     .child(
                         div()
                             .text_color(t.text2)

@@ -35,6 +35,7 @@ use crate::controls::{Button, Input, Textarea};
 use crate::destination::Destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
+use crate::kit::LongText as _;
 use crate::kit::{self, Framed as _};
 use crate::layout;
 use crate::listings::{self, listings};
@@ -817,7 +818,7 @@ impl QuestionsScreen {
                             .min_w_0()
                             .flex_1()
                             .font_medium()
-                            .truncate()
+                            .wrapped()
                             .child(self.name_of(question)),
                     )
                     .children(waiting.map(|waiting| {

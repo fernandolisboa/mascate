@@ -33,6 +33,7 @@ use crate::controls::{Button, Input, Textarea};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::layout;
 use crate::offer_posts::{OfferPostsSection, PostChanges, StartPost, offer_posts, post_failure};
 use crate::parts::ScreenParts;
@@ -622,10 +623,10 @@ impl GuidedFlowScreen {
                             .child(
                                 div()
                                     .font_medium()
-                                    .truncate()
+                                    .wrapped()
                                     .child(underway.product.clone()),
                             )
-                            .child(div().text_xs().text_color(t.text2).truncate().child(detail)),
+                            .child(div().text_xs().text_color(t.text2).wrapped().child(detail)),
                     )
                     .child(kit::tag(
                         step_text(
@@ -819,7 +820,7 @@ impl GuidedFlowScreen {
                             .flex_1()
                             .min_w(px(220.))
                             .font_medium()
-                            .truncate()
+                            .wrapped()
                             .child(program.name.clone()),
                     )
                     .child(
@@ -1039,7 +1040,7 @@ impl GuidedFlowScreen {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
+                                .wrapped()
                                 .child(format!("Post para {}", self.channel_name(link.channel))),
                         )
                         .child(
@@ -1086,7 +1087,7 @@ impl GuidedFlowScreen {
                                     div()
                                         .text_xs()
                                         .text_color(t.text2)
-                                        .truncate()
+                                        .wrapped()
                                         .child(shared.clone()),
                                 ),
                         )

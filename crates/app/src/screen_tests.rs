@@ -325,3 +325,54 @@ fn every_screen_fits_the_biggest_text_in_the_smallest_window() {
     let window = size(window_size::LEAST.width, TALL);
     check_every_screen(window, TextSize::Larger, true);
 }
+
+/// Product names and listing titles as long as a Platform allows: every
+/// screen shows them to the end, instead of cutting them with "…".
+#[test]
+fn long_names_wrap_instead_of_being_cut() {
+    const MORE: &str =
+        " com parede dupla a vácuo, tampa rosqueável, alça de silicone e infusor, 1 litro";
+    let window = size(window_size::FIRST.width, TALL);
+    let mut cut = Vec::new();
+    for layout in [LayoutId::Workspace, LayoutId::Studio] {
+        let mut app = Running::open(layout, TextSize::Standard, window);
+        for (table, column) in [
+            ("catalog_products", "name"),
+            ("catalog_supplier_offers", "title"),
+            ("commerce_listings", "title"),
+            ("commerce_order_lines", "title"),
+            ("affiliate_programs", "name"),
+            ("affiliate_prospects", "name"),
+        ] {
+            let sql = format!("UPDATE {table} SET {column} = {column} || ?1");
+            futures::executor::block_on(app.database.connection().execute(&sql, [MORE])).unwrap();
+        }
+        for (screen, _) in every_screen() {
+            let painted = app.show(&screen);
+            let overlaps = painted.overlapping();
+            cut.extend(
+                overlaps
+                    .into_iter()
+                    .map(|pair| format!("{layout:?}, {screen:?}: {pair:?} are over one another")),
+            );
+            cut.extend(
+                painted
+                    .cut()
+                    .into_iter()
+                    .map(|line| format!("{layout:?}, {screen:?}: {line:?} is cut")),
+            );
+            cut.extend(
+                painted
+                    .lines()
+                    .into_iter()
+                    // A button that asks for more, as "Exportar…", ends so too.
+                    .filter(|line| {
+                        let of_a_name = ["exemplo", "parede", "tampa", "silicone", "infusor"];
+                        line.ends_with('…') && of_a_name.iter().any(|word| line.contains(word))
+                    })
+                    .map(|line| format!("{layout:?}, {screen:?}: {line:?}")),
+            );
+        }
+    }
+    assert!(cut.is_empty(), "{}", cut.join("\n"));
+}

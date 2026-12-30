@@ -22,7 +22,7 @@ use crate::connections::AppConnections;
 use crate::controls::{Button, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::mercado_livre;
 
 /// The owner saved or removed a Mascate Category.
@@ -515,54 +515,55 @@ impl MascateCategoriesSection {
                 .into_any_element();
         }
         let chosen = |id: &str| editing.chosen.iter().any(|known| known.id == id);
-        let row = |key: &'static str,
-                   index: usize,
-                   category: &DemandCategory,
-                   path: Option<String>,
-                   can_open: bool,
-                   cx: &mut Context<Self>| {
-            let picked = category.clone();
-            let opened = category.id.clone();
-            h_flex()
-                .gap_2()
-                .items_center()
-                .text_sm()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().truncate().child(category.name.clone()))
-                        .children(path.map(|path| {
-                            div().text_xs().text_color(t.text2).truncate().child(path)
-                        })),
-                )
-                .child(
-                    Button::new((key, index * 2))
-                        .label(if chosen(&category.id) {
-                            "Adicionada"
-                        } else {
-                            "Adicionar"
-                        })
-                        .outline()
-                        .small()
-                        .disabled(chosen(&category.id))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.choose(picked.clone(), cx)),
-                        ),
-                )
-                .when(can_open, |row| {
-                    row.child(
-                        Button::new((key, index * 2 + 1))
-                            .label("Subcategorias")
-                            .ghost()
-                            .small()
-                            .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open(opened.clone(), window, cx)
+        let row =
+            |key: &'static str,
+             index: usize,
+             category: &DemandCategory,
+             path: Option<String>,
+             can_open: bool,
+             cx: &mut Context<Self>| {
+                let picked = category.clone();
+                let opened = category.id.clone();
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .text_sm()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().wrapped().child(category.name.clone()))
+                            .children(path.map(|path| {
+                                div().text_xs().text_color(t.text2).wrapped().child(path)
                             })),
                     )
-                })
-        };
+                    .child(
+                        Button::new((key, index * 2))
+                            .label(if chosen(&category.id) {
+                                "Adicionada"
+                            } else {
+                                "Adicionar"
+                            })
+                            .outline()
+                            .small()
+                            .disabled(chosen(&category.id))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.choose(picked.clone(), cx)),
+                            ),
+                    )
+                    .when(can_open, |row| {
+                        row.child(
+                            Button::new((key, index * 2 + 1))
+                                .label("Subcategorias")
+                                .ghost()
+                                .small()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open(opened.clone(), window, cx)
+                                })),
+                        )
+                    })
+            };
         let search = h_flex()
             .gap_2()
             .items_end()

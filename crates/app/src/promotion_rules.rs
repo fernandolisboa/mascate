@@ -22,6 +22,7 @@ use crate::controls::{Button, Checkbox, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::preferences;
 use crate::table::{scaled, table_row};
 use crate::work_context;
@@ -430,7 +431,7 @@ impl PromotionRulesSection {
                 v_flex()
                     .flex_1()
                     .min_w(px(220.))
-                    .child(div().font_medium().truncate().child(program.name.clone()))
+                    .child(div().font_medium().wrapped().child(program.name.clone()))
                     .child(
                         div()
                             .text_xs()

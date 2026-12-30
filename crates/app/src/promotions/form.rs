@@ -25,9 +25,9 @@ use super::{
 };
 use crate::appearance::look;
 use crate::catalog;
-use crate::controls::{Button, Input, Select};
+use crate::controls::{Button, Input};
 use crate::destination;
-use crate::forms::{Outcome, Picker, day_text, notice, parse_day};
+use crate::forms::{Outcome, Picker, day_text, notice, parse_day, record_select, record_slot};
 use crate::kit;
 use crate::listings::breakdown_line;
 use crate::pricing;
@@ -552,12 +552,13 @@ impl PromotionsScreen {
                 .child(Input::new(input).small())
         };
         let listing_field = || {
-            v_flex()
+            record_slot()
+                .flex()
+                .flex_col()
                 .gap_1()
-                .w(scaled(320.))
                 .child(div().text_sm().font_medium().child("Anúncio"))
                 .child(
-                    Select::new(&fields.listing)
+                    record_select(&fields.listing)
                         .search_placeholder("Buscar")
                         .small()
                         .placeholder("Anúncio"),

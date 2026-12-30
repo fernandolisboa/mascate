@@ -17,7 +17,7 @@ use crate::appearance::{Tokens, look};
 use crate::catalog;
 use crate::controls::{Button, Input};
 use crate::destination;
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::purchases::{BuyForSale, units_text};
 use crate::sales;
 use crate::sales_channels;
@@ -94,7 +94,7 @@ impl OrdersScreen {
                             div()
                                 .text_sm()
                                 .font_medium()
-                                .truncate()
+                                .wrapped()
                                 .child(sold_text(order)),
                         )
                         .child(
@@ -358,7 +358,7 @@ impl OrdersScreen {
                     .min_w_0()
                     .gap_0p5()
                     .when(named, |line| {
-                        line.child(div().text_sm().truncate().child(title))
+                        line.child(div().text_sm().wrapped().child(title))
                     })
                     .child(
                         div()

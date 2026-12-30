@@ -41,7 +41,7 @@ use crate::controls::Button;
 use crate::destination;
 use crate::drafts::{DraftPublished, DraftsSection};
 use crate::forms::{ChannelLine, Outcome, Picker, channel_report, input, notice, picker, refill};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::list_filter::{Findable, ListFilter};
 use crate::long_list::LongList;
@@ -722,7 +722,7 @@ impl ListingsScreen {
                         h_flex()
                             .gap_3()
                             .justify_between()
-                            .child(div().min_w_0().truncate().text_sm().child(title))
+                            .child(div().min_w_0().flex_1().wrapped().text_sm().child(title))
                             .child(div().flex_none().text_sm().font_medium().child(change)),
                     )
                     .children(stock.last_failure.as_ref().map(|failed| {
@@ -776,7 +776,7 @@ impl ListingsScreen {
                         div()
                             .min_w_0()
                             .font_medium()
-                            .truncate()
+                            .wrapped()
                             .child(listed.title.clone()),
                     )
                     .child(kit::tag(listing.channel.name(), t.text2, cx))

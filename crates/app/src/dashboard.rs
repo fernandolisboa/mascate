@@ -786,7 +786,7 @@ fn margin_row<K>(name: String, row: &MarginRow<K>, t: &Tokens, cx: &App) -> AnyE
 }
 
 /// The least room for a Product's or category's name beside its figures.
-const LEAST_NAME: f32 = 200.;
+const LEAST_NAME: f32 = 320.;
 /// The least room for a Sales Channel's name.
 const LEAST_CHANNEL: f32 = 120.;
 /// Room for "provisória em 12 pedidos".
