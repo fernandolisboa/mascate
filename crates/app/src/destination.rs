@@ -246,9 +246,13 @@ fn names(text: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use mascate_affiliate::{RuleWarning, SHOPEE_PAID_SEARCH};
+    use mascate_catalog::KeptOffers;
     use mascate_marketing::{ChannelKind, PostError};
 
     use super::*;
+    use crate::affiliate_links::warning_text;
+    use crate::found_offers::kept_text;
     use crate::offer_posts::post_failure;
     use crate::promotion_channels::kind_note;
 
@@ -356,6 +360,27 @@ mod tests {
                 "Divulgação › Gastos",
                 Destination::Promotion(PromotionTab::Spends)
             )]
+        );
+    }
+
+    #[test]
+    fn what_links_and_kept_offers_point_at_links_to_it() {
+        let warning = warning_text(&RuleWarning::Restricted(SHOPEE_PAID_SEARCH));
+        assert_eq!(
+            linked(&warning)[0],
+            (
+                "Configurações › Funcionalidades restritas",
+                Destination::Settings(SettingsTab::Restricted)
+            )
+        );
+        let kept = kept_text(&KeptOffers {
+            added: 1,
+            unchanged: 0,
+            skipped: 0,
+        });
+        assert_eq!(
+            linked(&kept),
+            [("Oportunidades", Destination::Place(Place::Opportunities))]
         );
     }
 
