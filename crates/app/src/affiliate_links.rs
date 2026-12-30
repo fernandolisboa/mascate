@@ -149,7 +149,7 @@ pub(crate) fn warning_text(warning: &RuleWarning) -> String {
             "O preço precisa da data e da hora em que foi visto.".into()
         }
         RuleWarning::Restricted(flag) => format!(
-            "\"{}\" está ligada por você em Funcionalidades restritas: {}",
+            "\"{}\" está ligada por você em Configurações › Funcionalidades restritas: {}",
             flag.name, flag.risk
         ),
     }

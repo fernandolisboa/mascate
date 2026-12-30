@@ -153,7 +153,7 @@ pub fn kept_text(report: &KeptOffers) -> String {
         format!("{}.", parts.join("; "))
     };
     if report.added > 0 {
-        text.push_str(" As novas entram nas Oportunidades no próximo Sync.");
+        text.push_str(" As novas entram em Oportunidades no próximo Sync.");
     }
     text
 }
@@ -210,7 +210,7 @@ mod tests {
         };
         assert_eq!(
             kept_text(&report),
-            "2 ofertas guardadas; 1 já estava nas ofertas. As novas entram nas Oportunidades \
+            "2 ofertas guardadas; 1 já estava nas ofertas. As novas entram em Oportunidades \
              no próximo Sync."
         );
         assert_eq!(kept_text(&KeptOffers::default()), "Nada para guardar.");
