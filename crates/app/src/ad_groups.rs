@@ -26,6 +26,7 @@ use crate::controls::Button;
 use crate::destination;
 use crate::forms::{Outcome, notice};
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::listings::{self, listings};
 use crate::mercado_livre;
 use crate::reputation::reputation;
@@ -403,7 +404,7 @@ impl AdGroupsPanel {
                             .child(
                                 div()
                                     .min_w_0()
-                                    .truncate()
+                                    .wrapped()
                                     .font_medium()
                                     .child(self.name_of(group)),
                             )

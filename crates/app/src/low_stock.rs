@@ -14,7 +14,7 @@ use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::controls::Button;
 use crate::destination::Destination;
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::notification;
 use crate::purchases::units_text;
 use crate::stock::{self, inventory_failure, product_label};
@@ -117,7 +117,7 @@ impl LowStockArea {
                     .flex_1()
                     .min_w_0()
                     .text_sm()
-                    .child(div().truncate().font_medium().child(name))
+                    .child(div().wrapped().font_medium().child(name))
                     .child(
                         div()
                             .text_color(t.text2)

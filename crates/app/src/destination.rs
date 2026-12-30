@@ -246,7 +246,11 @@ fn names(text: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use mascate_marketing::{ChannelKind, PostError};
+
     use super::*;
+    use crate::offer_posts::post_failure;
+    use crate::promotion_channels::kind_note;
 
     fn linked(text: &str) -> Vec<(&str, Destination)> {
         mentions(text)
@@ -328,6 +332,26 @@ mod tests {
         );
         assert_eq!(
             linked("Lance o gasto em Divulgação › Gastos."),
+            [(
+                "Divulgação › Gastos",
+                Destination::Promotion(PromotionTab::Spends)
+            )]
+        );
+    }
+
+    #[test]
+    fn what_posts_and_spends_ask_for_links_to_its_tab() {
+        let channels = Destination::Promotion(PromotionTab::Channels);
+        for error in [
+            PostError::NoChat,
+            PostError::NoBoard,
+            PostError::NoPostingTimes,
+        ] {
+            let said = post_failure(&error);
+            assert_eq!(linked(&said), [("Divulgação › Canais", channels.clone())]);
+        }
+        assert_eq!(
+            linked(kind_note(ChannelKind::PaidSocial)),
             [(
                 "Divulgação › Gastos",
                 Destination::Promotion(PromotionTab::Spends)

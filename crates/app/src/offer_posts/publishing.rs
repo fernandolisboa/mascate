@@ -18,6 +18,7 @@ use super::wording::{
 use super::{OfferPostsSection, PostChanges, offer_posts};
 use crate::appearance::look;
 use crate::controls::{Button, Input};
+use crate::destination;
 use crate::forms::{Outcome, day_text};
 use crate::kit::{self, Framed as _};
 use crate::post_destinations;
@@ -585,10 +586,11 @@ impl OfferPostsSection {
             .child(choices)
             .children(events)
             .when(choice.next_free.is_none(), |panel| {
-                panel.child(div().text_xs().text_color(t.text2).child(
+                panel.child(div().text_xs().text_color(t.text2).child(destination::text(
                     "Este canal não tem horários de publicação: escolha dia e hora, ou defina os \
-                     horários do canal em Canais de divulgação.",
-                ))
+                     horários do canal em Divulgação › Canais.",
+                    cx,
+                )))
             })
             .when(choice.picking, |panel| {
                 panel.child(

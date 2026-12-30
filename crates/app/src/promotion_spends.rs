@@ -31,7 +31,7 @@ use crate::controls::{Button, Input};
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, day_text, input, notice, parse_day};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::merge_import::file_name;
 use crate::promotion_channels::PromotionTab;
 use crate::table::{scaled, table_row};
@@ -721,7 +721,7 @@ impl SpendsSection {
                 |card| {
                     card.child(kit::info_notice(
                         "Crie primeiro um canal, como \"Anúncio pago na Meta ou no TikTok\", em \
-                         Canais de divulgação.",
+                         Divulgação › Canais.",
                         cx,
                     ))
                 },
@@ -980,7 +980,7 @@ impl SpendsSection {
                 v_flex()
                     .flex_1()
                     .min_w(px(220.))
-                    .child(div().font_medium().truncate().child(channel.name.clone()))
+                    .child(div().font_medium().wrapped().child(channel.name.clone()))
                     .child(div().text_xs().text_color(t.text2).child(recent)),
             )
             .child(

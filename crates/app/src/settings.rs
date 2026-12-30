@@ -28,6 +28,7 @@ use crate::error_log::ErrorLogSection;
 use crate::finance::FinanceSection;
 use crate::keyboard;
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::layout;
 use crate::listing_copy::CopySettingsSection;
 use crate::orders::OrderSettingsSection;
@@ -753,9 +754,7 @@ impl SettingsScreen {
                             div()
                                 .text_sm()
                                 .font_medium()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
+                                .wrapped()
                                 .child(theme_name(theme)),
                         )
                         .child(

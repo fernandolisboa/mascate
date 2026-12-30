@@ -29,7 +29,7 @@ use crate::destination;
 use crate::drafts::StartDraft;
 use crate::failures;
 use crate::forms::{Outcome, notice, percent_text};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::list_filter::{Findable, ListFilter};
 use crate::listings;
@@ -453,7 +453,7 @@ impl ProductsScreen {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .wrapped()
                             .text_sm()
                             .child(file.name.clone()),
                     )

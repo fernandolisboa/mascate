@@ -26,7 +26,7 @@ use crate::controls::{Button, Input};
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, amount_text, count, input, notice, percent_text};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::mascate_categories::{CategoriesChanged, MascateCategoriesSection};
@@ -930,16 +930,10 @@ impl OpportunitiesScreen {
                             .flex_1()
                             .gap_0p5()
                             .child(div().font_medium().child(opportunity.product_name.clone()))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(t.text2)
-                                    .truncate()
-                                    .child(format!(
-                                        "Oferta: {} · {}",
-                                        opportunity.offer.title, opportunity.offer.supplier.name
-                                    )),
-                            ),
+                            .child(div().text_xs().text_color(t.text2).wrapped().child(format!(
+                                "Oferta: {} · {}",
+                                opportunity.offer.title, opportunity.offer.supplier.name
+                            ))),
                     )
                     .child(
                         v_flex()
@@ -1064,13 +1058,9 @@ impl OpportunitiesScreen {
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(div().truncate().child(seller.title.clone()))
+                                    .child(div().wrapped().child(seller.title.clone()))
                                     .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(t.text2)
-                                            .truncate()
-                                            .child(places),
+                                        div().text_xs().text_color(t.text2).wrapped().child(places),
                                     ),
                             )
                             .children(seller.price.map(|price| {

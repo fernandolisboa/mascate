@@ -35,7 +35,7 @@ use crate::controls::Button;
 use crate::destination::{self, Destination};
 use crate::failures;
 use crate::forms::{Outcome, notice};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::listings::{self, listings};
 use crate::mercado_livre;
@@ -851,7 +851,7 @@ fn render_product(product: &ProductReviews, cx: &App) -> AnyElement {
                             div()
                                 .min_w_0()
                                 .font_medium()
-                                .truncate()
+                                .wrapped()
                                 .child(product.name.clone()),
                         )
                         .when(product.unseen_low > 0, |row| {

@@ -14,8 +14,8 @@ use super::ListingsScreen;
 use super::wording::failure;
 use crate::appearance::look;
 use crate::catalog;
-use crate::controls::{Button, Input, Select};
-use crate::forms::{Outcome, notice};
+use crate::controls::{Button, Input};
+use crate::forms::{Outcome, notice, record_select, record_slot};
 use crate::kit::{self, Framed as _};
 use crate::table::scaled;
 
@@ -427,8 +427,8 @@ impl ListingsScreen {
             match step {
                 Step::PickProduct => row
                     .child(
-                        div().w(scaled(320.)).child(
-                            Select::new(&self.product_pick)
+                        record_slot().child(
+                            record_select(&self.product_pick)
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Produto"),

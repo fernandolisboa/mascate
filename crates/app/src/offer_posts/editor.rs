@@ -28,7 +28,7 @@ use crate::appearance::look;
 use crate::controls::{Button, Input, Textarea};
 use crate::destination;
 use crate::forms::{Outcome, input, notice};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::listing_copy::{anthropic_state, listing_copy, writing_off};
 use crate::post_destinations;
 use crate::post_queue::post_time;
@@ -451,7 +451,7 @@ impl OfferPostsSection {
                 };
                 table_row(&t)
                     .child(kit::tag(link.program.platform.name(), t.text2, cx))
-                    .child(div().flex_1().min_w_0().truncate().child(format!(
+                    .child(div().flex_1().min_w_0().wrapped().child(format!(
                         "{} · {}",
                         link.product,
                         self.channel_name(link.channel)
@@ -667,7 +667,7 @@ impl OfferPostsSection {
                     div()
                         .text_xs()
                         .text_color(t.text2)
-                        .truncate()
+                        .wrapped()
                         .child(format!("Imagem da plataforma: {url}"))
                         .into_any_element(),
                 ),

@@ -47,7 +47,7 @@ use crate::controls::{Button, Select};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::long_list::LongList;
 use crate::parts::ScreenParts;
@@ -860,7 +860,7 @@ impl AffiliateScreen {
                             .child(
                                 div()
                                     .min_w_0()
-                                    .truncate()
+                                    .wrapped()
                                     .font_medium()
                                     .child(format!("{program}{}", commission.product)),
                             )

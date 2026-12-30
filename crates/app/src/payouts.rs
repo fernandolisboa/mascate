@@ -32,7 +32,7 @@ use crate::connections::AppConnections;
 use crate::controls::{Button, Checkbox, Input};
 use crate::destination;
 use crate::forms::{Outcome, input, notice, parse_day};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::preferences;
 use crate::sales::day_start;
 use crate::shopee;
@@ -428,7 +428,7 @@ impl PayoutsSection {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .truncate()
+                        .wrapped()
                         .child(commission_line(commission)),
                 )
                 .child(

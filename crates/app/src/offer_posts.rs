@@ -46,6 +46,7 @@ use crate::controls::Button;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::long_list::LongList;
 use crate::post_destinations;
 use crate::post_queue::post_time;
@@ -710,7 +711,7 @@ impl OfferPostsSection {
                 v_flex()
                     .flex_1()
                     .min_w(px(240.))
-                    .child(div().font_medium().truncate().child(format!(
+                    .child(div().font_medium().wrapped().child(format!(
                         "{} · {}",
                         facts.product,
                         self.channel_name(post.draft.channel)

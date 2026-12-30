@@ -15,7 +15,7 @@ use crate::attention::{SHOWN, counted, heading};
 use crate::catalog;
 use crate::controls::Button;
 use crate::destination::{self, Destination};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::listings::listings;
 use crate::questions::{
     QuestionSyncs, failure, product_names, questions, waiting_ink, waiting_text,
@@ -147,7 +147,7 @@ impl Render for QuestionAlertsArea {
                             .text_sm()
                             .child(
                                 div()
-                                    .truncate()
+                                    .wrapped()
                                     .font_medium()
                                     .child(format!("“{}”", question.asked.text)),
                             )

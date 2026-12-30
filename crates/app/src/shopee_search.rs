@@ -31,7 +31,7 @@ use crate::controls::{Button, Input};
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
 use crate::found_offers;
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::offer_posts::StartPost;
 use crate::promotion_channels::promotion_channels;
 use crate::shopee;
@@ -445,7 +445,7 @@ impl ShopeeSearch {
                                 .flex_1()
                                 .min_w_0()
                                 .text_sm()
-                                .truncate()
+                                .wrapped()
                                 .child(tagged.clone()),
                         )
                         .child(

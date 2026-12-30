@@ -102,7 +102,7 @@ pub(crate) async fn compare_linked(
 
 /// The tag that says which side left more money.
 /// The least room for a Product's name beside its figures.
-const LEAST_NAME: f32 = 200.;
+const LEAST_NAME: f32 = 320.;
 /// Room for "sem custo para comparar".
 const VERDICT_WIDTH: f32 = 190.;
 

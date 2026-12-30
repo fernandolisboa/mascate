@@ -30,9 +30,9 @@ use mascate_marketing::{BriefAttribute, CopyBrief, GeneratedCopy};
 
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
-use crate::controls::{Button, Select};
-use crate::forms::{Outcome, Picker, input, notice, picker, refill};
-use crate::kit::{self, Framed as _};
+use crate::controls::Button;
+use crate::forms::{Outcome, Picker, input, notice, picker, record_select, record_slot, refill};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::listing_copy;
 use crate::listings;
 use crate::mercado_livre;
@@ -40,7 +40,6 @@ use crate::preferences;
 use crate::pricing;
 use crate::sales_channels;
 use crate::stock;
-use crate::table::scaled;
 use crate::work_context;
 
 use form::{catalog_id, takes_listing_type};
@@ -1165,8 +1164,8 @@ impl DraftsSection {
                 )
             })
             .child(
-                div().w(scaled(320.)).child(
-                    Select::new(&self.product_pick)
+                record_slot().child(
+                    record_select(&self.product_pick)
                         .search_placeholder("Buscar")
                         .small()
                         .placeholder("Produto do anúncio"),
@@ -1282,7 +1281,7 @@ impl DraftsSection {
                                         div()
                                             .min_w_0()
                                             .font_medium()
-                                            .truncate()
+                                            .wrapped()
                                             .child(draft.title.clone()),
                                     )
                                     .child(state),

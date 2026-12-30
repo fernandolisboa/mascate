@@ -16,10 +16,12 @@ use mascate_kernel::{ListingType, SalesChannelKind};
 use super::wording::{check_text, written_text};
 use super::{DraftsSection, Editor};
 use crate::appearance::look;
-use crate::controls::{Button, Checkbox, Input, Select, Textarea};
+use crate::controls::{Button, Checkbox, Input, Textarea};
 use crate::destination;
 use crate::forms::notice;
+use crate::forms::{record_select, record_slot};
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::listing_copy;
 use crate::sales_channels;
 use crate::table::scaled;
@@ -547,7 +549,7 @@ impl DraftsSection {
                                     .min_w_0()
                                     .flex_1()
                                     .gap_0p5()
-                                    .child(div().text_sm().truncate().child(item.title.clone()))
+                                    .child(div().text_sm().wrapped().child(item.title.clone()))
                                     .child(
                                         div()
                                             .text_xs()
@@ -591,7 +593,7 @@ impl DraftsSection {
                     v_flex()
                         .w(scaled(260.))
                         .min_w_0()
-                        .child(div().text_sm().truncate().child(row.name.clone()))
+                        .child(div().text_sm().wrapped().child(row.name.clone()))
                         .child(div().text_xs().text_color(t.text2).child(
                             if product == draft.product {
                                 format!("{} · produto do rascunho", row.seller_sku)
@@ -642,11 +644,12 @@ impl DraftsSection {
             })
             .child(
                 h_flex()
+                    .flex_wrap()
                     .gap_2()
                     .items_center()
                     .child(
-                        div().w(scaled(320.)).child(
-                            Select::new(&editor.variation_pick)
+                        record_slot().child(
+                            record_select(&editor.variation_pick)
                                 .search_placeholder("Buscar")
                                 .small()
                                 .placeholder("Produto da variação"),

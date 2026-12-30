@@ -53,7 +53,7 @@ pub struct AppUpdates {
     settings: UpdateSettings,
     available: Option<Release>,
     activity: Activity,
-    checked_at: Option<DateTime<Local>>,
+    checked: Option<LastCheck>,
     /// Why the last check, install or way back failed.
     error: Option<String>,
     /// This version could not migrate the database at start.
@@ -62,6 +62,34 @@ pub struct AppUpdates {
 }
 
 impl Global for AppUpdates {}
+
+/// When the last check for a new version ended, and how.
+#[derive(Debug, Clone, Copy)]
+struct LastCheck {
+    at: DateTime<Local>,
+    failed: bool,
+}
+
+/// What Settings › Atualizações says about newer versions. A failed check
+/// does not tell that there is none.
+fn check_status(available: Option<&Release>, checked: Option<LastCheck>) -> String {
+    match (available, checked) {
+        (Some(release), _) => format!(
+            "A versão {} está disponível; o aviso fica na tela Hoje.",
+            release.version
+        ),
+        (None, Some(LastCheck { at, failed })) => format!(
+            "Procurei às {}{}",
+            at.format("%H:%M"),
+            if failed {
+                ", mas a busca falhou."
+            } else {
+                ": você já tem a versão mais nova."
+            }
+        ),
+        (None, None) => "Ainda não procurei versão nova nesta sessão.".into(),
+    }
+}
 
 /// Sets up updates for this run. Without a database (`None`), the owner
 /// still sees newer versions, but silent updates stay off.
@@ -78,7 +106,7 @@ pub fn init(
         settings,
         available: None,
         activity: Activity::Idle,
-        checked_at: None,
+        checked: None,
         error: None,
         failed_to_migrate,
         saves: Default::default(),
@@ -114,7 +142,10 @@ pub fn check_now(cx: &mut App) {
         cx.update(|cx| {
             let app = cx.global_mut::<AppUpdates>();
             app.activity = Activity::Idle;
-            app.checked_at = Some(Local::now());
+            app.checked = Some(LastCheck {
+                at: Local::now(),
+                failed: checked.is_err(),
+            });
             match checked {
                 Ok(release) => app.available = release,
                 Err(error) => {
@@ -559,17 +590,7 @@ impl Render for UpdatesSection {
         let installation = app.updater.installation();
         let manual = installation == &Installation::Manual;
         let checking = app.activity == Activity::Checking;
-        let status = match (&app.available, app.checked_at) {
-            (Some(release), _) => format!(
-                "A versão {} está disponível; o aviso fica na tela Hoje.",
-                release.version
-            ),
-            (None, Some(at)) => format!(
-                "Procurei às {}: você já tem a versão mais nova.",
-                at.format("%H:%M")
-            ),
-            (None, None) => "Ainda não procurei versão nova nesta sessão.".into(),
-        };
+        let status = check_status(app.available.as_ref(), app.checked);
         let silent_hint = if manual {
             "Esta cópia se atualiza pelo pacote do Linux ou é uma versão de desenvolvimento, \
              então não instala versões sozinha."
@@ -623,5 +644,43 @@ impl Render for UpdatesSection {
                         .on_click(|_, _, cx| check_now(cx)),
                 ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone as _;
+
+    use mascate_platform::Version;
+
+    use super::*;
+
+    #[test]
+    fn a_failed_check_does_not_say_this_is_the_newest_version() {
+        let at = Local.with_ymd_and_hms(2026, 12, 30, 9, 5, 0).unwrap();
+        let said = |failed| check_status(None, Some(LastCheck { at, failed }));
+
+        assert_eq!(
+            said(false),
+            "Procurei às 09:05: você já tem a versão mais nova."
+        );
+        assert_eq!(said(true), "Procurei às 09:05, mas a busca falhou.");
+    }
+
+    #[test]
+    fn a_release_already_found_stays_offered_after_a_failed_check() {
+        let at = Local.with_ymd_and_hms(2026, 12, 30, 9, 5, 0).unwrap();
+        let release = Release {
+            version: Version::parse("9.0.0").unwrap(),
+            notes: String::new(),
+            page: String::new(),
+            risky_migrations: Vec::new(),
+            installer: None,
+        };
+
+        assert_eq!(
+            check_status(Some(&release), Some(LastCheck { at, failed: true })),
+            "A versão 9.0.0 está disponível; o aviso fica na tela Hoje."
+        );
     }
 }

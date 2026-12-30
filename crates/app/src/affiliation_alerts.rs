@@ -16,7 +16,7 @@ use crate::appearance::look;
 use crate::attention::{Fold, counted, heading};
 use crate::controls::Button;
 use crate::forms::{Outcome, notice};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::preferences;
 use crate::prospects::OpenGuidedFlow;
 use crate::request_writing::product_of;
@@ -184,7 +184,7 @@ impl AffiliationAlertsArea {
                     .text_sm()
                     .child(
                         div()
-                            .truncate()
+                            .wrapped()
                             .font_medium()
                             .child(product_of(&program).to_owned()),
                     )

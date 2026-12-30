@@ -32,7 +32,7 @@ use crate::controls::{Button, Input, Textarea};
 use crate::destination;
 use crate::failures;
 use crate::forms::{Outcome, input, notice};
-use crate::kit::{self, Framed as _};
+use crate::kit::{self, Framed as _, LongText as _};
 use crate::layout;
 use crate::offer_posts::{
     OfferPostsSection, StartPost, offer_posts, post_failure, template_variables,
@@ -119,7 +119,7 @@ pub(crate) fn kind_note(kind: ChannelKind) -> &'static str {
         ChannelKind::PaidSocial => {
             "Anúncio que você paga no Gerenciador de Anúncios da Meta (Facebook e Instagram) ou no \
              TikTok. Conta como impulsionar post nas regras de cada programa. Lance o gasto à \
-             mão ou importe o relatório da Meta em \"Gasto com divulgação\"."
+             mão ou importe o relatório da Meta em Divulgação › Gastos."
         }
         ChannelKind::WhatsAppGroup | ChannelKind::TikTok | ChannelKind::Other => {
             "Um canal ou grupo seu, onde você posta de graça."
@@ -1024,7 +1024,7 @@ impl PromotionScreen {
                 v_flex()
                     .flex_1()
                     .min_w(px(220.))
-                    .child(div().font_medium().truncate().child(channel.name.clone()))
+                    .child(div().font_medium().wrapped().child(channel.name.clone()))
                     .children(
                         detail.map(|detail| div().text_xs().text_color(t.text2).child(detail)),
                     ),

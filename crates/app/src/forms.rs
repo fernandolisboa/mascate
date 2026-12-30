@@ -6,16 +6,52 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::select::SelectState;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, SharedString, Window};
+use gpui_kit::{AnyElement, App, Div, Entity, SharedString, Window, div, rems};
 use mascate_kernel::{Money, Percentage, RecordId};
 
+use crate::controls::Select;
 use crate::kit;
+use crate::table::scaled;
 
 /// One line of a picker of records.
 #[derive(Clone)]
 pub struct Choice {
     pub id: RecordId,
     pub title: SharedString,
+    /// Set by [`refill`]: the list measures one line and gives them all its
+    /// height, so one long title makes every line of the list tall.
+    tall: bool,
+}
+
+/// Past this many characters a title may not fit one line of a picker, in the
+/// narrowest window with the biggest text.
+const ONE_LINE_CHARS: usize = 60;
+/// A Platform's longest title, about 150 characters with the SKU, takes this
+/// many lines with the biggest text.
+const TITLE_LINES: usize = 3;
+const LINE_REMS: f32 = 1.25;
+
+impl Choice {
+    pub fn new(id: RecordId, title: impl Into<SharedString>) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            tall: false,
+        }
+    }
+
+    fn is_long(&self) -> bool {
+        self.title.chars().count() > ONE_LINE_CHARS
+    }
+}
+
+/// `title` wrapped, inside a picker that keeps its own texts on one line.
+fn wrapped(title: SharedString) -> Div {
+    div()
+        .whitespace_normal()
+        .line_clamp(TITLE_LINES)
+        .text_ellipsis()
+        .child(title)
 }
 
 impl SearchableListItem for Choice {
@@ -27,6 +63,25 @@ impl SearchableListItem for Choice {
 
     fn value(&self) -> &RecordId {
         &self.id
+    }
+
+    fn display_title(&self) -> Option<AnyElement> {
+        self.is_long()
+            .then(|| wrapped(self.title.clone()).into_any_element())
+    }
+
+    fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        if !self.tall {
+            return self.title.clone().into_any_element();
+        }
+        div()
+            .h(rems(LINE_REMS * TITLE_LINES as f32))
+            .line_height(rems(LINE_REMS))
+            .flex()
+            .flex_col()
+            .justify_center()
+            .child(wrapped(self.title.clone()))
+            .into_any_element()
     }
 }
 
@@ -47,8 +102,28 @@ pub fn picker<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> Picker {
     })
 }
 
+/// A picker of records, such as Products and listings, whose names are long:
+/// closed, it grows to show the whole one picked.
+pub fn record_select(picker: &Picker) -> Select<SearchableVec<Choice>> {
+    Select::new(picker).grows_from(scaled(24.))
+}
+
+/// The room a [`record_select`] takes in a wrapping line: what is beside it
+/// goes under it before a name is cut.
+pub fn record_slot() -> Div {
+    div()
+        .flex_basis(scaled(640.))
+        .flex_grow(1.)
+        .min_w_0()
+        .max_w(scaled(720.))
+}
+
 /// Puts `choices` in a picker, keeping what was picked if it is still there.
-pub fn refill(picker: &Picker, choices: Vec<Choice>, window: &mut Window, cx: &mut App) {
+pub fn refill(picker: &Picker, mut choices: Vec<Choice>, window: &mut Window, cx: &mut App) {
+    let tall = choices.iter().any(Choice::is_long);
+    for choice in &mut choices {
+        choice.tall = tall;
+    }
     picker.update(cx, |select, cx| {
         let picked = select.selected_value().copied();
         select.set_items(SearchableVec::new(choices), window, cx);
@@ -130,6 +205,8 @@ pub fn amount_text(amount: Money) -> String {
 
 #[cfg(test)]
 mod tests {
+    use mascate_kernel::{IdGenerator as _, UuidV7Generator};
+
     use super::*;
 
     #[test]
@@ -142,5 +219,17 @@ mod tests {
         assert_eq!(parse_day("31/02/2026"), None);
         assert_eq!(parse_day("10/2026"), None);
         assert_eq!(day_text(first_of_october.unwrap()), "01/10/2026");
+    }
+
+    #[test]
+    fn a_picked_title_past_one_line_is_shown_wrapped() {
+        let picked = |title: &str| Choice::new(UuidV7Generator.next_id(), title.to_owned());
+
+        assert!(picked("CAF-001 · Café em grãos").display_title().is_none());
+        assert!(
+            picked(&"garrafa térmica ".repeat(8))
+                .display_title()
+                .is_some()
+        );
     }
 }

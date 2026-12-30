@@ -42,10 +42,7 @@ pub fn price_and_shipping(offer: &SupplierOffer) -> String {
 }
 
 pub fn product_choice(product: &Product) -> Choice {
-    Choice {
-        id: product.id,
-        title: format!("{} · {}", product.sku, product.name).into(),
-    }
+    Choice::new(product.id, format!("{} · {}", product.sku, product.name))
 }
 
 /// Why a catalog action failed, as the owner reads it.

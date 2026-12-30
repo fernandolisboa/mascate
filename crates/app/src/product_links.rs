@@ -17,10 +17,11 @@ use mascate_kernel::{RecordId, folded_words};
 use crate::affiliate::{affiliate, failure};
 use crate::appearance::look;
 use crate::catalog::{self, product_choice};
-use crate::controls::{Button, Input, Select};
+use crate::controls::{Button, Input};
 use crate::destination::{self, Destination};
-use crate::forms::{Outcome, Picker, input, notice, picker, refill};
+use crate::forms::{Outcome, Picker, input, notice, picker, record_select, record_slot, refill};
 use crate::kit;
+use crate::kit::LongText as _;
 use crate::parts::Place;
 use crate::preferences;
 use crate::table::{scaled, table_row};
@@ -264,7 +265,7 @@ impl ProductLinksSection {
                     .child(
                         div()
                             .font_medium()
-                            .truncate()
+                            .wrapped()
                             .child(promoted.product.clone()),
                     )
                     .child(div().text_xs().text_color(t.text2).child(format!(
@@ -334,8 +335,8 @@ impl ProductLinksSection {
                 .items_end()
                 .pl_3()
                 .child(
-                    div().w(scaled(320.)).child(
-                        Select::new(&self.picker)
+                    record_slot().child(
+                        record_select(&self.picker)
                             .search_placeholder("Buscar")
                             .small()
                             .placeholder("Produto do catálogo"),
