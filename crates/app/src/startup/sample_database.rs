@@ -36,7 +36,8 @@ use mascate_marketing::{
 };
 use mascate_platform::testing::MemorySecretStore;
 use mascate_platform::{
-    LayoutId, TextSize, UiTheme, UiThemePreference, save_appearance, save_work_context,
+    LayoutId, TextSize, UiTheme, UiThemePreference, save_appearance, save_window_size,
+    save_work_context,
 };
 
 use super::*;
@@ -460,6 +461,13 @@ pub(super) fn sample_added_program() -> NewProgram {
     }
 }
 
+/// What 0.10.0 saves: the window as the owner left it.
+pub(super) const SAMPLE_WINDOW_SIZE: WindowSize = WindowSize {
+    width: 1280,
+    height: 800,
+    maximized: true,
+};
+
 /// What 0.10.0 saves: the owner's Promoter Profile.
 pub(super) fn sample_profile() -> ProfileAbout {
     ProfileAbout {
@@ -827,6 +835,9 @@ pub fn write_sample(path: &Path) {
         )
         .await
         .unwrap();
+        save_window_size(&database, clock.as_ref(), ids.as_ref(), SAMPLE_WINDOW_SIZE)
+            .await
+            .unwrap();
         save_work_context(
             &database,
             clock.as_ref(),
