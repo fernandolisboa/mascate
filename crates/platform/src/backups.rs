@@ -4,9 +4,11 @@
 //! file that replaces the database the next time the app starts. Secrets live
 //! in the system store, never in the database, so no copy holds them.
 
+mod erasure;
+
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use chrono::{NaiveDateTime, TimeDelta};
 use libsql::{OpenFlags, Value};
@@ -14,11 +16,16 @@ use mascate_kernel::{Clock, IdGenerator, Timestamp};
 
 use crate::{Connection, Database, Migration, ModuleMigrations, default_owner_folder, single_row};
 
+pub(crate) use erasure::CREATE_PAST_BACKUP_FOLDERS;
+pub use erasure::{Erasure, ErasureError};
+
 pub const DEFAULT_KEEP: u16 = 14;
 pub const MAX_KEEP: u16 = 365;
 
 const NAME_PREFIX: &str = "mascate-";
 const NAME_SUFFIX: &str = ".db";
+const TEMPORARY_PREFIX: &str = ".mascate-";
+const TEMPORARY_SUFFIX: &str = ".tmp";
 const NAME_TIME: &str = "%Y%m%d-%H%M%S%.3f";
 const STAGED_SUFFIX: &str = ".restore";
 const REPLACED_SUFFIX: &str = ".replaced";
@@ -106,6 +113,7 @@ pub struct Backups {
     default_folder: PathBuf,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGenerator>,
+    cleaned: Mutex<erasure::Cleaned>,
 }
 
 impl Backups {
@@ -122,6 +130,7 @@ impl Backups {
             default_folder,
             clock,
             ids,
+            cleaned: Mutex::default(),
         }
     }
 
@@ -147,6 +156,10 @@ impl Backups {
         }
         if !settings.folder.is_absolute() {
             return Err(BackupError::FolderNotAbsolute(settings.folder.clone()));
+        }
+        let before = self.settings().await?.folder;
+        if before != settings.folder {
+            self.remember_folder(&before).await?;
         }
         single_row::save(
             self.database.connection(),
@@ -248,7 +261,10 @@ impl Backups {
     /// A unique name next to `path`, so a copy appears whole under its own
     /// name or not at all.
     fn temporary_beside(&self, path: &Path) -> PathBuf {
-        path.with_file_name(format!(".mascate-{}.tmp", self.ids.next_id()))
+        path.with_file_name(format!(
+            "{TEMPORARY_PREFIX}{}{TEMPORARY_SUFFIX}",
+            self.ids.next_id()
+        ))
     }
 }
 
@@ -276,43 +292,14 @@ pub async fn stage_restore_without_backup(
 pub(crate) async fn check_restore(
     modules: &[ModuleMigrations],
     file: &Path,
-) -> Result<ReadOnlyFile, RestoreError> {
+) -> Result<OpenedFile, RestoreError> {
     let not_mascate = || RestoreError::NotMascate(file.to_path_buf());
-    if !file.is_file() {
-        return Err(not_mascate());
-    }
-    let database = libsql::Builder::new_local(file)
-        .flags(OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .build()
-        .await
-        .map_err(|_| not_mascate())?;
-    let connection = Connection::new(database.connect().map_err(|_| not_mascate())?)
-        .await
-        .map_err(|_| not_mascate())?;
-    // The file is input: its views and triggers run no SQL functions here.
-    connection
-        .execute("PRAGMA trusted_schema = OFF", ())
-        .await
-        .map_err(|_| not_mascate())?;
-
-    let integrity = first_text(&connection, "PRAGMA integrity_check")
-        .await
-        .map_err(|error| match error {
-            libsql::Error::SqliteFailure(SQLITE_CORRUPT, detail) => RestoreError::Damaged {
-                path: file.to_path_buf(),
-                detail,
-            },
-            _ => not_mascate(),
-        })?;
-    if integrity.as_deref() != Some("ok") {
-        return Err(RestoreError::Damaged {
-            path: file.to_path_buf(),
-            detail: integrity.unwrap_or_default(),
-        });
-    }
+    let opened = open_read_only(file).await?;
+    let connection = &opened.connection;
+    check_integrity(connection, file).await?;
 
     let has_versions = first_text(
-        &connection,
+        connection,
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
     )
     .await
@@ -348,10 +335,56 @@ pub(crate) async fn check_restore(
     if !has_platform {
         return Err(not_mascate());
     }
-    Ok(ReadOnlyFile {
+    Ok(opened)
+}
+
+async fn open_read_only(file: &Path) -> Result<OpenedFile, RestoreError> {
+    open_file(file, OpenFlags::SQLITE_OPEN_READ_ONLY).await
+}
+
+/// Opens `file` on its own, as a database that is not the app's.
+async fn open_file(file: &Path, flags: OpenFlags) -> Result<OpenedFile, RestoreError> {
+    let not_mascate = || RestoreError::NotMascate(file.to_path_buf());
+    if !file.is_file() {
+        return Err(not_mascate());
+    }
+    let database = libsql::Builder::new_local(file)
+        .flags(flags)
+        .build()
+        .await
+        .map_err(|_| not_mascate())?;
+    let connection = Connection::new(database.connect().map_err(|_| not_mascate())?)
+        .await
+        .map_err(|_| not_mascate())?;
+    // The file is input: its views and triggers run no SQL functions here.
+    connection
+        .execute("PRAGMA trusted_schema = OFF", ())
+        .await
+        .map_err(|_| not_mascate())?;
+    Ok(OpenedFile {
         _database: database,
         connection,
     })
+}
+
+/// Refuses `file`, open on `connection`, when it is damaged.
+async fn check_integrity(connection: &Connection, file: &Path) -> Result<(), RestoreError> {
+    let integrity = first_text(connection, "PRAGMA integrity_check")
+        .await
+        .map_err(|error| match error {
+            libsql::Error::SqliteFailure(SQLITE_CORRUPT, detail) => RestoreError::Damaged {
+                path: file.to_path_buf(),
+                detail,
+            },
+            _ => RestoreError::NotMascate(file.to_path_buf()),
+        })?;
+    if integrity.as_deref() != Some("ok") {
+        return Err(RestoreError::Damaged {
+            path: file.to_path_buf(),
+            detail: integrity.unwrap_or_default(),
+        });
+    }
+    Ok(())
 }
 
 /// Swaps a restore staged by [`Backups::stage_restore`] into place. Runs at
@@ -455,8 +488,8 @@ fn rename(from: &Path, to: &Path) -> Result<(), BackupError> {
 
 const SQLITE_CORRUPT: std::ffi::c_int = 11;
 
-/// A file opened only to check and copy it.
-pub(crate) struct ReadOnlyFile {
+/// A database file opened on its own, apart from the app's.
+pub(crate) struct OpenedFile {
     // Keeps the underlying database alive for as long as the connection.
     _database: libsql::Database,
     pub(crate) connection: Connection,
@@ -492,6 +525,10 @@ pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)
+}
+
+fn is_temporary(name: &str) -> bool {
+    name.starts_with(TEMPORARY_PREFIX) && name.ends_with(TEMPORARY_SUFFIX)
 }
 
 fn backup_name(taken_at: Timestamp) -> String {

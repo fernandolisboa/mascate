@@ -21,7 +21,8 @@ use mascate_kernel::{
     SalesChannelKind, Timestamp,
 };
 use mascate_platform::{
-    Database, Migration, StoredRow, StoredValueError, load_single_row, save_single_row, stored,
+    Backups, Database, Erasure, ErasureError, Migration, StoredRow, StoredValueError,
+    load_single_row, save_single_row, stored,
 };
 
 use crate::OnSalesChannel;
@@ -755,6 +756,8 @@ pub enum OrderError {
         source: std::io::Error,
     },
     #[error(transparent)]
+    Copy(#[from] ErasureError),
+    #[error(transparent)]
     Sql(#[from] libsql::Error),
 }
 
@@ -1239,6 +1242,17 @@ impl Orders {
             now,
         )
         .await
+    }
+
+    /// Erases the same data from the copies of the database `backups` keeps
+    /// (ADR 0043), and returns how many copies had some.
+    pub async fn erase_expired_buyer_data_in(
+        &self,
+        backups: &Backups,
+    ) -> Result<usize, OrderError> {
+        let days = self.settings().await?.keep_buyer_data_days;
+        let keep_for = TimeDelta::days(i64::from(days));
+        Ok(backups.erase_expired(&BUYER_DATA, keep_for).await?)
     }
 
     /// Each synced channel's first Sync and how far its last one read.
@@ -1750,6 +1764,15 @@ async fn write_order(
     Ok(())
 }
 
+/// The buyer's data in an Order, which goes when the owner's time is over.
+const BUYER_DATA: Erasure = Erasure {
+    table: "commerce_orders",
+    expired: "deleted_at IS NULL AND buyer_data_erased_at IS NULL AND ordered_at < ?1",
+    erase: "buyer_nickname = NULL, receiver_name = NULL, receiver_address = NULL,
+         receiver_city = NULL, receiver_state = NULL, receiver_zip_code = NULL,
+         buyer_data_erased_at = ?2",
+};
+
 /// Erases the buyer's data of every Order sold before `before`, and returns
 /// how many Orders lost it.
 async fn erase_buyer_data(
@@ -1757,13 +1780,15 @@ async fn erase_buyer_data(
     before: Timestamp,
     now: Timestamp,
 ) -> Result<usize, OrderError> {
+    let Erasure {
+        table,
+        expired,
+        erase,
+    } = BUYER_DATA;
     let erased = on
         .execute(
-            "UPDATE commerce_orders SET buyer_nickname = NULL, receiver_name = NULL,
-                 receiver_address = NULL, receiver_city = NULL, receiver_state = NULL,
-                 receiver_zip_code = NULL, buyer_data_erased_at = ?1, updated_at = ?1
-             WHERE deleted_at IS NULL AND buyer_data_erased_at IS NULL AND ordered_at < ?2",
-            params![stored(now), stored(before)],
+            &format!("UPDATE {table} SET {erase}, updated_at = ?2 WHERE {expired}"),
+            params![stored(before), stored(now)],
         )
         .await?;
     Ok(usize::try_from(erased).unwrap_or(usize::MAX))

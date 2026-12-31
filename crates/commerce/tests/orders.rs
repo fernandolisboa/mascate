@@ -21,7 +21,7 @@ use mascate_commerce::{
 use mascate_inventory::{HOME_LOCATION, Inventory, LowStock, MovementReason};
 use mascate_kernel::testing::{ManualClock, SequentialIds};
 use mascate_kernel::{Clock, PlatformError, RecordId, SalesChannelKind, Timestamp};
-use mascate_platform::{Database, migrate};
+use mascate_platform::{Backups, Database, ModuleMigrations, migrate};
 use proptest::prelude::*;
 
 use common::{Channel, brl, listing, order, sold, variation};
@@ -54,8 +54,15 @@ fn capa() -> RecordId {
     RecordId::from_u128(1_000_011)
 }
 
+const MODULES: &[ModuleMigrations] = &[
+    mascate_platform::MIGRATIONS,
+    mascate_inventory::MIGRATIONS,
+    mascate_commerce::MIGRATIONS,
+];
+
 struct Fixture {
     _dir: tempfile::TempDir,
+    backups: Backups,
     clock: Arc<ManualClock>,
     inventory: Arc<Inventory>,
     purchases: PurchaseOrders,
@@ -76,17 +83,19 @@ impl Fixture {
                 .await
                 .unwrap(),
         );
-        migrate(
-            &database,
-            clock.as_ref(),
-            &[mascate_inventory::MIGRATIONS, mascate_commerce::MIGRATIONS],
-        )
-        .await
-        .unwrap();
+        migrate(&database, clock.as_ref(), MODULES).await.unwrap();
         let ids = Arc::new(SequentialIds::default());
+        let backups = Backups::new(
+            database.clone(),
+            MODULES,
+            dir.path().join("backups"),
+            clock.clone(),
+            ids.clone(),
+        );
         let inventory = Arc::new(Inventory::new(database.clone(), clock.clone(), ids.clone()));
         Self {
             _dir: dir,
+            backups,
             purchases: PurchaseOrders::new(
                 database.clone(),
                 inventory.clone(),
@@ -1867,5 +1876,69 @@ fn a_label_that_cannot_be_deleted_is_reported_and_tried_again() {
                 .unwrap(),
             1
         );
+    });
+}
+
+/// The Orders in the Backup `file`, read as the app would after restoring
+/// it. From a copy: opening a file may change it.
+async fn orders_in(fx: &Fixture, file: &std::path::Path) -> Vec<Order> {
+    let scratch = tempfile::tempdir().unwrap();
+    let copy = scratch.path().join("mascate.db");
+    std::fs::copy(file, &copy).unwrap();
+    let database = Arc::new(Database::open(&copy).await.unwrap());
+    let ids = Arc::new(SequentialIds::default());
+    let inventory = Arc::new(Inventory::new(
+        database.clone(),
+        fx.clock.clone(),
+        ids.clone(),
+    ));
+    Orders::new(database, inventory, fx.clock.clone(), ids)
+        .orders()
+        .await
+        .unwrap()
+}
+
+#[test]
+fn the_buyer_data_leaves_the_backups_when_its_time_is_over() {
+    block_on(async {
+        let fx = Fixture::selling().await;
+        fx.sold_fones("2000090", 1).await;
+        fx.clock.advance(TimeDelta::days(60));
+        fx.sold_fones("2000091", 2).await;
+        let backup = fx.backups.back_up_now().await.unwrap().path;
+        let mut expected = orders_in(&fx, &backup).await;
+        let erase = || fx.orders.erase_expired_buyer_data_in(&fx.backups);
+        assert_eq!(erase().await.unwrap(), 0);
+
+        fx.clock.advance(TimeDelta::days(31));
+        let now = fx.clock.now();
+        assert_eq!(erase().await.unwrap(), 1);
+
+        // Only the buyer of the first Order is gone from it.
+        let expired = expected
+            .iter_mut()
+            .find(|order| order.sold.id == "2000090")
+            .unwrap();
+        expired.sold.buyer = None;
+        expired.buyer_data_erased_at = Some(now);
+        assert_eq!(orders_in(&fx, &backup).await, expected);
+
+        // The owner keeps it for less time: the second one goes too.
+        fx.orders
+            .save_settings(OrderSettings {
+                keep_buyer_data_days: 7,
+                ..OrderSettings::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(erase().await.unwrap(), 1);
+        let bytes = std::fs::read(&backup).unwrap();
+        for held in ["ANA.COMPRA", "Ana Souza", "Rua da Aurora", "50050000"] {
+            let found = bytes
+                .windows(held.len())
+                .any(|part| part == held.as_bytes());
+            assert!(!found, "{held}");
+        }
+        fx.backups.stage_restore(&backup).await.unwrap();
     });
 }

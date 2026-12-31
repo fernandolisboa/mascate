@@ -145,7 +145,7 @@ impl Render for OrderSettingsSection {
                 "Com o app aberto ou na bandeja, os pedidos de cada canal de venda conectado chegam \
                  por Sync: ao abrir o app (cobrindo o tempo em que ficou fechado) e depois a cada \
                  intervalo. Do comprador o app guarda só apelido, nome de quem recebe e endereço de entrega, \
-                 e apaga esses dados e as etiquetas em PDF dos pedidos mais antigos que o prazo. Pedidos a despachar \
+                 e apaga esses dados dos pedidos mais antigos que o prazo, no app, nos Backups e nas etiquetas em PDF. Pedidos a despachar \
                  aparecem em Hoje quando o prazo chega perto, e atrasados quando passa.", cx)))
             .child(
                 h_flex()

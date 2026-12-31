@@ -1,5 +1,6 @@
 //! Every published version's database opens in this one.
 
+use chrono::{TimeDelta, Utc};
 use mascate_affiliate::{
     AffiliatePlatform, CommissionFilter, MERCADO_LIVRE_SHORT_LINK, ManualCommission, NewProgram,
     PromotionRules, RequestStatus, SignalKind, SignalOrigin, Signals,
@@ -7,13 +8,17 @@ use mascate_affiliate::{
 use mascate_catalog::{DemandCategory, MascateCategoryDraft, OpportunityFilter, ProductSource};
 use mascate_commerce::{PriceChangeReason, PurchaseOrderStatus};
 use mascate_inventory::LowStock;
+use mascate_kernel::testing::ManualClock;
 use mascate_kernel::{ChannelSpend, Currency, Money, Percentage, RecordId, SalesChannelKind};
 use mascate_marketing::{
     CampaignLink, ChannelKind, CopySettings, DEFAULT_MAXIMUM_DAILY_BUDGET, ListedItem,
     NewPromotionSpend, PostStatus, ProfileAbout, Rating, ReportedSpend, SpendReport,
     default_posting_times,
 };
-use mascate_platform::{FollowUp, LayoutId, Side, TextSize, UiTheme, UiThemePreference};
+use mascate_platform::{
+    FollowUp, LayoutId, Side, TextSize, UiTheme, UiThemePreference, migrate,
+    stage_restore_without_backup,
+};
 
 use super::sample_database::*;
 use super::*;
@@ -1109,6 +1114,64 @@ fn every_released_database_migrates_to_this_version() {
             assert_eq!(merge_import.open_unopened().await.unwrap(), None, "{name}");
         });
     }
+}
+
+/// A Backup of any published version loses the buyer data past its time
+/// (ADR 0043), whatever its tables looked like then, and still restores.
+#[test]
+fn the_backups_of_every_released_version_lose_their_expired_buyer_data() {
+    let holds_buyer = |file: &Path| {
+        std::fs::read(file)
+            .unwrap()
+            .windows(SAMPLE_BUYER.len())
+            .any(|bytes| bytes == SAMPLE_BUYER.as_bytes())
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("backups");
+    std::fs::create_dir(&folder).unwrap();
+    let mut backups_taken = Vec::new();
+    for sample in std::fs::read_dir(released_databases()).unwrap() {
+        let sample = sample.unwrap().path();
+        if sample
+            .extension()
+            .is_some_and(|extension| extension == "db")
+        {
+            let minute = backups_taken.len();
+            let backup = folder.join(format!("mascate-20260101-12{minute:02}00.000Z.db"));
+            std::fs::copy(&sample, &backup).unwrap();
+            backups_taken.push(backup);
+        }
+    }
+    let with_buyer = backups_taken
+        .iter()
+        .filter(|file| holds_buyer(file))
+        .count();
+    assert!(with_buyer > 0);
+    // Long after the newest sample's sales.
+    let clock = Arc::new(ManualClock::at(Utc::now() + TimeDelta::days(400)));
+    block_on(async {
+        let path = dir.path().join("mascate.db");
+        let database = Arc::new(Database::open(&path).await.unwrap());
+        migrate(&database, clock.as_ref(), MODULE_MIGRATIONS)
+            .await
+            .unwrap();
+        let ids = Arc::new(UuidV7Generator);
+        let inventory = Arc::new(Inventory::new(database.clone(), clock.clone(), ids.clone()));
+        let orders = Orders::new(database.clone(), inventory, clock.clone(), ids.clone());
+        let backups = Backups::new(database, MODULE_MIGRATIONS, folder, clock, ids);
+
+        let erased = orders.erase_expired_buyer_data_in(&backups).await.unwrap();
+
+        assert_eq!(erased, with_buyer);
+        let other = dir.path().join("other.db");
+        for backup in &backups_taken {
+            let name = backup.display();
+            assert!(!holds_buyer(backup), "{name}");
+            stage_restore_without_backup(&other, MODULE_MIGRATIONS, backup)
+                .await
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
+    });
 }
 
 #[test]

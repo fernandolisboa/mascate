@@ -214,3 +214,18 @@ async fn apply(
     transaction.commit().await?;
     Ok(())
 }
+
+/// Whether the database behind `connection`, at whatever version, has
+/// `table`.
+pub(crate) async fn has_table(
+    connection: &libsql::Connection,
+    table: &str,
+) -> Result<bool, libsql::Error> {
+    let mut rows = connection
+        .query(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [table],
+        )
+        .await?;
+    Ok(rows.next().await?.is_some())
+}
