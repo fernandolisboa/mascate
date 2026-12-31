@@ -95,10 +95,13 @@ impl Database {
     }
 }
 
-/// Foreign keys are checked per connection; the timeout absorbs short lock waits.
+/// Foreign keys are checked per connection; the timeout absorbs short lock
+/// waits; what is erased is overwritten, not only let go.
 async fn configure(connection: &libsql::Connection) -> Result<(), libsql::Error> {
     connection
-        .execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
+        .execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;",
+        )
         .await?;
     Ok(())
 }

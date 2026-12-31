@@ -42,6 +42,8 @@ use mascate_platform::{
 
 use super::*;
 
+/// The buyer of the sample's Orders, since 0.7.0.
+pub(super) const SAMPLE_BUYER: &str = "COMPRADOR.EXEMPLO";
 pub(super) const SAMPLE_SKU: &str = "EXEMPLO-001";
 const SAMPLE_ORDERED: u32 = 3;
 pub(super) const SAMPLE_RECEIVED: u32 = 2;
@@ -200,7 +202,7 @@ fn sample_order(at: Timestamp) -> ChannelOrder {
         shipping_paid: None,
         refunded: None,
         buyer: Some(Buyer {
-            nickname: Some("COMPRADOR.EXEMPLO".into()),
+            nickname: Some(SAMPLE_BUYER.into()),
             receiver: None,
         }),
         shipment: Some(Shipment {

@@ -4,6 +4,8 @@
 use libsql::{Connection, Row, Value};
 use mascate_kernel::{Clock, IdGenerator, Record};
 
+use crate::migrations::has_table;
+
 /// The live row's `columns`, or `None` before anything was saved, the
 /// table included: a database waiting for its migrations is read before
 /// they run.
@@ -12,13 +14,7 @@ pub async fn load(
     table: &'static str,
     columns: &[&'static str],
 ) -> Result<Option<Row>, libsql::Error> {
-    let mut exists = connection
-        .query(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [table],
-        )
-        .await?;
-    if exists.next().await?.is_none() {
+    if !has_table(connection, table).await? {
         return Ok(None);
     }
     let mut rows = connection

@@ -16,11 +16,12 @@ use mascate_commerce::{
     Order, OrderError, OrderSync, Orders, SoldOnOrder, SoldWithoutStock, StockMirror, StockSend,
 };
 use mascate_kernel::SalesChannelKind;
-use mascate_platform::default_owner_folder;
+use mascate_platform::{ErasureError, RestoreError, default_owner_folder};
 
 use super::{LABELS_FOLDER, failure, failure_on, line_text, orders, sold_text};
 use crate::ads;
 use crate::background::{self, Failure, Job, Party};
+use crate::backups::AppBackups;
 use crate::catalog;
 use crate::destination::Destination;
 use crate::failures;
@@ -80,9 +81,10 @@ pub struct Answer {
     orders: Result<Arrived, Failure>,
 }
 
-/// Erases the buyer data past its time and the labels that carry it, and
-/// keeps what failed for Hoje. Runs when the app opens, after each Order
-/// Sync and when the owner changes the time.
+/// Erases the buyer data past its time and the labels that carry it, then
+/// has the Backups lose it too without waiting for them, and keeps what
+/// failed for Hoje. Runs when the app opens, after each Order Sync and when
+/// the owner changes the time.
 pub(super) fn tidy_buyer_data(cx: &mut App) -> Option<Task<()>> {
     let orders = orders(cx)?;
     let folder = default_owner_folder(LABELS_FOLDER);
@@ -108,8 +110,55 @@ pub(super) fn tidy_buyer_data(cx: &mut App) -> Option<Task<()>> {
             .await
             .err()
             .map(|why| (Party::App, Failure::from(why)));
-        cx.update(|cx| background::ran(Job::BuyerData, failed.into_iter().collect(), cx));
+        cx.update(|cx| {
+            background::ran(Job::BuyerData, failed.into_iter().collect(), cx);
+            tidy_backups(cx);
+        });
     }))
+}
+
+/// Erases the buyer data past its time from the copies of the database, and
+/// keeps what failed for Hoje.
+fn tidy_backups(cx: &mut App) {
+    let (Some(orders), Some(app)) = (orders(cx), cx.try_global::<AppBackups>()) else {
+        return;
+    };
+    let backups = app.backups.clone();
+    let tidying = cx
+        .background_executor()
+        .spawn(async move { orders.erase_expired_buyer_data_in(&backups).await });
+    cx.spawn(async move |cx| {
+        let failed = tidying
+            .await
+            .err()
+            .map(|error| (Party::App, Failure::from(copy_failure(&error))));
+        cx.update(|cx| {
+            background::ran(Job::BuyerDataInBackups, failed.into_iter().collect(), cx);
+        });
+    })
+    .detach();
+}
+
+/// Why a copy of the database still has buyer data past its time.
+fn copy_failure(error: &OrderError) -> String {
+    const WHAT: &str = "Não consegui apagar os dados de compradores que passaram do prazo";
+    let OrderError::Copy(ErasureError { path, cause }) = error else {
+        return failures::technical(&format!("{WHAT} nos Backups"), error);
+    };
+    let what = format!("{WHAT} em {}", path.display());
+    match cause {
+        RestoreError::Damaged { .. } | RestoreError::NotMascate(_) => {
+            failures::note(&what, error);
+            format!(
+                "{what}: o arquivo está danificado e não serve para restaurar. Se não precisar \
+                 dele, apague-o."
+            )
+        }
+        _ => failures::technical(
+            &format!("{what} (se outro programa estiver usando o arquivo, feche-o)"),
+            error,
+        ),
+    }
 }
 
 /// Erases the buyer data past its time, then keeps each Sync running for as
@@ -547,12 +596,40 @@ mod round_tests {
     use mascate_integrations::Connection;
     use mascate_inventory::HOME_LOCATION;
     use mascate_kernel::{Money, PlatformError, RecordId, Timestamp};
+    use mascate_platform::BackupError;
 
     use super::*;
     use crate::forms::{Outcome, channel_report};
     use crate::testing::{Store, brl, late_order};
 
     const PRODUCT: RecordId = RecordId::from_u128(0xf0);
+
+    #[test]
+    fn a_copy_not_cleaned_says_which_file_and_what_to_do() {
+        let path = std::path::PathBuf::from("Backups/mascate-1.db");
+        let text = |cause| {
+            copy_failure(&OrderError::Copy(ErasureError {
+                path: path.clone(),
+                cause,
+            }))
+        };
+
+        let damaged = text(RestoreError::Damaged {
+            path: path.clone(),
+            detail: "malformed page".into(),
+        });
+        assert!(damaged.contains(&path.display().to_string()));
+        assert!(damaged.contains("apague-o"));
+        assert!(!damaged.contains("malformed"));
+
+        let busy = text(RestoreError::Backup(BackupError::File {
+            path: path.clone(),
+            source: std::io::ErrorKind::PermissionDenied.into(),
+        }));
+        assert!(busy.contains(&path.display().to_string()));
+        assert!(busy.contains("feche-o"));
+        assert!(!busy.contains("apague-o"));
+    }
 
     /// A Sales Channel with one listing that shows 5 units of the 2 there
     /// are, and one Order.

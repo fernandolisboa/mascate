@@ -34,8 +34,8 @@ pub use appearance::{
     UnknownLayout, UnknownUiTheme, UnknownUiThemePreference, load_appearance, save_appearance,
 };
 pub use backups::{
-    Backup, BackupError, BackupSettings, Backups, DEFAULT_KEEP, MAX_KEEP, RestoreError,
-    apply_staged_restore, default_backup_folder, stage_restore_without_backup,
+    Backup, BackupError, BackupSettings, Backups, DEFAULT_KEEP, Erasure, ErasureError, MAX_KEEP,
+    RestoreError, apply_staged_restore, default_backup_folder, stage_restore_without_backup,
     undo_applied_restore,
 };
 pub use database::{
@@ -91,6 +91,7 @@ pub const MIGRATIONS: ModuleMigrations = ModuleMigrations {
         work_context::CREATE_WORK_CONTEXT,
         window_size::CREATE_WINDOW_SIZE,
         appearance::ADD_TEXT_SIZE,
+        backups::CREATE_PAST_BACKUP_FOLDERS,
     ],
 };
 
@@ -111,6 +112,11 @@ pub const MERGE: ModuleMerge = ModuleMerge {
         TableMerge::new(
             "platform_backup_settings",
             "Opções de Backup",
+            RecognisedBy::ThisMachine,
+        ),
+        TableMerge::new(
+            "platform_past_backup_folders",
+            "Pasta de Backup anterior",
             RecognisedBy::ThisMachine,
         ),
         TableMerge::new(
