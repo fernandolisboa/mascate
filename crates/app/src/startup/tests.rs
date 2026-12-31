@@ -83,6 +83,13 @@ fn every_released_database_migrates_to_this_version() {
                 },
                 "{name}"
             );
+            // So did the window's size: older samples open at the first
+            // one.
+            assert_eq!(
+                load_window_size(&database).await.unwrap(),
+                since_0_10_0.then_some(SAMPLE_WINDOW_SIZE),
+                "{name}"
+            );
             // The Work Context arrived in 0.6.0: older samples open in
             // All.
             let since_0_6_0 = Version::parse(released) >= Version::parse("0.6.0");

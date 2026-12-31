@@ -27,3 +27,6 @@ atual, com Backup antes, e confere que o que o dono salvou continua lá.
   (com o seu Program adicionado antes da primeira venda) e um da Kiwify colado e descartado.
 - `0.9.0.db`: as categorias do dono, com uma que junta duas categorias do Mercado Livre e filtra
   por palavras-chave, e uma oferta guardada pela busca do próprio Mercado Livre.
+- `0.10.0.db`: o pedido de afiliação guiado, com o pedido já enviado e cobrado ao produtor do
+  produto da Monetizze escolhido no Garimpo (mensagem, plano e um requisito) e o perfil de
+  divulgador preenchido, mais o texto grande e a janela maximizada.
